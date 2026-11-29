@@ -1119,3 +1119,32 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   reinstall ReSharper. Experiment kept for now: pt_debug.hlsl is an `FxCompile` item (ExcludedFromBuild, Compute,
   SM 6.6) instead of `<None>` — didn't help VS; revert if Rider/ReSharper don't need it.
 - Blue struggle card on the M2 board (2868,1620). TODO cleaned. Next: 2c (traced vs raster depth + RRA capture).
+
+## 2026-11-30 – M2 step 2a+2b committed (12b464c) → round 2c issued: traced vs raster depth
+- Commit left out the vcxproj FxCompile experiment (still uncommitted). Highlights of the step 2 files cleared.
+- **Claude's plumbing 2c**: `PtDebugRoot::RasterDepth` (descriptor table, SRV t1); "PT Debug" now
+  `Read(depth, NonPixelShaderRead)` and binds the graph's "Depth Render Target" (Texture creates depth buffers as
+  R32_TYPELESS with an R32_FLOAT SRV, so no format work needed). Side effect: the raster passes stay alive even when
+  the Scene panel shows PT Debug. New view "Depth difference" (index 6): green |traced − raster| < 1 mm, red/blue =
+  trace further/closer, grey = raster only (ocean, not in the TLAS yet), yellow = trace only (bug), dark = sky.
+  pt_debug.hlsl compiles with the stubs (DXC 1.9.2602, cs_6_6). OceanRenderer needs a rebuild (root signature).
+- **Round 2c issued**: TODO(human) = `RasterViewDepth(uv, d)` (unproject with InverseProjection, w = 1, /w, .z) and
+  `TracedViewDepth(ray, t)` (forward = InverseView × (0,0,1,0), t · dot). Practice of the 2a weak spot (w of a vector)
+  with less guidance. Then the RRA capture owed from M1 task 5.
+
+## 2026-11-30 – M2 round 2c: depth check passed + the RRA capture (owed since M1 task 5)
+- **Developer** wrote `RasterViewDepth` (NDC → InverseProjection × (ndc, d, 1) → /w → .z) and `TracedViewDepth`
+  (forward = InverseView × (0,0,1,0), t · dot) with both w's right first time (the 2a weak spot, less guidance). Missed
+  the NDC y flip in `RasterViewDepth` (invisible: perspective view z only depends on clip z/w) → added for
+  consistency with `MakeCameraRay`. TODO → two one-line comments.
+- **Checkpoint** (main PC): Depth difference = helmet green (< 1 mm), also at the image edges; ocean grey; no yellow.
+  Traced depth − raster depth ≈ 0 ✓ (M2's main verify item).
+- **RRA**: with the RayQuery pass running (View = Hit/miss), Ctrl+F8 now writes a capture (18 MB) → the M1 hypothesis
+  holds: the driver dumps only TLASes that rays traverse. RRA 1.10 (suite 2025-10-29) sat idle "loading" it (0.02 s CPU
+  per 3 s, no hidden dialog; RDP log spammed "initial driver state is unexpected: 2") → version mismatch with driver
+  32.0.32029.2010 (Nov 2026). Suite 2026-10-02-1872 (already downloaded) opens it. knowledge.md §6.7 RRA row updated.
+- **RRA checks (suite 2026-10-02, main PC)**: 1 TLAS, 2 instances; helmet upright at its scene position (instance
+  transform / transpose ✓); helmet BLAS 15452 triangles ✓; the two instances reference the **same BLAS address**
+  (BLAS cache sharing ✓). Open question: RRA lists **2 BLASes** while both instances share one → asked the developer
+  what the second one is (retired BLAS still tracked by the driver? something dropped + removed?).
+- **Round 2c DONE**; step 2's checks complete. Still open in M2 task 2: normals (vertex fetch). Uncommitted since 12b464c.

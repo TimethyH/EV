@@ -6,6 +6,7 @@
 
 RWTexture2D<float4> Output : register(u0);
 RaytracingAccelerationStructure Scene : register(t0); // the TLAS from M1 (root SRV)
+Texture2D<float> RasterDepth : register(t1);          // the raster passes' depth buffer, 0 = near … 1 = far/cleared
 
 // Same layout as PtDebugConstants in ocean_scene.cpp (144 bytes).
 cbuffer Constants : register(b0)
@@ -23,6 +24,7 @@ static const uint ViewHitMiss      = 2;
 static const uint ViewDepth        = 3;
 static const uint ViewInstance     = 4;
 static const uint ViewBarycentrics = 5;
+static const uint ViewDepthDifference = 6;
 
 // The ray from the camera through this pixel centre, in world space. EV's matrices are multiplied as
 // mul(matrix, vector), like ocean_vertex.hlsl.
@@ -79,6 +81,27 @@ HitInfo TraceScene(RayDesc ray)
     
 }
 
+// Round 2c: both depths as VIEW depth = distance along the camera's forward axis (view-space z), in world units,
+// so the traced hit and the raster pixel can be subtracted.
+
+// The depth buffer stores non-linear clip z / w: unproject the pixel's point (w = 1) and keep its view z.
+float RasterViewDepth(float2 uv, float rasterDepth)
+{
+    float2 NDC = uv * 2.0 - 1.0;
+    NDC.y = -NDC.y;
+    float3 clipSpacePoint = float3(NDC, rasterDepth);
+    float4 viewSpacePoint = mul(InverseProjection, float4(clipSpacePoint, 1.0));
+    viewSpacePoint /= viewSpacePoint.w; 
+    return viewSpacePoint.z;
+}
+
+// t runs along the slanted ray: project it onto the camera's forward axis (a direction, w = 0).
+float TracedViewDepth(RayDesc ray, float t)
+{
+    float3 cameraForward = normalize(mul(InverseView, float4(0.0, 0.0, 1.0, 0.0)).xyz);
+    return t * dot(ray.Direction, cameraForward);
+}
+
 [numthreads(8, 8, 1)]
 void main(uint3 dispatchThreadID : SV_DispatchThreadID)
 {
@@ -111,6 +134,30 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
         if (ViewMode == ViewHitMiss)
         {
             color = info.hit ? float3(0.1, 0.9, 0.2) : missColor;
+        }
+        else if (ViewMode == ViewDepthDifference)
+        {
+            const float rasterDepth = RasterDepth[pixel];
+            const bool rasterHit = rasterDepth < 1.0; // still the clear value 1 = nothing drawn here (sky)
+            if (info.hit && rasterHit)
+            {
+                // traced − raster in world units: green ≈ equal (< 1 mm), red = trace further, blue = trace closer.
+                const float difference = TracedViewDepth(ray, info.t) - RasterViewDepth(uv, rasterDepth);
+                color = abs(difference) < 0.001 ? float3(0.1, 0.8, 0.2)
+                      : (difference > 0.0 ? float3(1.0, 0.0, 0.0) : float3(0.0, 0.3, 1.0)) * saturate(abs(difference) * 10.0 + 0.2);
+            }
+            else if (rasterHit)
+            {
+                color = float3(0.45, 0.45, 0.45); // raster only: not in the TLAS yet (the ocean, until M2 step 3–4)
+            }
+            else if (info.hit)
+            {
+                color = float3(1.0, 1.0, 0.0); // trace only: something the raster passes don't draw — a bug
+            }
+            else
+            {
+                color = missColor;
+            }
         }
         else if (!info.hit)
         {

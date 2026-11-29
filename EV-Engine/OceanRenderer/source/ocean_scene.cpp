@@ -42,7 +42,7 @@ namespace
     // M2 "PT Debug" pass (pt_debug.hlsl).
     namespace PtDebugRoot
     {
-        enum { OutputUAV, Constants, Tlas, Count };
+        enum { OutputUAV, Constants, Tlas, RasterDepth, Count };
     }
 
     // Same layout as pt_debug.hlsl's cbuffer. The matrices go in untransposed, like EV's other shaders: HLSL's
@@ -58,7 +58,8 @@ namespace
     static_assert(sizeof(PtDebugConstants) == 144, "must match pt_debug.hlsl's Constants");
 
     // ViewMode values, in pt_debug.hlsl's order.
-    constexpr const char* g_ptDebugViews[] = { "UV", "Ray direction", "Hit / miss", "Depth", "Instance", "Barycentrics" };
+    constexpr const char* g_ptDebugViews[] = { "UV", "Ray direction", "Hit / miss", "Depth", "Instance", "Barycentrics",
+        "Depth difference" };
 }
 
 namespace
@@ -808,6 +809,8 @@ bool Ocean::LoadContent()
     ptDebugRootParameters[PtDebugRoot::OutputUAV].InitAsDescriptorTable(1, &ptDebugOutputRange);
     ptDebugRootParameters[PtDebugRoot::Constants].InitAsConstants(sizeof(PtDebugConstants) / sizeof(uint32_t), 0);
     ptDebugRootParameters[PtDebugRoot::Tlas].InitAsShaderResourceView(0); // t0, root SRV = the TLAS's GPU address
+    CD3DX12_DESCRIPTOR_RANGE1 ptDebugDepthRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 1); // t1: raster depth (R32_FLOAT)
+    ptDebugRootParameters[PtDebugRoot::RasterDepth].InitAsDescriptorTable(1, &ptDebugDepthRange);
     m_ptDebugPSO = std::make_shared<OceanCompute>(app.GetShaderLibrary().LoadSource("pt_debug", L"cs_6_6"),
         ptDebugRootParameters, _countof(ptDebugRootParameters));
     // Committed resources start zeroed, as the shader expects.
@@ -1300,16 +1303,22 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
     {
         ptDebug = rg.Create("PT Debug",
             RGTextureDesc::Tex2D(DXGI_FORMAT_R16G16B16A16_FLOAT, m_viewportWidth, m_viewportHeight));
+        // Reading the raster depth (for "Depth difference") puts the pass after "Objects" and keeps the raster passes
+        // alive even when the Scene panel shows "PT Debug" instead of HDR Color.
         rg.AddPass("PT Debug")
             .Read(tlas, RGAccess::AccelerationStructureRead) // UAV barrier after "Build TLAS"
+            .Read(depth, RGAccess::NonPixelShaderRead)
             .Write(ptDebug)
             .SideEffects()
-            .Execute([this, ptDebug](RGPassContext& context)
+            .Execute([this, ptDebug, depth](RGPassContext& context)
             {
                 CommandList& commandList = context.GetCommandList();
                 m_ptDebugPSO->SetPipelineState(commandList);
                 commandList.SetUnorderedAccessView(PtDebugRoot::OutputUAV, 0, context.GetTexture(ptDebug), 0);
                 commandList.SetAccelerationStructure(PtDebugRoot::Tlas, m_tlas.result);
+                // The depth buffer is R32_TYPELESS (Texture makes depth buffers readable), its SRV reads R32_FLOAT.
+                commandList.SetShaderResourceView(PtDebugRoot::RasterDepth, 0, context.GetTexture(depth),
+                    D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
 
                 // The same camera as the raster passes this frame, so traced and raster images line up.
                 PtDebugConstants constants = {};
