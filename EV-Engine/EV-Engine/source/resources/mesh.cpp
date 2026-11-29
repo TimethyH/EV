@@ -41,7 +41,7 @@ void Mesh::SetIndexBuffer(const std::shared_ptr<IndexBuffer>& indexBuffer)
     m_indexBuffer = indexBuffer;
 }
 
-std::shared_ptr<IndexBuffer> Mesh::GetIndexBuffer()
+std::shared_ptr<IndexBuffer> Mesh::GetIndexBuffer() const
 {
     return m_indexBuffer;
 }

@@ -42,7 +42,31 @@ namespace
     // M2 "PT Debug" pass (pt_debug.hlsl).
     namespace PtDebugRoot
     {
-        enum { OutputUAV, Constants, Tlas, RasterDepth, Count };
+        enum { OutputUAV, Constants, Tlas, RasterDepth, InstanceVertices, InstanceIndices, InstanceData, Count };
+    }
+
+    // Per instance (index = InstanceID), for fetching a hit's vertices: a fixed-size SRV table until the bindless heap
+    // (M8a). Must match MaxRtInstances in pt_debug.hlsl.
+    constexpr uint32_t g_maxRtInstances = 128;
+
+    // StructuredBuffer<InstanceData> in pt_debug.hlsl, one per instance.
+    struct PtInstanceData
+    {
+        uint32_t indexSize;    // 2 (R16_UINT) or 4 (R32_UINT)
+        uint32_t vertexStride; // bytes per vertex (60 for EV's VertexPositionNormalTangentBitangentTexture)
+        uint32_t padding[2];
+    };
+
+    // A raw (ByteAddressBuffer) view of a whole buffer; nullptr → a null view (reads return 0).
+    D3D12_SHADER_RESOURCE_VIEW_DESC RawBufferSrvDesc(uint64_t sizeInBytes)
+    {
+        D3D12_SHADER_RESOURCE_VIEW_DESC desc = {};
+        desc.Format = DXGI_FORMAT_R32_TYPELESS;
+        desc.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
+        desc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        desc.Buffer.NumElements = static_cast<UINT>(std::max<uint64_t>(sizeInBytes / 4, 1));
+        desc.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_RAW;
+        return desc;
     }
 
     // Same layout as pt_debug.hlsl's cbuffer. The matrices go in untransposed, like EV's other shaders: HLSL's
@@ -59,7 +83,7 @@ namespace
 
     // ViewMode values, in pt_debug.hlsl's order.
     constexpr const char* g_ptDebugViews[] = { "UV", "Ray direction", "Hit / miss", "Depth", "Instance", "Barycentrics",
-        "Depth difference" };
+        "Depth difference", "Normal" };
 }
 
 namespace
@@ -811,6 +835,16 @@ bool Ocean::LoadContent()
     ptDebugRootParameters[PtDebugRoot::Tlas].InitAsShaderResourceView(0); // t0, root SRV = the TLAS's GPU address
     CD3DX12_DESCRIPTOR_RANGE1 ptDebugDepthRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 1); // t1: raster depth (R32_FLOAT)
     ptDebugRootParameters[PtDebugRoot::RasterDepth].InitAsDescriptorTable(1, &ptDebugDepthRange);
+    // t0 space1 / space2: per instance its vertex / index buffer (raw). Volatile: unused slots hold null views.
+    CD3DX12_DESCRIPTOR_RANGE1 ptVertexRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, g_maxRtInstances, 0, 1,
+        D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE);
+    CD3DX12_DESCRIPTOR_RANGE1 ptIndexRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, g_maxRtInstances, 0, 2,
+        D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE);
+    ptDebugRootParameters[PtDebugRoot::InstanceVertices].InitAsDescriptorTable(1, &ptVertexRange);
+    ptDebugRootParameters[PtDebugRoot::InstanceIndices].InitAsDescriptorTable(1, &ptIndexRange);
+    ptDebugRootParameters[PtDebugRoot::InstanceData].InitAsShaderResourceView(2); // t2: StructuredBuffer<InstanceData>
+    const auto nullBufferDesc = RawBufferSrvDesc(4);
+    m_ptNullBufferSrv = app.CreateShaderResourceView(nullptr, &nullBufferDesc);
     m_ptDebugPSO = std::make_shared<OceanCompute>(app.GetShaderLibrary().LoadSource("pt_debug", L"cs_6_6"),
         ptDebugRootParameters, _countof(ptDebugRootParameters));
     // Committed resources start zeroed, as the shader expects.
@@ -1319,6 +1353,38 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
                 // The depth buffer is R32_TYPELESS (Texture makes depth buffers readable), its SRV reads R32_FLOAT.
                 commandList.SetShaderResourceView(PtDebugRoot::RasterDepth, 0, context.GetTexture(depth),
                     D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+
+                // Slot i of both tables = the vertex / index buffer of InstanceID i (m_rtInstanceTable order). The
+                // table is copied whole, so every unused slot gets the null view. Views are made per frame: cheap
+                // for a handful of instances, and they never outlive a deleted mesh.
+                std::vector<PtInstanceData> instanceData;
+                for (uint32_t i = 0; i < g_maxRtInstances; ++i)
+                {
+                    const Mesh* mesh = i < m_rtInstanceTable.size() ? m_rtInstanceTable[i].mesh : nullptr;
+                    if (!mesh)
+                    {
+                        commandList.SetShaderResourceView(PtDebugRoot::InstanceVertices, i, m_ptNullBufferSrv);
+                        commandList.SetShaderResourceView(PtDebugRoot::InstanceIndices, i, m_ptNullBufferSrv);
+                        continue;
+                    }
+                    const auto vertexBuffer = mesh->GetVertexBuffer(0);
+                    const auto indexBuffer = mesh->GetIndexBuffer();
+                    const auto vertexDesc = RawBufferSrvDesc(vertexBuffer->GetD3D12ResourceDesc().Width);
+                    const auto indexDesc = RawBufferSrvDesc(indexBuffer->GetD3D12ResourceDesc().Width);
+                    commandList.SetShaderResourceView(PtDebugRoot::InstanceVertices, i,
+                        Application::Get().CreateShaderResourceView(vertexBuffer, &vertexDesc),
+                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                    commandList.SetShaderResourceView(PtDebugRoot::InstanceIndices, i,
+                        Application::Get().CreateShaderResourceView(indexBuffer, &indexDesc),
+                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                    instanceData.push_back({ indexBuffer->GetIndexFormat() == DXGI_FORMAT_R16_UINT ? 2u : 4u,
+                        static_cast<uint32_t>(vertexBuffer->GetVertexStride()), { 0, 0 } });
+                }
+                if (instanceData.empty())
+                {
+                    instanceData.push_back({}); // a root SRV must point at something
+                }
+                commandList.SetComputeDynamicStructuredBuffer(PtDebugRoot::InstanceData, instanceData);
 
                 // The same camera as the raster passes this frame, so traced and raster images line up.
                 PtDebugConstants constants = {};

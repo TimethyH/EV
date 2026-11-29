@@ -8,6 +8,20 @@ RWTexture2D<float4> Output : register(u0);
 RaytracingAccelerationStructure Scene : register(t0); // the TLAS from M1 (root SRV)
 Texture2D<float> RasterDepth : register(t1);          // the raster passes' depth buffer, 0 = near … 1 = far/cleared
 
+// Per instance (index = InstanceID): its mesh's vertex and index buffer as raw bytes (fixed-size table until M8a's
+// bindless heap; unused slots are null views). Must match g_maxRtInstances in ocean_scene.cpp.
+static const uint MaxRtInstances = 128;
+ByteAddressBuffer InstanceVertices[MaxRtInstances] : register(t0, space1);
+ByteAddressBuffer InstanceIndices[MaxRtInstances]  : register(t0, space2);
+
+struct InstanceInfo
+{
+    uint indexSize;    // 2 (16-bit indices) or 4 (32-bit)
+    uint vertexStride; // bytes per vertex: 60 = position, normal, tangent, bitangent, texCoord (5 × float3)
+    uint2 padding;
+};
+StructuredBuffer<InstanceInfo> InstanceData : register(t2);
+
 // Same layout as PtDebugConstants in ocean_scene.cpp (144 bytes).
 cbuffer Constants : register(b0)
 {
@@ -25,6 +39,7 @@ static const uint ViewDepth        = 3;
 static const uint ViewInstance     = 4;
 static const uint ViewBarycentrics = 5;
 static const uint ViewDepthDifference = 6;
+static const uint ViewNormal          = 7;
 
 // The ray from the camera through this pixel centre, in world space. EV's matrices are multiplied as
 // mul(matrix, vector), like ocean_vertex.hlsl.
@@ -54,6 +69,7 @@ struct HitInfo
     uint   instanceID;     // D3D12_RAYTRACING_INSTANCE_DESC::InstanceID = index in Ocean's m_rtInstanceTable (M1)
     uint   primitiveIndex; // triangle index inside that instance's BLAS
     float2 barycentrics;   // (b1, b2) of the hit inside that triangle; b0 = 1 − b1 − b2
+    float3x4 objectToWorld; // the instance's transform (object space → world space), rows like the instance desc
 };
 
 // Traces the ray against the TLAS (Scene) and returns its closest hit.
@@ -75,6 +91,7 @@ HitInfo TraceScene(RayDesc ray)
         info.instanceID = rq.CommittedInstanceID();
         info.primitiveIndex = rq.CommittedPrimitiveIndex();
         info.barycentrics = rq.CommittedTriangleBarycentrics();
+        info.objectToWorld = rq.CommittedObjectToWorld3x4();
     }
     
     return info;
@@ -100,6 +117,49 @@ float TracedViewDepth(RayDesc ray, float t)
 {
     float3 cameraForward = normalize(mul(InverseView, float4(0.0, 0.0, 1.0, 0.0)).xyz);
     return t * dot(ray.Direction, cameraForward);
+}
+
+// Round 2d: the hit's surface normal, from the mesh's own vertex normals.
+
+// The 3 vertex indices of triangle primitiveIndex of instance instanceID. Different pixels hit different instances,
+// so the table index differs per thread: NonUniformResourceIndex tells the compiler (without it the GPU may use one
+// thread's index for the whole wave).
+uint3 LoadTriangleIndices(uint instanceID, uint primitiveIndex)
+{
+    if (InstanceData[instanceID].indexSize == 4)
+    {
+        return InstanceIndices[NonUniformResourceIndex(instanceID)].Load3(primitiveIndex * 12); // 3 × 4 bytes
+    }
+
+    // 16-bit: 3 indices = 6 bytes, but ByteAddressBuffer loads start at multiples of 4. Load the 8 aligned bytes
+    // around them and pick the right halves. (Known gap: with an odd triangle count the last 2 bytes of the buffer
+    // are outside the raw view, so the very last triangle reads its third index as 0.)
+    const uint offset = primitiveIndex * 6;
+    const uint aligned = offset & ~3u;
+    const uint2 words = InstanceIndices[NonUniformResourceIndex(instanceID)].Load2(aligned);
+    if (offset == aligned)
+    {
+        return uint3(words.x & 0xFFFF, words.x >> 16, words.y & 0xFFFF);
+    }
+    return uint3(words.x >> 16, words.y & 0xFFFF, words.y >> 16);
+}
+
+// The world-space normal at the hit: the triangle's 3 vertex normals (+12 bytes into each vertex), blended with the
+// barycentrics (x → vertex 1, y → vertex 2, rest → vertex 0), rotated by the instance's 3×3 (no translation).
+// Assumes uniform scale; non-uniform scale needs the inverse transpose.
+float3 HitWorldNormal(HitInfo info)
+{
+    if (info.instanceID >= MaxRtInstances)
+    {
+        return float3(0.0, 0.0, 0.0);
+    }
+    uint3 indices = LoadTriangleIndices(info.instanceID, info.primitiveIndex);
+    float3 n0 = asfloat(InstanceVertices[NonUniformResourceIndex(info.instanceID)].Load3(indices.x * InstanceData[info.instanceID].vertexStride + 12));
+    float3 n1 = asfloat(InstanceVertices[NonUniformResourceIndex(info.instanceID)].Load3(indices.y * InstanceData[info.instanceID].vertexStride + 12));
+    float3 n2 = asfloat(InstanceVertices[NonUniformResourceIndex(info.instanceID)].Load3(indices.z * InstanceData[info.instanceID].vertexStride + 12));
+    float3 normal = (1.0 - info.barycentrics.x - info.barycentrics.y) * n0 + info.barycentrics.x * n1 + info.barycentrics.y * n2;
+    normal = normalize(mul((float3x3)info.objectToWorld, normal));
+    return normal;
 }
 
 [numthreads(8, 8, 1)]
@@ -177,6 +237,10 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
         else if (ViewMode == ViewBarycentrics)
         {
             color = float3(1.0 - info.barycentrics.x - info.barycentrics.y, info.barycentrics); // b0, b1, b2
+        }
+        else if (ViewMode == ViewNormal)
+        {
+            color = HitWorldNormal(info) * 0.5 + 0.5; // world axes: +X red, +Y green, +Z blue
         }
     }
     Output[pixel] = float4(color, 1.0);

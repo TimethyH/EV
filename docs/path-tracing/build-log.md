@@ -1148,3 +1148,28 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   (BLAS cache sharing ✓). Open question: RRA lists **2 BLASes** while both instances share one → asked the developer
   what the second one is (retired BLAS still tracked by the driver? something dropped + removed?).
 - **Round 2c DONE**; step 2's checks complete. Still open in M2 task 2: normals (vertex fetch). Uncommitted since 12b464c.
+
+## 2026-11-30 – M2 step 2c committed (0c19ebe) → round 2d issued: normals (vertex fetch)
+- Binding choice = the plan's "fixed-size staged table until M8a" (knowledge.md §2.2 gap table): EV's
+  DynamicDescriptorHeap copies a whole table, so unused slots must hold a valid view → a null raw-buffer SRV.
+- **Claude's plumbing**: `CommandList::SetComputeDynamicStructuredBuffer` (compute twin of the graphics one);
+  `PtDebugRoot` + InstanceVertices (table of 128 raw SRVs, t0 space1), InstanceIndices (t0 space2), InstanceData (root
+  SRV t2, `PtInstanceData { indexSize, vertexStride }`); `g_maxRtInstances = 128` (= HLSL `MaxRtInstances`);
+  `RawBufferSrvDesc`; `Ocean::m_ptNullBufferSrv`; per frame in "PT Debug": raw SRVs per instance's VB/IB (made per
+  frame, never outlive a deleted mesh), null views for the rest. HLSL: the tables + `InstanceInfo`,
+  `HitInfo.objectToWorld` (+ `CommittedObjectToWorld3x4()` in TraceScene), `LoadTriangleIndices` (32-bit Load3;
+  16-bit via aligned Load2 + halves; known gap: odd triangle count → last triangle's 3rd index outside the raw view),
+  view 7 "Normal". Compiles with DXC (stub + a scratch full version using the tables).
+- **Round 2d issued**: TODO(human) = `HitWorldNormal(info)` (indices → 3 normals at index·stride + 12 via asfloat →
+  barycentric blend b0/b1/b2 → objectToWorld with w = 0 → normalize). Board section "2d" on the Step 2 board.
+
+## 2026-11-30 – M2 round 2d code done: HitWorldNormal
+- **Developer** wrote it first try: guard, `LoadTriangleIndices`, 3 × `asfloat(Load3(index · stride + 12))` with
+  `NonUniformResourceIndex`, b0/b1/b2 blend, `mul((float3x3)objectToWorld, n)` (the cast = dropping the translation
+  column, equivalent to w = 0), normalize. Nit (left as is): stride / table lookups repeated 3×.
+- TODO → a 3-line comment (incl. the uniform-scale assumption). Waiting for the Normal-view checkpoint.
+- Build fix (Claude's plumbing bug): C2662 at the "PT Debug" binding loop, `GetIndexBuffer()` on a `const Mesh*` →
+  `Mesh::GetIndexBuffer()` made `const` (only returns the member, like `GetVertexBuffer`; no overrides).
+- **Checkpoint 2d** (main PC): Normal view = smooth helmet, top green, colours fixed while turning, dropped model
+  correct too. **M2 task 2 DONE** (mesh debug pass: hit/miss, depth, instance, barycentrics, depth difference,
+  normal). "My weak spots" theme 4 (index & coordinate math) → done (2c + 2d first try). Highlights cleared.

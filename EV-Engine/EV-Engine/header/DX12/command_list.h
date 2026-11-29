@@ -323,6 +323,13 @@ namespace EV
         {
             SetGraphicsDynamicStructuredBuffer(slot, bufferData.size(), sizeof(T), bufferData.data());
         }
+        // The same for compute root signatures (root SRV slot), e.g. per-instance data for the path tracer (M2).
+        void SetComputeDynamicStructuredBuffer(uint32_t slot, size_t numElements, size_t elementSize, const void* bufferData);
+        template<typename T>
+        void SetComputeDynamicStructuredBuffer(uint32_t slot, const std::vector<T>& bufferData)
+        {
+            SetComputeDynamicStructuredBuffer(slot, bufferData.size(), sizeof(T), bufferData.data());
+        }
 
         /**
          * Set viewports.

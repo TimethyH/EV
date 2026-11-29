@@ -74,7 +74,7 @@ namespace EV
         }
 
         void                         SetIndexBuffer(const std::shared_ptr<IndexBuffer>& indexBuffer);
-        std::shared_ptr<IndexBuffer> GetIndexBuffer();
+        std::shared_ptr<IndexBuffer> GetIndexBuffer() const;
 
         /**
          * Get the number if indices in the index buffer.

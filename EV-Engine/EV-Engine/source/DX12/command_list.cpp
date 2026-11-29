@@ -1241,6 +1241,17 @@ void CommandList::SetGraphicsDynamicStructuredBuffer(uint32_t slot, size_t numEl
 
 	m_commandList->SetGraphicsRootShaderResourceView(slot, heapAllocation.GPU);
 }
+
+void CommandList::SetComputeDynamicStructuredBuffer(uint32_t slot, size_t numElements, size_t elementSize, const void* bufferData)
+{
+	size_t bufferSize = numElements * elementSize;
+
+	auto heapAllocation = m_uploadBuffer->Allocate(bufferSize, elementSize);
+
+	memcpy(heapAllocation.CPU, bufferData, bufferSize);
+
+	m_commandList->SetComputeRootShaderResourceView(slot, heapAllocation.GPU);
+}
 void CommandList::SetViewport(const D3D12_VIEWPORT& viewport)
 {
 	SetViewports({ viewport });
