@@ -1703,10 +1703,10 @@ void Ocean::DrawPathTracingPanel()
     ImGui::SeparatorText("BLAS cache");
     ImGui::Text("Entries %zu | retired %zu", stats.entries, stats.retired);
     ImGui::Text("Builds %llu | hits %llu | freed %llu", stats.builds, stats.hits, stats.freed);
+    ImGui::Text("BLAS memory %.2f MB", stats.bytes / (1024.0 * 1024.0));
 
     ImGui::SeparatorText("Instances");
     ImGui::Text("Instances this frame: %zu", m_rtInstances.size());
-
     ImGui::SeparatorText("TLAS");
     if (m_tlas.result)
     {

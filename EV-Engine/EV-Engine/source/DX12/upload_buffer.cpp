@@ -21,7 +21,10 @@ UploadBuffer::Allocation UploadBuffer::Allocate(size_t sizeInBytes, size_t align
 {
 	if (sizeInBytes > m_pageSize)
 	{
-		throw std::bad_alloc();
+		// Too big for a page: a one-off page of its own, freed in Reset.
+		auto page = std::make_shared<Page>(Math::AlignUp(sizeInBytes, alignment));
+		m_largePages.push_back(page);
+		return page->Allocate(sizeInBytes, alignment);
 	}
 
 	if (!m_currentPage || !m_currentPage->HasSpace(sizeInBytes, alignment))
@@ -59,7 +62,8 @@ void UploadBuffer::Reset()
 	// can only be reset if all the allocations made
 	// are no longer in fight in the command queue
 	m_currentPage = nullptr;
-	
+	m_largePages.clear(); // the GPU is done with them: free, don't keep (rare, and any size)
+
 	// Reset all available pages
 	m_availablePages = m_pagePool;
 	for (auto page : m_availablePages)

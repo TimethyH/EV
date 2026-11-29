@@ -212,5 +212,9 @@ BlasCache::Stats BlasCache::GetStats() const
 	stats.builds = m_builds;
 	stats.hits = m_hits;
 	stats.freed = m_freed;
+	for (const auto& [mesh, entry] : m_entries)
+	{
+		stats.bytes += entry.blas.result->GetD3D12ResourceDesc().Width;
+	}
 	return stats;
 }

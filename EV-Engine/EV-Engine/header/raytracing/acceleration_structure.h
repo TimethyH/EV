@@ -85,6 +85,7 @@ namespace EV
             uint64_t builds  = 0; // GetOrPrepare misses
             uint64_t hits    = 0; // GetOrPrepare hits
             uint64_t freed   = 0; // retired BLASes released
+            uint64_t bytes   = 0; // result buffers of the live entries (VRAM table in performance.md)
         };
         Stats GetStats() const;
 

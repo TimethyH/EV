@@ -6,6 +6,7 @@
 #include <d3d12.h>
 #include <memory>
 #include <deque>
+#include <vector>
 
 namespace EV
 {
@@ -58,6 +59,9 @@ namespace EV
 		PagePool m_availablePages = {};
 
 		std::shared_ptr<Page> m_currentPage = nullptr;
+
+		// M1 task 7: one-off pages for allocations bigger than m_pageSize. Never reused; Reset frees them.
+		std::vector<std::shared_ptr<Page>> m_largePages;
 
 
 	};

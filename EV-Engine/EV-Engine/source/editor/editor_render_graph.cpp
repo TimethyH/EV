@@ -29,9 +29,13 @@ namespace
         {
             return "Raster";
         }
+        // AS builds first: they also write a UAV scratch.
+		const bool asBuild = std::any_of(pass.accesses.begin(), pass.accesses.end(),
+			[](const RenderGraphDebugInfo::Access& access) { return access.access == RGAccess::AccelerationStructureWrite; });
+
         const bool uav = std::any_of(pass.accesses.begin(), pass.accesses.end(),
             [](const RenderGraphDebugInfo::Access& access) { return access.access == RGAccess::UnorderedAccess; });
-        return uav ? "Compute" : "Other";
+        return asBuild ? "AS build" : (uav ? "Compute" : "Other");
     }
 
     std::string DescribeTexture(const RGTextureDesc& desc);

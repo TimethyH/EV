@@ -991,3 +991,34 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
 - **M1 task 6 DONE.** All AS builds are graph passes: "Build BLASes" (only frames with new meshes) → UAV barrier per
   new BLAS → "Build TLAS" (every frame), scratches transient from the graph's pool. M2's RayQuery pass only has to
   declare `Read(tlas, AccelerationStructureRead)`.
+- Before the commit: comments of tasks 4–6 cut to one-liners (explanations live on the Task 4–6 boards).
+  **Committed + pushed `eb9975d`** (tasks 4–6, on `path-tracing`).
+
+## 2026-11-29 – M1 task 7 issued: uploads bigger than one 2 MB page (Claude's plumbing)
+- Developer wants to finish M1 today → more guidance per step.
+- Choice: `UploadBuffer::Allocate` gives a too-big allocation its own one-off page (kept in `m_largePages`, freed in
+  `Reset` = when the list has run) instead of `std::bad_alloc`. Simpler than a graph copy pass, works for every
+  `UploadData` user; such big uploads are rare, so pooling them isn't worth it.
+- Plumbing: `m_largePages` + clear in `Reset`; TEMP panel checkbox "40k instances (task 7)" →
+  `m_rtInstances.resize(40000, front)` = 2.56 MB of descs. TODO(human) in `UploadBuffer::Allocate`.
+
+## 2026-11-29 – M1 task 7 code done + task 8 issued
+- **Developer** wrote task 7 first try: `make_shared<Page>(Math::AlignUp(sizeInBytes, alignment))`, push into
+  `m_largePages`, `return page->Allocate(...)`. TODO → one comment. Checkpoint (40k box) together with task 8's build.
+- Task 8 plumbing (Claude): `BlasCache::Stats::bytes` (sum of live result buffers) + panel line "BLAS memory X MB".
+  GPU ms of "Build BLASes" / "Build TLAS" already come from the graph since task 6. TODO(human): pass type "AS build"
+  in `GetPassType` (editor_render_graph.cpp), before the UAV check.
+- **Developer** wrote task 8 in 2 tries: first `asBuild` computed but unused (label stayed "Compute"); then
+  `return asBuild ? "AS build" : (uav ? "Compute" : "Other");`. Yellow struggle card on the M1 board (2768,3500).
+  TODO → one comment.
+
+## 2026-11-29 – M1 tasks 7–9 done on the main PC → M1 DONE (laptop rows later)
+- **Checkpoint** (Debug, main PC): 40k box → TLAS line 40000 instances, no crash, debug layer silent (task 7);
+  Render Graph panel labels "Build TLAS" **AS build** (task 8).
+- **Task 9 numbers** (performance.md, M1 row): Build TLAS 0.023 ms normal scene, 0.35 ms with 40 000 instances;
+  BLAS memory 1.72 MB for the helmet (15452 tris ≈ 117 B per triangle). Laptop row: another time (like RC-0).
+- TEMP 40k checkbox + `m_tempStressInstances` + the resize removed.
+- **M1 DONE on the main PC.** Open: laptop rows (task 9), the RRA visual check (moved to M2's first RayQuery).
+  Next: M1b (optional, decided 2026-11-26: before M2) or M2.
+- **Decision (developer):** M1b postponed ("I'll do it later"), they want rendered output soon → **M2 next**
+  (plan.md M1b row updated). Tasks 7–8 + docs committed + pushed (hash: see git log, commit "M1 tasks 7-9").
