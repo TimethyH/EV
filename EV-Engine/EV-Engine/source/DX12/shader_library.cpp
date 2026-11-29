@@ -3,6 +3,7 @@
 #include "DX12/shader_library.h"
 
 #include <fstream>
+#include <stdexcept>
 
 #include "DX12/shader_compiler.h"
 #include "utility/helpers.h"
@@ -29,11 +30,13 @@ ShaderLibrary::ShaderLibrary()
     const std::filesystem::path executable(modulePath);
     m_moduleDirectory = executable.parent_path();
 
-    // Executables are built into <solution>/x64/Debug, the shaders are in <solution>/<project>/shaders.
+    // Executables are built into <solution>/x64/Debug, the shaders are in <solution>/<project>/shaders. The engine's
+    // runtime-only shaders (path tracer, M2) are in <solution>/EV-Engine/shaders/raytracing.
     std::filesystem::path directory = m_moduleDirectory;
     for (int depth = 0; depth <= g_sourceSearchDepth && !directory.empty(); ++depth)
     {
-        for (const auto& candidate : { directory / executable.stem() / L"shaders", directory / L"shaders" })
+        for (const auto& candidate : { directory / executable.stem() / L"shaders", directory / L"shaders",
+                 directory / L"EV-Engine" / L"shaders" / L"raytracing" })
         {
             std::error_code error;
             if (std::filesystem::is_directory(candidate, error))
@@ -77,9 +80,37 @@ void ShaderLibrary::AddSourceDirectory(const std::filesystem::path& directory)
     }
 }
 
+std::shared_ptr<Shader> ShaderLibrary::LoadSource(const std::string& name, const std::wstring& target)
+{
+    // Same name + profile → the shader already loaded (also one loaded from a .cso by Load).
+    for (const auto& s : m_shaders)
+    {
+        if (s->GetName() == name && s->GetTarget() == target)
+        {
+            return s;
+        }
+    }
+	std::shared_ptr<Shader> shader = std::make_shared<Shader>(name, target);
+	FindSource(*shader);
+    if (shader->GetSourcePath().empty())
+    {
+        throw std::runtime_error("Shader source not found: " + name);
+    }
+	Compile(*shader);
+
+	// No .cso to fall back on: fail here, with the compiler's message, instead of at PSO creation with E_INVALIDARG.
+	if (!shader->HasBytecode())
+	{
+		throw std::runtime_error("Shader compilation failed: " + name + "\n" + shader->GetError());
+	}
+    m_shaders.push_back(shader);
+    return shader;
+}
+
 void ShaderLibrary::FindSource(Shader& shader) const
 {
-    const std::filesystem::path fileName = shader.GetCompiledPath().stem().wstring() + L".hlsl";
+    // By name, not by the compiled path: source-only shaders (LoadSource) have no .cso.
+    const std::filesystem::path fileName = std::filesystem::path(shader.GetName()).concat(L".hlsl");
     for (const auto* directories : { &m_sourceDirectories, &m_defaultSourceDirectories })
     {
         for (const auto& directory : *directories)

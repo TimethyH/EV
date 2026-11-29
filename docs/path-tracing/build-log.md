@@ -1022,3 +1022,51 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   Next: M1b (optional, decided 2026-11-26: before M2) or M2.
 - **Decision (developer):** M1b postponed ("I'll do it later"), they want rendered output soon → **M2 next**
   (plan.md M1b row updated). Tasks 7–8 + docs committed + pushed (hash: see git log, commit "M1 tasks 7-9").
+
+## 2026-11-29 – M2 started: step 1 issued (runtime-DXC engine shaders + "PT Debug" pass)
+- Roadmap "YOU ARE HERE" moved to M2; M2 task 1 "doing"; board node "Step 1 · Runtime engine shaders" on the M2
+  board (rounds 1a/1b/1c).
+- **Claude's plumbing**: `Shader(name, target)` source-only constructor + `HasBytecode()`, `GetBytecode()` returns
+  `{nullptr, 0}` without bytecode; `ShaderLibrary` searches `<solution>/EV-Engine/shaders/raytracing` by default and
+  `FindSource` looks up `<name>.hlsl` by name (not by the .cso path); `LoadSource` declared; Shaders panel shows
+  "Compiled: at runtime (no .cso)". New `EV-Engine/shaders/raytracing/pt_debug.hlsl` (cs_6_6, 8×8, writes magenta),
+  listed as `<None>` in EV-Engine.vcxproj. `OceanCompute(std::shared_ptr<Shader>, …)` constructor; `Ocean::m_ptDebugPSO`
+  (u0 table + 2 constants); graph pass "PT Debug" writes a transient RGBA16F viewport-sized texture, `SideEffects()`
+  so it isn't culled. Also fixed `m_chessboard` that sat inside a comment in ocean_scene.h since M1.
+- **Round 1a issued**: TODO(human) = `ShaderLibrary::LoadSource` body, incl. the decision what happens when the first
+  compile fails (no .cso to fall back on).
+
+## 2026-11-29 – M2 round 1a code done: `ShaderLibrary::LoadSource`
+- **Developer** wrote it in 3 rounds: (1) make_shared + FindSource + throw on missing source + Compile + push_back,
+  but no reuse loop and no check of the first compile; (2) added the reuse loop (name + target, same shape as
+  `Load`); (3) `if (!shader->HasBytecode()) throw std::runtime_error(name + GetError())`. Decision: **throw** at load
+  (no .cso to fall back on; otherwise `{nullptr, 0}` reaches PSO creation as an unreadable E_INVALIDARG).
+- Questions answered: `unordered_map` for `m_shaders`? No: ~25 entries, lookups only at startup, mostly iterated
+  (Update, ReloadAll, panel in load order), mixed keys; BlasCache's map is the contrast (per-frame lookups).
+  `Compile()` returning 0/1? No: the outcome lives on the Shader (`HasBytecode`, `GetError`) because the panel reads
+  it later; a yes/no return would be `bool` + `[[nodiscard]]`.
+- Claude: TODO + commented-out copies of `Load` removed, two one-line comments. 3 cards in the new "Where I
+  struggled · M2" section on the M2 board (2000,1100, h=520). Waiting for the checkpoint (magenta in the Texture
+  Viewer, Shaders panel "Compiled: at runtime").
+
+## 2026-11-29 – M2 round 1a checkpoint OK → round 1b issued
+- **Checkpoint** (Debug, main PC): Render Graph → "PT Debug" → Texture Viewer solid magenta; Shaders panel lists
+  `pt_debug` "Compiled: at runtime". Round 1a DONE (board ticked).
+- **Round 1b issued**: TODO(human) in `pt_debug.hlsl` main: uv = pixel centre / OutputSize, write `float4(uv, 0, 1)`;
+  done by hot reload (no rebuild). Knowledge: knowledge.md §3.1 "Camera rays" bullet (the same mapping, then NDC).
+  Checkpoint: corners black / red / green / yellow, centre ≈ (0.5, 0.5).
+
+## 2026-11-29 – M2 round 1b code done: uv gradient
+- **Developer** wrote it first try: `float2 uv = (pixel + 0.5) / float2(OutputSize); Output[pixel] = float4(uv, 0, 1);`
+  (`pixel + 0.5` promotes uint2 → float2 through the float literal; the divisor cast avoids integer division).
+  TODO + "magenta" comment replaced by a one-line comment. Waiting for the corner-colour checkpoint; 1c (hot reload
+  test, no code) handed out together with it.
+
+## 2026-11-29 – M2 step 1 DONE (runtime-DXC engine shader + hot reload)
+- **Checkpoint 1b** (Debug, main PC): Texture Viewer corners black / red / green / yellow.
+- **1c hot reload test**: live colour change reloads within a second; a typo while running → Shaders panel "Error"
+  with the compiler message, EV keeps running on the old bytecode; fix → back. (Contrast with 1a: a failed FIRST
+  compile throws at startup.)
+- M2 task 1 ticked on the board, step-1 highlights cleared. Uncommitted: all of step 1 + docs.
+- Next: step 2 = debug pass for meshes (camera ray per pixel + RayQuery on the TLAS: depth / normal / instance),
+  plus the RRA capture owed from M1 task 5.

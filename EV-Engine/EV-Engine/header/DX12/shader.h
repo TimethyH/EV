@@ -30,6 +30,13 @@ namespace EV
         // Loads a compiled shader (.cso). Throws if the file cannot be read.
         explicit Shader(const std::filesystem::path& compiledPath);
 
+        // A shader that only exists as HLSL (engine shaders, M2): no .cso, no bytecode until the ShaderLibrary
+        // compiles it with this profile (e.g. L"cs_6_6"). GetCompiledPath is empty.
+        Shader(const std::string& name, const std::wstring& target);
+
+        // False until the first successful compile of a source-only shader.
+        bool HasBytecode() const { return m_bytecode != nullptr; }
+
         // File name without extension, e.g. "ocean_pixel".
         const std::string& GetName() const { return m_name; }
 

@@ -24,6 +24,8 @@ class OceanCompute
 {
 public:
     OceanCompute(const std::wstring& computePath, CD3DX12_ROOT_PARAMETER1* rootParams, uint32_t numRootParams);
+    // From a shader that is already loaded, e.g. ShaderLibrary::LoadSource (runtime-compiled engine shaders, M2).
+    OceanCompute(std::shared_ptr<Shader> computeShader, CD3DX12_ROOT_PARAMETER1* rootParams, uint32_t numRootParams);
     // ~OceanCompute();
 
     void Dispatch(std::shared_ptr<CommandList> commandList, const std::shared_ptr<Texture>& inputTexture, std::shared_ptr<Texture> slopeTexture, std::shared_ptr<Texture> displacementTexture, float totalTime, float patchSize, DirectX::XMUINT3 dispatchDimension);

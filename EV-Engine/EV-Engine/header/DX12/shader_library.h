@@ -42,6 +42,13 @@ namespace EV
          */
         std::shared_ptr<Shader> Load(const std::wstring& compiledPath);
 
+        /**
+         * Loads a shader that only exists as HLSL (no .cso), e.g. LoadSource("pt_debug", L"cs_6_6"): finds
+         * <name>.hlsl in the source folders (the engine's EV-Engine/shaders/raytracing is one of the defaults) and
+         * compiles it now with entry point "main". After that it hot reloads like every other shader.
+         */
+        std::shared_ptr<Shader> LoadSource(const std::string& name, const std::wstring& target);
+
         // An extra folder to look for .hlsl sources in, searched before the default folders.
         void AddSourceDirectory(const std::filesystem::path& directory);
 

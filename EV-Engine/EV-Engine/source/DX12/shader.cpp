@@ -173,8 +173,18 @@ Shader::Shader(const std::filesystem::path& compiledPath)
     m_target = ReadShaderTarget(m_bytecode.Get());
 }
 
+Shader::Shader(const std::string& name, const std::wstring& target)
+    : m_name(name)
+    , m_target(target)
+{
+}
+
 D3D12_SHADER_BYTECODE Shader::GetBytecode() const
 {
+    if (!m_bytecode)
+    {
+        return { nullptr, 0 };
+    }
     return { m_bytecode->GetBufferPointer(), m_bytecode->GetBufferSize() };
 }
 

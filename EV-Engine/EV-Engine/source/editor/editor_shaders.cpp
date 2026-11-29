@@ -213,7 +213,14 @@ void Editor::DrawShaders()
         ImGui::SameLine();
         DrawShaderStatus(*selected);
 
-        ImGui::TextColored(g_colorTextDim, "Compiled: %s", ToUTF8(selected->GetCompiledPath().wstring()).c_str());
+        if (selected->GetCompiledPath().empty())
+        {
+            ImGui::TextColored(g_colorTextDim, "Compiled: at runtime (no .cso)");
+        }
+        else
+        {
+            ImGui::TextColored(g_colorTextDim, "Compiled: %s", ToUTF8(selected->GetCompiledPath().wstring()).c_str());
+        }
         if (!selected->GetSourcePath().empty())
         {
             ImGui::TextColored(g_colorTextDim, "Source: %s", ToUTF8(selected->GetSourcePath().wstring()).c_str());

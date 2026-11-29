@@ -11,9 +11,14 @@
 #include "utility/helpers.h"
 
 OceanCompute::OceanCompute(const std::wstring& computePath, CD3DX12_ROOT_PARAMETER1* rootParams, uint32_t numRootParams)
-{
     // Load the compute shader. It is recompiled when its source is saved.
-    m_computeShader = Application::Get().LoadShader(computePath);
+    : OceanCompute(Application::Get().LoadShader(computePath), rootParams, numRootParams)
+{
+}
+
+OceanCompute::OceanCompute(std::shared_ptr<Shader> computeShader, CD3DX12_ROOT_PARAMETER1* rootParams, uint32_t numRootParams)
+{
+    m_computeShader = std::move(computeShader);
     m_pipelineShaders = PipelineShaders({ m_computeShader });
 
     D3D12_ROOT_SIGNATURE_FLAGS computeFlags =

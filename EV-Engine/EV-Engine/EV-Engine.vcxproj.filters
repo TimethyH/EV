@@ -428,5 +428,8 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="header\DX12\descriptor_allocation.h" />
+    <None Include="shaders\raytracing\pt_debug.hlsl">
+      <Filter>Resource Files</Filter>
+    </None>
   </ItemGroup>
 </Project>

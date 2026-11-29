@@ -777,6 +777,14 @@ bool Ocean::LoadContent()
     m_fftPSO = std::make_shared<OceanCompute>(L"/fft.cso", FFTRootParameters, _countof(FFTRootParameters));
     m_permutePSO = std::make_shared<OceanCompute>(L"/permute.cso", permuteRootParameters, _countof(permuteRootParameters));
     m_mipChainPSO = std::make_shared<OceanCompute>(L"/ocean_mips.cso", mipChainRootParameters, _countof(mipChainRootParameters));
+
+    // M2 path tracer debug view: u0 = "PT Debug" texture, b0 = its size. The engine shader has no .cso.
+    CD3DX12_DESCRIPTOR_RANGE1 ptDebugOutputRange(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0); // u0
+    CD3DX12_ROOT_PARAMETER1 ptDebugRootParameters[2];
+    ptDebugRootParameters[0].InitAsDescriptorTable(1, &ptDebugOutputRange);
+    ptDebugRootParameters[1].InitAsConstants(2, 0); // b0: OutputSize
+    m_ptDebugPSO = std::make_shared<OceanCompute>(app.GetShaderLibrary().LoadSource("pt_debug", L"cs_6_6"),
+        ptDebugRootParameters, _countof(ptDebugRootParameters));
     // Committed resources start zeroed, as the shader expects.
     m_mipChainCounters = Application::Get().CreateBuffer(
         CD3DX12_RESOURCE_DESC::Buffer(m_oceanCascadesNumber * sizeof(uint32_t), D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS));
@@ -1268,6 +1276,23 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
         {
             m_sdrPSO->SetHDRTexture(context.GetTexture(hdrColor));
             m_sdrPSO->Apply(context.GetCommandList());
+        });
+
+    // M2 path tracer debug view, one thread per Scene panel pixel. Nothing reads "PT Debug" yet, so SideEffects
+    // keeps the graph from culling the pass; look at it via Render Graph → "PT Debug" → Texture Viewer.
+    const RGTexture ptDebug = rg.Create("PT Debug",
+        RGTextureDesc::Tex2D(DXGI_FORMAT_R16G16B16A16_FLOAT, m_viewportWidth, m_viewportHeight));
+    rg.AddPass("PT Debug")
+        .Write(ptDebug)
+        .SideEffects()
+        .Execute([this, ptDebug](RGPassContext& context)
+        {
+            CommandList& commandList = context.GetCommandList();
+            m_ptDebugPSO->SetPipelineState(commandList);
+            commandList.SetUnorderedAccessView(0, 0, context.GetTexture(ptDebug), 0);
+            const uint32_t outputSize[2] = { m_viewportWidth, m_viewportHeight };
+            commandList.SetCompute32BitConstants(1, 2, outputSize);
+            commandList.Dispatch((m_viewportWidth + 7) / 8, (m_viewportHeight + 7) / 8, 1); // 8×8 threads per group
         });
 
     // RC-0's passes (nothing while its panel's Enable box is off).

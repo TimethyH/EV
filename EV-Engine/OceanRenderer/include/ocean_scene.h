@@ -172,7 +172,8 @@ private:
 	std::vector<EV::RaytracingInstanceInfo>     m_rtInstanceTable; // InstanceID → mesh + material
 	EV::Tlas m_tlas;                                               // rebuilt every frame
 	EV::TlasBuild m_tlasBuild;                                     // recorded by the "Build TLAS" pass
-	std::vector<EV::BlasBuild> m_blasBuilds;                       // this frame's new BLASes, "Build BLASes" pass	std::shared_ptr<EV::Scene> m_chessboard;
+	std::vector<EV::BlasBuild> m_blasBuilds;                       // this frame's new BLASes, "Build BLASes" pass
+	std::shared_ptr<EV::Scene> m_chessboard;
 	std::shared_ptr<EV::Scene> m_boat;
 
 	std::shared_ptr<EV::Scene> m_oceanPlane;
@@ -282,6 +283,7 @@ private:
 	std::shared_ptr<OceanCompute> m_fftPSO;
 	std::shared_ptr<OceanCompute> m_permutePSO;
 	std::shared_ptr<OceanCompute> m_mipChainPSO;   // ocean_mips.hlsl
+	std::shared_ptr<OceanCompute> m_ptDebugPSO;    // M2: engine pt_debug.hlsl, compiled at runtime (no .cso)
 	std::shared_ptr<Buffer> m_mipChainCounters;    // one uint per cascade
 	std::shared_ptr<ConvolutionCompute> m_convolutionPSO;
 	std::shared_ptr<ConvolutionCompute> m_specularConvolutionPSO;
