@@ -43,6 +43,9 @@ namespace
         case RGAccess::IndirectArgument: return D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT;
         case RGAccess::CopySource: return D3D12_RESOURCE_STATE_COPY_SOURCE;
         case RGAccess::CopyDest: return D3D12_RESOURCE_STATE_COPY_DEST;
+        // The state AS buffers are created in and never leave.
+        case RGAccess::AccelerationStructureWrite:
+        case RGAccess::AccelerationStructureRead: return D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE;
         }
         return D3D12_RESOURCE_STATE_COMMON;
     }
@@ -97,6 +100,8 @@ const char* EV::GetAccessName(RGAccess access)
     case RGAccess::IndirectArgument: return "Indirect argument";
     case RGAccess::CopySource: return "Copy source";
     case RGAccess::CopyDest: return "Copy destination";
+    case RGAccess::AccelerationStructureWrite: return "AS build";
+    case RGAccess::AccelerationStructureRead: return "AS read";
     }
     return "?";
 }
@@ -104,7 +109,12 @@ const char* EV::GetAccessName(RGAccess access)
 bool EV::IsWriteAccess(RGAccess access)
 {
     return access == RGAccess::UnorderedAccess || access == RGAccess::RenderTarget || access == RGAccess::DepthWrite ||
-        access == RGAccess::CopyDest;
+        access == RGAccess::CopyDest || access == RGAccess::AccelerationStructureWrite;
+}
+
+bool EV::IsAccelerationStructureAccess(RGAccess access)
+{
+    return access == RGAccess::AccelerationStructureWrite || access == RGAccess::AccelerationStructureRead;
 }
 
 bool EV::IsTextureAccess(RGAccess access)
@@ -125,6 +135,8 @@ bool EV::IsTextureAccess(RGAccess access)
     case RGAccess::IndexBuffer:
     case RGAccess::ConstantBuffer:
     case RGAccess::IndirectArgument:
+    case RGAccess::AccelerationStructureWrite:
+    case RGAccess::AccelerationStructureRead:
         return false;
     }
     return false;
@@ -144,6 +156,8 @@ bool EV::IsBufferAccess(RGAccess access)
     case RGAccess::IndirectArgument:
     case RGAccess::CopySource:
     case RGAccess::CopyDest:
+    case RGAccess::AccelerationStructureWrite:
+    case RGAccess::AccelerationStructureRead:
         return true;
     case RGAccess::RenderTarget:
     case RGAccess::DepthWrite:
@@ -413,6 +427,12 @@ void RenderGraph::AddAccess(uint32_t passIndex, uint32_t resourceIndex, RGAccess
         throw std::logic_error("Render graph pass '" + pass.name + "': " + GetAccessName(access) + " cannot be used for " +
             (resource.isBuffer ? "buffer '" : "texture '") + resource.name + "'");
     }
+    // Transients are created in COMMON; an AS must be created in the AS state (CreateAccelerationStructureBuffer).
+    if (IsAccelerationStructureAccess(access) && !resource.imported)
+    {
+        throw std::logic_error("Render graph pass '" + pass.name + "': " + GetAccessName(access) + " needs an imported "
+            "acceleration structure buffer, '" + resource.name + "' is transient");
+    }
 
     for (const auto& existing : pass.accesses)
     {
@@ -638,10 +658,12 @@ void RenderGraph::ExecutePass(Pass& pass, const std::shared_ptr<CommandList>& co
 
     // Move every resource to the state this pass needs. Several reads of one resource combine their states.
     std::vector<D3D12_RESOURCE_STATES> states(m_resources.size(), D3D12_RESOURCE_STATES(-1));
+    std::vector<bool> written(m_resources.size(), false); // this pass writes resource i
     for (const auto& access : pass.accesses)
     {
         auto& state = states[access.resource];
         state = state == D3D12_RESOURCE_STATES(-1) ? GetResourceState(access.access) : state | GetResourceState(access.access);
+        written[access.resource] = written[access.resource] || IsWriteAccess(access.access);
     }
     for (uint32_t i = 0; i < states.size(); ++i)
     {
@@ -650,6 +672,19 @@ void RenderGraph::ExecutePass(Pass& pass, const std::shared_ptr<CommandList>& co
             continue;
         }
         const auto object = m_resources[i].GetGpuResource();
+
+        // Acceleration structures never transition: a UAV barrier orders "built" before the next use, and for an AS
+        // lastUseWasUAV means "the previous pass built it".
+		const bool asState = states[i] == D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE;
+        if (asState)
+        {
+			if (lastUseWasUAV[i])
+			{
+				cl.UAVBarrier(object);
+			}
+			lastUseWasUAV[i] = written[i];
+			continue;
+        }
         // UAV to UAV is not a transition, but the previous pass's writes have to finish first.
         const bool uav = states[i] == D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
         if (uav && lastUseWasUAV[i])
@@ -769,6 +804,11 @@ void RenderGraph::CapturePass(const Pass& pass, CommandList& commandList)
     {
         if (m_resources[access.resource].name == m_captureResource)
         {
+            // An AS never leaves the AS state (no COPY_SOURCE) and its layout is driver-private.
+            if (IsAccelerationStructureAccess(access.access))
+            {
+                return;
+            }
             source = &m_resources[access.resource];
             break;
         }

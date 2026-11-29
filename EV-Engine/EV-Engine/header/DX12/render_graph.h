@@ -88,10 +88,14 @@ namespace EV
         IndirectArgument,   // Buffers: arguments of ExecuteIndirect.
         CopySource,
         CopyDest,
+        // Imported AS buffers only. Never transitioned; ordered with UAV barriers.
+        AccelerationStructureWrite, // Destination of an AS build.
+        AccelerationStructureRead,  // Traced against (RayQuery / DispatchRays), or a TLAS build reading its BLASes.
     };
 
     const char* GetAccessName(RGAccess access);
     bool IsWriteAccess(RGAccess access);
+    bool IsAccelerationStructureAccess(RGAccess access);
     bool IsTextureAccess(RGAccess access); // Valid for textures.
     bool IsBufferAccess(RGAccess access);  // Valid for buffers.
 

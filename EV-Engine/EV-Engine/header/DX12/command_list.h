@@ -438,6 +438,9 @@ namespace EV
         void Reset();
         void TrackResource(Microsoft::WRL::ComPtr<ID3D12Object> object);
 
+        // Copies `data` into this list's upload heap; the GPU address is valid until the list has run. Max one 2 MB page.
+        D3D12_GPU_VIRTUAL_ADDRESS UploadData(const void* data, size_t sizeInBytes, size_t alignment);
+
         /**
          * Release tracked objects. Useful if the swap chain needs to be resized.
          */

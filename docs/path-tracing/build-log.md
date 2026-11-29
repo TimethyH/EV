@@ -834,3 +834,160 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   removed; load-time code reduced to one `GetOrBuild` for the helmet (TEMP until task 4's visitor). Panel section
   "BLAS cache" (stats) and the per-frame `CollectGarbage()` stay. Developer's unreachable `return {}` at the end of
   `GetOrBuild` left in (their call). Debug builds. Not committed.
+- **Committed**: tasks 2 + 3 together on `path-tracing`, pushed 2026-11-29 (`2a8fd9a`). Before the push (developer's
+  request) the unreachable `return {}` in `GetOrBuild` was removed.
+
+## 2026-11-29 – M1 task 4 issued: instance descs (round 4a skeleton, Claude)
+- Rounds: 4a `ToInstanceTransform` (XMMATRIX row-vector → DXR 3×4 column-vector = transpose), 4b
+  `RaytracingSceneVisitor` (per mesh on a node: `BlasCache::GetOrBuild` → one `D3D12_RAYTRACING_INSTANCE_DESC` + one
+  per-instance table entry). `Visitor::Visit(Mesh&)` only gets a reference, the cache needs the `shared_ptr` → 4b does
+  the work in `Visit(SceneNode&)` over `node.GetMeshes()`.
+- Verified in the installed SDK (10.0.26100): `XMStoreFloat3x4` writes `dest[i][j] = M.r[j][i]` (knowledge.md 6.4
+  updated from [U] to [T]). Bikker's site unreachable again (part 5 headings unverified).
+- Plumbing: `ToInstanceTransform` declared (+ `<DirectXMath.h>`), empty body with the TODO; TEMP checkpoint in
+  `Ocean::LoadContent` compares it with `XMStoreFloat3x4` on scale 2 · rotY 90° · translate (1,2,3) and logs the rows +
+  `matches`. Debug builds. Board: node "Task 4 · Instance descs" on the M1 board.
+
+## 2026-11-29 – M1 task 4 round 4a done: `ToInstanceTransform`
+- **Developer**: `XMStoreFloat4x4(&local, XMMatrixTranspose(world))`, then a straight 3×4 copy (the transpose moved
+  into the math library instead of swapped indices). Checkpoint: `matches XMStoreFloat3x4: yes`.
+- **Where it went wrong (1 round)**: first version transposed into a local and never wrote `transform` (out-param
+  stayed zeros); warned not to also swap indices (double transpose = no transpose).
+- Round 4b issued (Claude's plumbing): new `header/raytracing/raytracing_scene_visitor.h` + `.cpp` (vcxproj, filters,
+  `EV.h`): `RaytracingInstanceInfo { const Mesh*, shared_ptr<Material> }`, `RaytracingSceneVisitor` (empty
+  `Visit(Scene&)` / `Visit(Mesh&)`, developer's TODO in `Visit(SceneNode&)`). Ocean: `m_rtInstances` +
+  `m_rtInstanceTable`, filled every frame after `CollectGarbage` by visiting `m_helmet` + `GetSpawnedScenes()` (same
+  as the raster scene pass); the TEMP load-time helmet build, `FindFirstMesh` and the 4a checkpoint removed; panel
+  "Instances" (count) + TEMP list of the first 8 instances (id, mask, pos from Transform[i][3], BLAS set). Debug builds.
+
+## 2026-11-29 – M1 task 4 done: `RaytracingSceneVisitor` (round 4b)
+- **Developer** wrote `Visit(SceneNode&)`: world transform once per node, per mesh `GetOrBuild` → desc (BLAS VA,
+  `ToInstanceTransform`, mask 0xFF, contribution 0, flags NONE, `InstanceID = m_instanceTable.size()` before the push)
+  + table entry `{ mesh.get(), mesh->GetMaterial() }`.
+- **Where it went wrong / questions (2 rounds)**: first `InstanceID` from `m_instances.size()` (same value today, but
+  the ID means "table index") and no table entry; transform computed per mesh. Concept question: "difference between
+  `m_instances` and `m_instanceTable`" → desc = for the TLAS builder (where + which BLAS, fixed 64 B), table = for the
+  shader (what it is); `InstanceID` = the cloakroom ticket between them.
+- **Checkpoint** (Debug, main PC): panel `Instances this frame: 1`, pos follows the gizmo. Not tested yet: dropping /
+  deleting an Assets model (instance count, cache retire/free) → check at task 5.
+- Cleanup: TODO removed, TEMP instance list in the panel removed (count stays). Debug builds. Not committed.
+
+## 2026-11-29 – M1 task 5 issued: TLAS every frame (round 5a skeleton, Claude)
+- Rounds: 5a `BuildTlas` part 1 (upload instance descs → TOP_LEVEL inputs with `InstanceDescs` = GPU address →
+  prebuild → result + scratch), 5b part 2 (build + UAV barrier + track scratch), 5c RRA capture (the check postponed
+  from task 2d; also the untested Assets drop/delete from task 4).
+- Plumbing: `CommandList::UploadData(data, size, alignment)` (public wrapper over the list's upload heap, one 2 MB
+  page max; task 7 lifts that); `Tlas { result, numInstances }` + `BuildTlas(CommandList&, instances)` with an
+  empty-list early return and the TODO; `Ocean::m_tlas = BuildTlas(...)` every frame after the visitor; panel
+  section "TLAS" (instances | result B | VA % 256). Debug builds. Board: node "Task 5 · TLAS" on the M1 board.
+
+## 2026-11-29 – M1 round 5a done: `BuildTlas` part 1 (upload + prebuild + allocate)
+- **Developer** wrote it: TOP_LEVEL inputs (`PREFER_FAST_TRACE`, `ARRAY`, `NumDescs` = count, `InstanceDescs` =
+  `UploadData(instances.data(), count * sizeof(desc), D3D12_RAYTRACING_INSTANCE_DESCS_BYTE_ALIGNMENT)`) → prebuild →
+  scratch (`CreateBuffer` + UAV, "TLAS Scratch Buffer") → `tlas.result` (AS factory, "TLAS Result Buffer") →
+  `numInstances`.
+- **Where it went wrong / questions (3 rounds)**: passed the vector itself to `UploadData` (needs pointer + byte
+  count); the result buffer created without `tlas.result =` (shared_ptr dies at the `;`) and `numInstances` unset.
+  "Alignment value unknown" = **Claude's mistake**: the constant was given as `..._INSTANCE_DESC_BYTE_ALIGNMENT`; the
+  real name has a plural S (`d3d12.h:1371`, 16). Fixed in the TODO, the Task 5 board and `knowledge.md` §6.4 (now [T]);
+  the research note `followup_dx12_dxr_practical.md` has the wrong name too.
+- Cleanup: TODO removed, two short step comments. Debug builds (lib + Ocean).
+- **Checkpoint** (Debug, main PC): panel TLAS `1 instances`, small result, `VA % 256 = 0`; the result size grows as
+  Assets objects are placed (more instances → bigger tree), debug layer silent.
+- **Round 5b issued**: TODO after `numInstances` (scratch → UAV + flush, build desc, build, `UAVBarrier(tlas.result)`,
+  `TrackResource(scratch)`); board section "Round 5b" on the Task 5 board (no VB/IB transitions: input = upload heap).
+
+## 2026-11-29 – M1 round 5b done: TLAS build recorded every frame
+- **Developer** wrote step (3) first try: scratch → UAV + flush, build desc (dest = `tlas.result`, scratch, source 0),
+  `BuildRaytracingAccelerationStructure`, `UAVBarrier(tlas.result, true)`, `TrackResource(scratch)`. No struggles.
+- **Checkpoint** (Debug, main PC): panel TLAS line unchanged; placing + deleting Assets objects for several seconds →
+  no debug-layer break, no device removed.
+- Cleanup: TODO → one comment (only scratch changes state). Note for task 9: two old C4267 warnings in
+  `DescribeTriangles` (`IndexCount` / `VertexCount` size_t → UINT). Round 5c (RRA capture) issued.
+
+## 2026-11-29 – M1 round 5c: RRA still captures nothing (Claude investigated)
+- Developer: RDP said "no acceleration structures captured" again. RDP log (`%APPDATA%\RadeonDeveloperPanel\log.txt`):
+  the trace IS requested + "collected and dumped" for Ocean, but `OneDrive\Documenten\rra_scenes\OceanRenderer` stays
+  empty (= zero AS chunks). RDP 3.4.0 (tool suite 2025-10-29; no headless panel CLI, that's 3.5+).
+- Claude reproduced it with a script (launch Ocean, focus, Ctrl+F8 twice): **Debug and Release both empty, also with
+  every BLAS rebuilt every frame** (TEMP `BlasCache::RetireAll` + panel checkbox) → not the BLAS cache, not the debug
+  layer. (RRA README: "acceleration structures rebuilt each frame" is necessary, not sufficient.)
+- Likely cause (GPURT source, `dev` branch, archived): `Device::NotifyTlasBuild` records a TLAS at build time only when
+  the driver supplies NO accel-struct tracker; with a tracker, the TLAS list comes from the tracker, which (inferred)
+  is filled by ray traversal (DispatchRays / RayQuery). EV has no ray traversal yet → zero TLASes → empty dump. [I]:
+  the Windows driver's tracker use is closed source; confirm at M2's first RayQuery dispatch.
+- Task 5 verified without RRA: panel (instances, sizes, VA % 256), debug layer silent while placing/deleting. The RRA
+  check (placement/transpose, 15452 tris, shared BLAS) moves to M2's first RayQuery dispatch.
+- **Developer agreed** (both): task 5 closed, RRA check → M2 (written into knowledge.md M2 "Verify"). TEMP test code
+  removed (`BlasCache::RetireAll`, `m_tempRraRebuildBlases` + its `if` + the panel checkbox). Debug + Release build.
+  **M1 task 5 DONE.** Board: task 5 ticked, task 2's text points at M2.
+
+## 2026-11-29 – M1 task 6 issued: AS builds in the render graph (round 6a skeleton, Claude)
+- Rounds: 6a graph learns AS accesses (developer: the barrier branch in `RenderGraph::ExecutePass`), 6b the TLAS
+  build becomes a graph pass "Build TLAS" with a transient scratch buffer (`BuildTlas` split into prepare + record),
+  6c new BLASes built in a graph pass that the TLAS pass reads (`AccelerationStructureRead` → the graph's barrier).
+- Plumbing: `RGAccess::AccelerationStructureWrite/Read` (state = RAYTRACING_ACCELERATION_STRUCTURE, names "AS build" /
+  "AS read", write = Write, buffer-only), `IsAccelerationStructureAccess`; `AddAccess` throws for an AS access on a
+  transient buffer; `CapturePass` skips AS buffers; `written[]` per pass in `ExecutePass`; TEMP checkpoint in
+  `Ocean::RecordRenderGraph`: passes "TEMP AS write" / "TEMP AS read 1" / "TEMP AS read 2" on the imported TLAS.
+- Note: Claude's own background MSBuild (header change = near-full lib rebuild) was stopped halfway and left 18
+  `cl.exe` holding `EV-Engine.pdb` → the developer's VS build failed (C1041-style "use /FS"). Killed only those
+  processes; developer did Rebuild of EV-Engine. Claude no longer builds EV while the developer is developing.
+
+## 2026-11-29 – M1 round 6a done: the graph knows acceleration structures
+- **Developer** wrote the AS branch in `RenderGraph::ExecutePass` first try: `states[i] == RAYTRACING_ACCELERATION_STRUCTURE`
+  → `UAVBarrier` if `lastUseWasUAV[i]` (= the previous pass built it), `lastUseWasUAV[i] = written[i]`, `continue`
+  (never `TransitionBarrier`). No struggles. TODO → two-line comment.
+- **Checkpoint** (Debug, main PC): runs, debug layer silent, panel shows the 3 TEMP passes as "AS build" / "AS read",
+  breakpoint on the barrier hits only for "TEMP AS read 1".
+- Open think question (not answered): trace → in-place rebuild of the same buffer is a write-after-read and needs a
+  UAV barrier too; EV doesn't hit it (a new TLAS buffer every frame), refit/update later will.
+
+## 2026-11-29 – M1 round 6b issued: "Build TLAS" as a graph pass (Claude's plumbing)
+- `BuildTlas` split: `PrepareTlas(list, instances, TlasBuild&)` (upload + prebuild + result; returns the scratch
+  size in `TlasBuild`) and `RecordTlasBuild(list, tlas, build, scratch)` (only the build call + `TrackResource(result)`;
+  the graph now transitions the scratch and places the UAV barrier for readers). `TlasBuild { inputs, scratchSize }`
+  can be kept until the pass runs because TOP_LEVEL inputs hold only GPU addresses. `Ocean::m_tlasBuild`; OnRender
+  calls `PrepareTlas`. TEMP 6a passes removed. TODO(human) at the top of `Ocean::RecordRenderGraph`.
+
+## 2026-11-29 – M1 round 6b code done: "Build TLAS" pass
+- **Developer** wrote it: `if (m_tlas.result)` → `Import("TLAS")`, `Create("TLAS Scratch", Raw(scratchSize))`,
+  `AddPass("Build TLAS").Write(tlas, AccelerationStructureWrite).Write(scratch)`, lambda `[this, scratch]` →
+  `RecordTlasBuild(context.GetCommandList(), m_tlas, m_tlasBuild, context.GetBuffer(scratch))`.
+- **Where it went wrong (2 rounds)**: asked for an example snippet (Claude gave an analogous "histogram" pass + a
+  mapping table); first lambda captured `commandList`, `tlas`, `scratch` and passed the RGBuffer handles + the
+  shared_ptr list straight to `RecordTlasBuild` (`m_tlasBuild` missing). Concept: an RGBuffer is a ticket for the
+  declaration; the real buffer exists only when the pass runs → `context.GetBuffer`, `context.GetCommandList`, members
+  via `this`. Struggle card on the M1 board (3576,3070). TODO → two-line comment.
+- **Checkpoint** (Debug, main PC): Render Graph panel: "Build TLAS" with "TLAS" = AS build and "TLAS Scratch" =
+  Unordered access; no debug-layer break reported.
+
+## 2026-11-29 – M1 round 6c issued: BLAS builds as a graph pass (Claude's plumbing)
+- `BuildBlas` split like the TLAS: `PrepareBlas(mesh)` → `BlasBuild { mesh, blas, geometry, scratchSize }` (prebuild +
+  result) and `RecordBlasBuild(list, build, scratch)` (build call + `TrackResource(result)`). Shared helper
+  `BlasInputs(geometry)` builds the inputs for both prebuild and build (pitfall "prebuild inputs ≠ build inputs");
+  `pGeometryDescs` points at `build.geometry`, so the build must not move until recorded.
+- `BlasCache::GetOrBuild(list, mesh)` → `GetOrPrepare(mesh)` (queues into `m_pending`), `TakePendingBuilds()`
+  (`std::exchange`). `RaytracingSceneVisitor` no longer takes a command list. `Ocean::m_blasBuilds` taken after the
+  visitors. Pass shell "Build BLASes" (loop + Execute calling `RecordBlasBuild` per i with `scratches[i]`) at the top
+  of `Ocean::RecordRenderGraph`; TODO(human) = the per-BLAS declarations. Round 2 of 6c: "Build TLAS" reads them.
+
+## 2026-11-29 – M1 round 6c-1 done: per-BLAS declarations in "Build BLASes"
+- **Developer** wrote the loop body: import result (`AccelerationStructureWrite`), transient `name + " Scratch"`,
+  import VB (slot 0) + IB (`NonPixelShaderRead`), one chained `blasPass.Write().Write().Read().Read()`, push handles.
+- **Where it went wrong / questions**: "not sure how to do it" → Claude gave 4 pieces mapped onto the developer's own
+  6b lines + the "Ocean Surface" loop; then "where do I call Import, I don't have rg" = was writing inside the
+  `Execute` lambda (only sees its captures) instead of the loop body. Left `blasPass` in the capture list (unused,
+  Claude removed it). Nit: line rebuilds `"BLAS " + i` / `m_blasBuilds[i]` instead of `name` / `build`. Blue struggle
+  card on the M1 board (2364,3500; section now h=2840). TODO cleaned; 6b comment "first pass" corrected.
+- **Round 6c-2 issued**: TODO in the TLAS block: named builder + `Read(blas, AccelerationStructureRead)` per
+  `builtBlases` handle. Checkpoint for 6c-1 + 6c-2 together.
+
+## 2026-11-29 – M1 round 6c-2 done: "Build TLAS" reads the new BLASes
+- **Developer** wrote it first try: `auto tlasPass = rg.AddPass("Build TLAS")`, loop over `builtBlases` →
+  `Read(handle, AccelerationStructureRead)`, then the two Writes + the same lambda. TODO → two-line comment.
+- **Checkpoint** (Debug, main PC): the breakpoint on the 6a `UAVBarrier` hits for "Build TLAS" on the first frame and
+  again when a model is dropped from Assets; quiet otherwise; debug layer silent.
+- **M1 task 6 DONE.** All AS builds are graph passes: "Build BLASes" (only frames with new meshes) → UAV barrier per
+  new BLAS → "Build TLAS" (every frame), scratches transient from the graph's pool. M2's RayQuery pass only has to
+  declare `Read(tlas, AccelerationStructureRead)`.

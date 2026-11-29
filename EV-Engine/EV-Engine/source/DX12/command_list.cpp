@@ -1134,6 +1134,13 @@ void CommandList::SetGraphicsDynamicConstantBuffer(uint32_t rootParameterIndex, 
 	m_commandList->SetGraphicsRootConstantBufferView(rootParameterIndex, heapAllococation.GPU);
 }
 
+D3D12_GPU_VIRTUAL_ADDRESS CommandList::UploadData(const void* data, size_t sizeInBytes, size_t alignment)
+{
+	auto heapAllocation = m_uploadBuffer->Allocate(sizeInBytes, alignment);
+	memcpy(heapAllocation.CPU, data, sizeInBytes);
+	return heapAllocation.GPU;
+}
+
 void CommandList::SetGraphics32BitConstants(uint32_t rootParameterIndex, uint32_t numConstants, const void* constants)
 {
 	m_commandList->SetGraphicsRoot32BitConstants(rootParameterIndex, numConstants, constants, 0);

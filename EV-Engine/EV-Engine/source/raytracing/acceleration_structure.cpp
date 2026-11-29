@@ -9,6 +9,8 @@
 #include <resources/mesh.h>
 #include <resources/vertex_buffer.h>
 
+#include <utility>
+
 using namespace EV;
 
 // M1 task 2a. The mesh's vertex buffer (slot 0) is interleaved: 60 B per vertex, position = the first 12 B
@@ -35,58 +37,107 @@ D3D12_RAYTRACING_GEOMETRY_DESC EV::DescribeTriangles(Mesh& mesh)
 	return geometry;
 }
 
-// M1 task 2. Records one BLAS build on a DIRECT or COMPUTE command list; the caller executes the list.
-//   (1) describe the mesh + ask the driver for the sizes (prebuild)
-//   (2) allocate the result (AS buffer) and the scratch (the builder's working memory)
-//   (3) record the build + a UAV barrier
-Blas EV::BuildBlas(CommandList& commandList, Mesh& mesh)
+namespace
 {
-	Blas blas;
+	// Shared by prebuild and build: the sizes are only valid for exactly these inputs.
+	D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS BlasInputs(const D3D12_RAYTRACING_GEOMETRY_DESC& geometry)
+	{
+		D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS inputs = {};
+		inputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
+		inputs.Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
+		inputs.NumDescs = 1;
+		inputs.pGeometryDescs = &geometry;
+		inputs.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY;
+		return inputs;
+	}
+}
 
-	// (1) `inputs.pGeometryDescs` points at `geometry`, so both stay locals until the build is recorded.
-	const D3D12_RAYTRACING_GEOMETRY_DESC geometry = DescribeTriangles(mesh);
-	D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS inputs = {};
+// The scratch is a transient buffer of the graph (scratchSize).
+BlasBuild EV::PrepareBlas(const std::shared_ptr<Mesh>& mesh)
+{
+	BlasBuild build;
+	build.mesh = mesh;
+	build.geometry = DescribeTriangles(*mesh);
 
-	inputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL;
-	inputs.Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
-	inputs.NumDescs = 1;
-	inputs.pGeometryDescs = &geometry;
-	inputs.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY;
-
+	const auto inputs = BlasInputs(build.geometry);
 	D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO prebuildInfo = {};
 	Application::Get().GetDevice()->GetRaytracingAccelerationStructurePrebuildInfo(&inputs, &prebuildInfo);
 
-	// (2) Scratch = the builder's working memory (normal tracked UAV), result = the finished tree (AS state, untracked).
-	CD3DX12_RESOURCE_DESC desc = CD3DX12_RESOURCE_DESC::Buffer(prebuildInfo.ScratchDataSizeInBytes, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+	build.scratchSize = prebuildInfo.ScratchDataSizeInBytes;
+	build.blas.result = Application::Get().CreateAccelerationStructureBuffer(prebuildInfo.ResultDataMaxSizeInBytes, L"BLAS Result Buffer");
+	return build;
+}
 
-	auto scratch = Application::Get().CreateBuffer(desc);
-	scratch->SetName(L"BLAS Scratch Buffer");
-	blas.result = Application::Get().CreateAccelerationStructureBuffer(prebuildInfo.ResultDataMaxSizeInBytes, L"BLAS Result Buffer");
-
-	// (3) DXR state rules: scratch is written as a UAV, VB/IB are read like SRVs. A raw D3D12 call doesn't flush
-	//     EV's queued barriers, so flush them by hand.
-	auto vb = mesh.GetVertexBuffer(0);
-	auto ib = mesh.GetIndexBuffer();
-	commandList.TransitionBarrier(scratch, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
-	commandList.TransitionBarrier(vb, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-	commandList.TransitionBarrier(ib, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-	commandList.FlushResourceBarriers();
-
+void EV::RecordBlasBuild(CommandList& commandList, const BlasBuild& build, const std::shared_ptr<Buffer>& scratch)
+{
 	D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC rtDesc = {};
-	rtDesc.Inputs = inputs;
-	rtDesc.DestAccelerationStructureData = blas.result->GetD3D12Resource()->GetGPUVirtualAddress();
+	rtDesc.Inputs = BlasInputs(build.geometry);
+	rtDesc.DestAccelerationStructureData = build.blas.result->GetD3D12Resource()->GetGPUVirtualAddress();
 	rtDesc.ScratchAccelerationStructureData = scratch->GetD3D12Resource()->GetGPUVirtualAddress();
 	rtDesc.SourceAccelerationStructureData = 0; // no update
 
 	commandList.GetCommandList()->BuildRaytracingAccelerationStructure(&rtDesc, 0, nullptr);
-	commandList.UAVBarrier(blas.result, true); // AS buffers never transition: a UAV barrier orders "built" before "read"
-	commandList.TrackResource(scratch->GetD3D12Resource()); // keeps the local scratch alive until the list has run
-
-	return blas;
+	commandList.TrackResource(build.blas.result->GetD3D12Resource()); // the cache may retire it while this list runs
 }
 
-// M1 task 3a.
-Blas BlasCache::GetOrBuild(CommandList& commandList, const std::shared_ptr<Mesh>& mesh)
+// Same shape as PrepareBlas, one level up: the instance descs are the TLAS's "geometry".
+Tlas EV::PrepareTlas(CommandList& commandList, const std::vector<D3D12_RAYTRACING_INSTANCE_DESC>& instances, TlasBuild& build)
+{
+    Tlas tlas;
+    build = {};
+    if (instances.empty())
+    {
+        return tlas;
+    }
+
+    // InstanceDescs is a GPU address, read at build time.
+	D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_INPUTS& inputs = build.inputs;
+	inputs.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY;
+	inputs.Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PREFER_FAST_TRACE;
+	inputs.InstanceDescs = commandList.UploadData(instances.data(), instances.size() * sizeof(D3D12_RAYTRACING_INSTANCE_DESC), D3D12_RAYTRACING_INSTANCE_DESCS_BYTE_ALIGNMENT);
+	inputs.Type = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;
+	inputs.NumDescs = static_cast<UINT>(instances.size());
+
+	// TLAS sizes depend on the instance count only.
+	D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO prebuildInfo = {};
+	Application::Get().GetDevice()->GetRaytracingAccelerationStructurePrebuildInfo(&inputs, &prebuildInfo);
+
+	build.scratchSize = prebuildInfo.ScratchDataSizeInBytes;
+
+	tlas.result = Application::Get().CreateAccelerationStructureBuffer(prebuildInfo.ResultDataMaxSizeInBytes, L"TLAS Result Buffer");
+	tlas.numInstances = static_cast<UINT>(instances.size());
+
+	return tlas;
+}
+
+void EV::RecordTlasBuild(CommandList& commandList, const Tlas& tlas, const TlasBuild& build, const std::shared_ptr<Buffer>& scratch)
+{
+	D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC rtDesc = {};
+	rtDesc.Inputs = build.inputs;
+	rtDesc.DestAccelerationStructureData = tlas.result->GetD3D12Resource()->GetGPUVirtualAddress();
+	rtDesc.ScratchAccelerationStructureData = scratch->GetD3D12Resource()->GetGPUVirtualAddress();
+	rtDesc.SourceAccelerationStructureData = 0; // no update
+
+	commandList.GetCommandList()->BuildRaytracingAccelerationStructure(&rtDesc, 0, nullptr);
+	commandList.TrackResource(tlas.result->GetD3D12Resource()); // Ocean drops it next frame, this list may still run
+}
+
+void EV::ToInstanceTransform(DirectX::FXMMATRIX world, float (&transform)[3][4])
+{
+	// Transpose once here, then copy straight; the transposed row 3 is (0 0 0 1), which DXR drops.
+	DirectX::XMFLOAT4X4 worldMatrix;
+	XMStoreFloat4x4(&worldMatrix, DirectX::XMMatrixTranspose(world));
+
+	for (int row = 0; row < 3; ++row)
+	{
+		for (int col = 0; col < 4; ++col)
+		{
+			transform[row][col] = worldMatrix.m[row][col];
+		}
+	}
+}
+
+Blas BlasCache::GetOrPrepare(const std::shared_ptr<Mesh>& mesh)
 {
 	// Hit = key found AND the stored weak_ptr is alive. A dead entry under this key means the address was reused by a
 	// new mesh: its BLAS holds the OLD triangles, so retire it and build again.
@@ -101,18 +152,25 @@ Blas BlasCache::GetOrBuild(CommandList& commandList, const std::shared_ptr<Mesh>
 		}
 		else {
 			Retire(it->second.blas);
-			Blas newBlas = BuildBlas(commandList, *mesh);
+			m_pending.push_back(PrepareBlas(mesh));
+			Blas newBlas = m_pending.back().blas;
 			m_entries[key] = { std::weak_ptr<Mesh>(mesh), newBlas };
 			m_builds++;
 			return newBlas;
 		}
 	}
 	else {
-		Blas newBlas = BuildBlas(commandList, *mesh);
+		m_pending.push_back(PrepareBlas(mesh));
+		Blas newBlas = m_pending.back().blas;
 		m_entries[key] = { mesh, newBlas };
 		m_builds++;
 		return newBlas;
 	}
+}
+
+std::vector<BlasBuild> BlasCache::TakePendingBuilds()
+{
+	return std::exchange(m_pending, {});
 }
 
 // The retired list owns the BLAS from now on; CollectGarbage frees it kFramesInFlight frames later.

@@ -1201,7 +1201,7 @@ differencing raster vs reference at the same camera, time and seed (D7 shots). A
 - Sizing: `GetRaytracingAccelerationStructurePrebuildInfo` → `ResultDataMaxSizeInBytes`, `ScratchDataSizeInBytes`,
   `UpdateScratchDataSizeInBytes`, each rounded up to 256; prebuild inputs must match the build inputs exactly.
 - **Alignment**: destination 256 B (`D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT`), scratch 256 B and in
-  `UNORDERED_ACCESS` (contents not preserved), instance descs 16 B (`..._INSTANCE_DESC_BYTE_ALIGNMENT`, 64 B each),
+  `UNORDERED_ACCESS` (contents not preserved), instance descs 16 B (`..._INSTANCE_DESCS_BYTE_ALIGNMENT`, plural, [T] d3d12.h; 64 B each),
   shader tables 64 B / records 32 B (DXR pipeline only).
 - AS buffers: DEFAULT heap, `ALLOW_UNORDERED_ACCESS`, **created in `D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE`
   and never transitioned** (keep them out of EV's tracker transition path; register with that state or not at all;
@@ -1215,8 +1215,9 @@ differencing raster vs reference at the same camera, time and seed (D7 shots). A
 - Instance desc [T]: `Transform[3][4]` (object→world, row-major 3×4, translation in the 4th column),
   `InstanceID:24` (→ index into a per-instance table: VB/IB/material indices), `InstanceMask:8`,
   `InstanceContributionToHitGroupIndex:24`, `Flags:8`, `AccelerationStructure` (BLAS GPU VA). DirectXMath row-vector
-  `XMMATRIX` must be **transposed** into it (`XMStoreFloat3x4` is believed to store the transpose for exactly this use
-  [U]) – a classic bug is mirrored or exploded instances.
+  `XMMATRIX` must be **transposed** into it (`XMStoreFloat3x4` stores exactly that transpose: `dest[i][j] = M.r[j][i]`,
+  `XMFLOAT3X4` = "3x4 Column-major Matrix"; checked in the installed SDK 10.0.26100 headers 2026-11-29 [T]) – a
+  classic bug is mirrored or exploded instances.
 - Update rules: source must have `ALLOW_UPDATE` and identical other flags; updates "can be performed in unlimited
   succession"; source == destination → in-place; triangle BLAS updates may change **only vertex positions**;
   `ALLOW_UPDATE` costs some memory, build time and trace speed; large deformations degrade trace performance.
@@ -2276,7 +2277,10 @@ measurement tool, not a second traversal path.
 - **Verify**: traced depth − raster depth ≈ 0 in the Texture Viewer (use the same projection; compare linear depth);
   wave silhouettes match at frozen time; moving the plane with the gizmo keeps raster and traced waves aligned (uv fix
   works); refit/build timings on both GPUs vs the ~0.5/5 ms estimates; editing ocean parameters doesn't flicker or
-  read half-written cascades.
+  read half-written cascades. **Owed from M1 task 5**: first RRA capture once a RayQuery traverses the TLAS
+  (helmet 15452 tris ≈ 1.8 MB, placement = the transpose check, same model twice = one shared BLAS). On the 9070 XT
+  (RDP 3.4) a build-only app gave an empty dump: the driver seems to dump only TLASes rays traversed [I, GPURT
+  `NotifyTlasBuild` / tracker path]; if M2's capture is still empty, that hypothesis is wrong.
 - **Pitfalls**: displacing with world xz in the compute pass but object xz in the VS (or vice versa); forgetting the
   UAV barrier + state transition between displace and refit; refit with changed flags; NDC y flip; ray origin from
   `invView` translation vs camera position mismatch; TMin = 0 self-hits; reading the cascade textures before `Ocean

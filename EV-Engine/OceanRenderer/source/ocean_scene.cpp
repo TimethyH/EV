@@ -41,22 +41,6 @@ namespace
 {
     constexpr const char* g_defaultSkybox = "assets/sky4k.hdr";
 
-    // TEMP M1 task 3 (task 4's visitor replaces it): the first mesh in a scene. Loaders may put it on a child node,
-    // so walk down until a node has one.
-    std::shared_ptr<Mesh> FindFirstMesh(const std::shared_ptr<Scene>& scene)
-    {
-        std::vector<std::shared_ptr<SceneNode>> nodes{ scene->GetRootNode() };
-        while (!nodes.empty())
-        {
-            auto node = nodes.back();
-            nodes.pop_back();
-            if (!node->GetMeshes().empty())
-                return node->GetMesh();
-            nodes.insert(nodes.end(), node->GetChildren().begin(), node->GetChildren().end());
-        }
-        return nullptr;
-    }
-
     /*
      * Ocean preset file (JSON), relative to the working directory. Only the user's presets are saved in it, the
      * built-in ones are made in code (BuiltInOceanPresets):
@@ -807,19 +791,6 @@ bool Ocean::LoadContent()
 
     commandQueue.WaitForFenceValue(fence);
 
-    // TEMP M1 (task 4's scene visitor replaces it): put the helmet's BLAS in the cache at load, on a direct list (the
-    // copy queue can't record DXR builds).
-    if (m_helmet)
-    {
-        if (std::shared_ptr<Mesh> helmetMesh = FindFirstMesh(m_helmet))
-        {
-            auto& directQueue = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_DIRECT);
-            auto directList = directQueue.GetCommandList();
-            m_blasCache.GetOrBuild(*directList, helmetMesh);
-            directQueue.WaitForFenceValue(directQueue.ExecuteCommandList(directList));
-        }
-    }
-
     auto& computeQueue = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE);
     auto computeCommandList = computeQueue.GetCommandList();
 
@@ -1053,8 +1024,23 @@ void Ocean::OnRender()
     }
     else
     {
-        // M1 task 3: retire BLASes of meshes that died, free the ones old enough. Before anything asks the cache.
+        // Ray tracing scene (M1): instances = everything the Objects pass draws. New meshes get a BLAS prepared here;
+        // the graph passes "Build BLASes" and "Build TLAS" record the builds.
         m_blasCache.CollectGarbage();
+        m_rtInstances.clear();
+        m_rtInstanceTable.clear();
+        RaytracingSceneVisitor rtVisitor(m_blasCache, m_rtInstances, m_rtInstanceTable);
+        if (m_helmet)
+        {
+            m_helmet->Accept(rtVisitor);
+        }
+        for (const auto& scene : m_editor->GetSpawnedScenes())
+        {
+            scene->Accept(rtVisitor);
+        }
+
+        m_blasBuilds = m_blasCache.TakePendingBuilds();
+        m_tlas = PrepareTlas(*commandList, m_rtInstances, m_tlasBuild); // last frame's TLAS is kept alive by its list
 
         RecordRenderGraph(commandList);
     }
@@ -1075,6 +1061,57 @@ void Ocean::OnRender()
 void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
 {
     RenderGraph& rg = m_renderGraph;
+
+    // This frame's new BLASes (first frame, Assets drops). Own scratch each, so no barriers between the builds.
+    std::vector<RGBuffer> builtBlases; // read by "Build TLAS"
+    if (!m_blasBuilds.empty())
+    {
+        auto blasPass = rg.AddPass("Build BLASes");
+        std::vector<RGBuffer> scratches; // scratches[i] belongs to m_blasBuilds[i]
+        for (size_t i = 0; i < m_blasBuilds.size(); ++i)
+        {
+            const BlasBuild& build = m_blasBuilds[i];
+            const std::string name = "BLAS " + std::to_string(i);
+
+            const RGBuffer result = rg.Import("BLAS " + std::to_string(i), m_blasBuilds[i].blas.result);
+			const RGBuffer scratch = rg.Create(name + " Scratch", RGBufferDesc::Raw(build.scratchSize));
+			const RGBuffer vb = rg.Import("VertexBuffer " + std::to_string(i), build.mesh->GetVertexBuffer(0));
+			const RGBuffer ib = rg.Import("IndexBuffer " + std::to_string(i), build.mesh->GetIndexBuffer());
+            blasPass.Write(result, RGAccess::AccelerationStructureWrite).Write(scratch).Read(vb, RGAccess::NonPixelShaderRead).Read(ib, RGAccess::NonPixelShaderRead);
+			builtBlases.push_back(result);
+            scratches.push_back(scratch);
+        }
+        blasPass.Execute([this, scratches](RGPassContext& context)
+        {
+            for (size_t i = 0; i < m_blasBuilds.size(); ++i)
+            {
+                RecordBlasBuild(context.GetCommandList(), m_blasBuilds[i], context.GetBuffer(scratches[i]));
+            }
+        });
+    }
+
+    // The TLAS build, every frame (OnRender ran PrepareTlas).
+    if (m_tlas.result)
+    {
+        const RGBuffer tlas = rg.Import("TLAS", m_tlas.result);
+		const RGBuffer scratch = rg.Create("TLAS Scratch", RGBufferDesc::Raw(m_tlasBuild.scratchSize));
+
+        auto tlasPass = rg.AddPass("Build TLAS");
+
+        // Reading this frame's new BLASes puts the UAV barrier after "Build BLASes"; cached ones need none.
+        for(auto& handle : builtBlases)
+        {
+            tlasPass.Read(handle, RGAccess::AccelerationStructureRead);
+        }
+
+        tlasPass.Write(tlas, RGAccess::AccelerationStructureWrite)
+            .Write(scratch)
+            .Execute([this, scratch](RGPassContext& context)
+        {
+                    RecordTlasBuild(context.GetCommandList(), this->m_tlas, this->m_tlasBuild, context.GetBuffer(scratch));
+        });
+
+    }
 
     // Ocean simulation, per cascade: animate the spectrum, inverse FFT (horizontal, then vertical) the displacement
     // and slope, then permute and accumulate foam. The cascade textures are simulation state that lives across
@@ -1666,6 +1703,21 @@ void Ocean::DrawPathTracingPanel()
     ImGui::SeparatorText("BLAS cache");
     ImGui::Text("Entries %zu | retired %zu", stats.entries, stats.retired);
     ImGui::Text("Builds %llu | hits %llu | freed %llu", stats.builds, stats.hits, stats.freed);
+
+    ImGui::SeparatorText("Instances");
+    ImGui::Text("Instances this frame: %zu", m_rtInstances.size());
+
+    ImGui::SeparatorText("TLAS");
+    if (m_tlas.result)
+    {
+        const auto address = m_tlas.result->GetD3D12Resource()->GetGPUVirtualAddress();
+        ImGui::Text("%u instances | result %llu B | VA %% 256 = %llu", m_tlas.numInstances,
+            m_tlas.result->GetD3D12ResourceDesc().Width, address % 256);
+    }
+    else
+    {
+        ImGui::Text("none this frame");
+    }
 }
 
 void Ocean::UnloadContent()

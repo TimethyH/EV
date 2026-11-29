@@ -9,6 +9,7 @@
 #include "DX12/render_graph.h"
 #include "DX12/render_target.h"
 #include "raytracing/acceleration_structure.h"
+#include "raytracing/raytracing_scene_visitor.h"
 #include <complex>
 
 #define OCEAN_SUBRES 512
@@ -167,6 +168,11 @@ private:
 	std::shared_ptr<EV::Scene> m_scene;
 	std::shared_ptr<EV::Scene> m_helmet;
 	EV::BlasCache m_blasCache;              // M1 task 3: one BLAS per mesh
+	std::vector<D3D12_RAYTRACING_INSTANCE_DESC> m_rtInstances;     // per frame, input of the TLAS
+	std::vector<EV::RaytracingInstanceInfo>     m_rtInstanceTable; // InstanceID → mesh + material
+	EV::Tlas m_tlas;                                               // rebuilt every frame
+	EV::TlasBuild m_tlasBuild;                                     // recorded by the "Build TLAS" pass
+	std::vector<EV::BlasBuild> m_blasBuilds;                       // this frame's new BLASes, "Build BLASes" pass
 	std::shared_ptr<EV::Scene> m_chessboard;
 	std::shared_ptr<EV::Scene> m_boat;
 

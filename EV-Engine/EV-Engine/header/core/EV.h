@@ -35,6 +35,7 @@
 
 // Ray tracing
 #include "raytracing/acceleration_structure.h"
+#include "raytracing/raytracing_scene_visitor.h"
 
 // Editor
 #include "editor/editor.h"
