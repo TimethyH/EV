@@ -1070,3 +1070,52 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
 - M2 task 1 ticked on the board, step-1 highlights cleared. Uncommitted: all of step 1 + docs.
 - Next: step 2 = debug pass for meshes (camera ray per pixel + RayQuery on the TLAS: depth / normal / instance),
   plus the RRA capture owed from M1 task 5.
+
+## 2026-11-29 – M2 step 1 committed (50596e4) → step 2 issued: camera rays + RayQuery debug views
+- Rounds: 2a `MakeCameraRay` (developer), 2b RayQuery trace + committed hit → views Hit/miss, Depth, Instance,
+  Barycentrics, 2c traced vs raster depth + the RRA capture owed from M1 task 5. Normals need vertex fetch
+  (bindless VB/IB) → later round of task 2.
+- **Claude's plumbing**: `CommandList::SetAccelerationStructure(root, tlas)` (inline SRV + TrackResource, no
+  transition: AS buffers aren't in the state tracker); `PtDebugRoot` {OutputUAV, Constants, Tlas} + `PtDebugConstants`
+  (inverse view, inverse projection untransposed, size, viewMode; 144 B, static_assert); "PT Debug" pass moved before
+  Tonemap, only when the TLAS exists, `Read(tlas, AccelerationStructureRead)`; Tonemap reads "PT Debug" instead of
+  "HDR Color" when "Show in Scene panel" is on (the raster passes are then culled); Path Tracing panel section
+  "PT Debug" (View combo + checkbox); `pt_debug.hlsl` with the cbuffer, `Scene` TLAS at t0, view constants, UV and
+  Ray direction views, others magenta.
+- **Round 2a issued**: TODO(human) = `MakeCameraRay(uv)` body (uv → NDC with y flip → InverseProjection, /w →
+  normalize → InverseView with w=1 origin / w=0 direction). Knowledge: knowledge.md §3.1 "Camera rays"; board
+  "Step 2 · Camera rays + RayQuery" on the M2 board. Checkpoint = Ray direction view (top greener, looking down →
+  centre G ≈ 0, pattern turns with the camera).
+
+## 2026-11-29 – M2 round 2a code done: MakeCameraRay
+- **Developer** got it in 4 rounds: (1) `normalize(p)` on the float4 (w = 1 in the length, then truncated) and the
+  direction never transformed by InverseView; (2) moved the w = 0 into the InverseProjection input (→ view z = 0,
+  rays flat in the camera plane), direction still view space; (3) direction correct, but origin's w flipped to 0
+  (every ray from the world origin); (4) correct: point (NDC, 1, 1) → /w → normalize(.xyz) → InverseView with w = 0
+  for the direction, w = 1 for the origin.
+- TODO replaced by three short comments. Yellow struggle card "Step 2a · the w of a vector" on the M2 board
+  (2024,1620; section h=880). Waiting for the Ray direction checkpoint, then 2b.
+
+## 2026-11-29 – M2 round 2a checkpoint OK → round 2b issued (first RayQuery)
+- **Checkpoint 2a** (main PC): Ray direction view correct (top greener, down → G ≈ 0, horizon → 0.5, turns with the
+  camera, walking doesn't change it). Round 2a DONE.
+- **Claude's plumbing 2b**: `struct HitInfo { hit, t, instanceID, primitiveIndex, barycentrics }`, empty
+  `TraceScene(ray)`; `main` colours the 4 hit views (Hit/miss green vs dark, Depth 1 − t/20, Instance = integer hash
+  colour, Barycentrics = (b0, b1, b2)). BLAS geometry is OPAQUE and InstanceID = table index (M1), so a single
+  `Proceed()` call finds the closest hit.
+- **Round 2b issued**: TODO(human) = `TraceScene` body (RayQuery<template flags>, TraceRayInline with mask 0xFF,
+  Proceed loop, CommittedStatus → Committed accessors). Knowledge: knowledge.md §6.3.
+
+## 2026-11-30 – M2 round 2b done: first RayQuery (TraceScene)
+- **Developer** wrote `TraceScene` first try once the task was spelled out per block: `RayQuery<RAY_FLAG_FORCE_OPAQUE |
+  RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES>`, `TraceRayInline(Scene, RAY_FLAG_NONE, 0xFF, ray)`, empty `while
+  (rq.Proceed())`, `COMMITTED_TRIANGLE_HIT` → t / InstanceID / PrimitiveIndex / TriangleBarycentrics.
+- **Checkpoint** (main PC): Hit/miss, Instance, Barycentrics and Depth views work in the Scene panel. First rendered
+  ray traced image in EV.
+- **Detour**: "RayQuery not defined" = Visual Studio's own HLSL parser (no SM 6.5+ types), not DXC. Verified by
+  compiling with EV's DXC (Windows SDK 10.0.26100, DXC 1.9.2602, `-T cs_6_6 -E main`): only "Flags must match usage"
+  while the query was unused. ReSharper is NOT installed in the current VS (2026 Community Insiders, instance
+  0819f8ce; the old 83fdf521 instance + its ReSharper are gone). Options given: Rider (installed) for shaders, or
+  reinstall ReSharper. Experiment kept for now: pt_debug.hlsl is an `FxCompile` item (ExcludedFromBuild, Compute,
+  SM 6.6) instead of `<None>` — didn't help VS; revert if Rider/ReSharper don't need it.
+- Blue struggle card on the M2 board (2868,1620). TODO cleaned. Next: 2c (traced vs raster depth + RRA capture).

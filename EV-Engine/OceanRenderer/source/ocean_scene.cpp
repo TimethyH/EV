@@ -39,6 +39,30 @@ using json = nlohmann::json;
 
 namespace
 {
+    // M2 "PT Debug" pass (pt_debug.hlsl).
+    namespace PtDebugRoot
+    {
+        enum { OutputUAV, Constants, Tlas, Count };
+    }
+
+    // Same layout as pt_debug.hlsl's cbuffer. The matrices go in untransposed, like EV's other shaders: HLSL's
+    // column-major packing + mul(matrix, vector) then equals DirectXMath's vector * matrix.
+    struct PtDebugConstants
+    {
+        XMMATRIX inverseView;       // view → world
+        XMMATRIX inverseProjection; // clip → view
+        uint32_t outputSize[2];
+        uint32_t viewMode;
+        uint32_t padding;
+    };
+    static_assert(sizeof(PtDebugConstants) == 144, "must match pt_debug.hlsl's Constants");
+
+    // ViewMode values, in pt_debug.hlsl's order.
+    constexpr const char* g_ptDebugViews[] = { "UV", "Ray direction", "Hit / miss", "Depth", "Instance", "Barycentrics" };
+}
+
+namespace
+{
     constexpr const char* g_defaultSkybox = "assets/sky4k.hdr";
 
     /*
@@ -778,11 +802,12 @@ bool Ocean::LoadContent()
     m_permutePSO = std::make_shared<OceanCompute>(L"/permute.cso", permuteRootParameters, _countof(permuteRootParameters));
     m_mipChainPSO = std::make_shared<OceanCompute>(L"/ocean_mips.cso", mipChainRootParameters, _countof(mipChainRootParameters));
 
-    // M2 path tracer debug view: u0 = "PT Debug" texture, b0 = its size. The engine shader has no .cso.
+    // M2 path tracer debug view: u0 = "PT Debug" texture, b0 = PtDebugConstants, t0 = TLAS. No .cso.
     CD3DX12_DESCRIPTOR_RANGE1 ptDebugOutputRange(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0); // u0
-    CD3DX12_ROOT_PARAMETER1 ptDebugRootParameters[2];
-    ptDebugRootParameters[0].InitAsDescriptorTable(1, &ptDebugOutputRange);
-    ptDebugRootParameters[1].InitAsConstants(2, 0); // b0: OutputSize
+    CD3DX12_ROOT_PARAMETER1 ptDebugRootParameters[PtDebugRoot::Count];
+    ptDebugRootParameters[PtDebugRoot::OutputUAV].InitAsDescriptorTable(1, &ptDebugOutputRange);
+    ptDebugRootParameters[PtDebugRoot::Constants].InitAsConstants(sizeof(PtDebugConstants) / sizeof(uint32_t), 0);
+    ptDebugRootParameters[PtDebugRoot::Tlas].InitAsShaderResourceView(0); // t0, root SRV = the TLAS's GPU address
     m_ptDebugPSO = std::make_shared<OceanCompute>(app.GetShaderLibrary().LoadSource("pt_debug", L"cs_6_6"),
         ptDebugRootParameters, _countof(ptDebugRootParameters));
     // Committed resources start zeroed, as the shader expects.
@@ -1098,10 +1123,11 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
         });
     }
 
-    // The TLAS build, every frame (OnRender ran PrepareTlas).
+    // The TLAS build, every frame (OnRender ran PrepareTlas). The handle is read by "PT Debug" further down.
+    RGBuffer tlas;
     if (m_tlas.result)
     {
-        const RGBuffer tlas = rg.Import("TLAS", m_tlas.result);
+        tlas = rg.Import("TLAS", m_tlas.result);
 		const RGBuffer scratch = rg.Create("TLAS Scratch", RGBufferDesc::Raw(m_tlasBuild.scratchSize));
 
         auto tlasPass = rg.AddPass("Build TLAS");
@@ -1267,32 +1293,47 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
 
         });
 
-    // HDR -> SDR into the image the editor's Scene panel shows.
-    const RGTexture viewport = rg.Import("Scene Viewport", m_viewportTexture);
-    rg.AddPass("Tonemap")
-        .Read(hdrColor, RGAccess::PixelShaderRead)
-        .RenderTarget(viewport)
-        .Execute([this, hdrColor](RGPassContext& context)
-        {
-            m_sdrPSO->SetHDRTexture(context.GetTexture(hdrColor));
-            m_sdrPSO->Apply(context.GetCommandList());
-        });
+    // M2 path tracer debug view: one camera ray per Scene panel pixel, traced against the TLAS with RayQuery.
+    // SideEffects keeps it when the viewport doesn't show it; otherwise look at it in Render Graph → Texture Viewer.
+    RGTexture ptDebug;
+    if (tlas.IsValid())
+    {
+        ptDebug = rg.Create("PT Debug",
+            RGTextureDesc::Tex2D(DXGI_FORMAT_R16G16B16A16_FLOAT, m_viewportWidth, m_viewportHeight));
+        rg.AddPass("PT Debug")
+            .Read(tlas, RGAccess::AccelerationStructureRead) // UAV barrier after "Build TLAS"
+            .Write(ptDebug)
+            .SideEffects()
+            .Execute([this, ptDebug](RGPassContext& context)
+            {
+                CommandList& commandList = context.GetCommandList();
+                m_ptDebugPSO->SetPipelineState(commandList);
+                commandList.SetUnorderedAccessView(PtDebugRoot::OutputUAV, 0, context.GetTexture(ptDebug), 0);
+                commandList.SetAccelerationStructure(PtDebugRoot::Tlas, m_tlas.result);
 
-    // M2 path tracer debug view, one thread per Scene panel pixel. Nothing reads "PT Debug" yet, so SideEffects
-    // keeps the graph from culling the pass; look at it via Render Graph → "PT Debug" → Texture Viewer.
-    const RGTexture ptDebug = rg.Create("PT Debug",
-        RGTextureDesc::Tex2D(DXGI_FORMAT_R16G16B16A16_FLOAT, m_viewportWidth, m_viewportHeight));
-    rg.AddPass("PT Debug")
-        .Write(ptDebug)
-        .SideEffects()
-        .Execute([this, ptDebug](RGPassContext& context)
+                // The same camera as the raster passes this frame, so traced and raster images line up.
+                PtDebugConstants constants = {};
+                constants.inverseView = m_camera.GetInverseViewMatrix();
+                constants.inverseProjection = m_camera.GetInverseProjectionMatrix();
+                constants.outputSize[0] = m_viewportWidth;
+                constants.outputSize[1] = m_viewportHeight;
+                constants.viewMode = static_cast<uint32_t>(m_ptDebugView);
+                commandList.SetCompute32BitConstants(PtDebugRoot::Constants, constants);
+
+                commandList.Dispatch((m_viewportWidth + 7) / 8, (m_viewportHeight + 7) / 8, 1); // 8×8 threads per group
+            });
+    }
+
+    // HDR -> SDR into the image the editor's Scene panel shows (the PT debug view instead when the panel asks).
+    const RGTexture viewport = rg.Import("Scene Viewport", m_viewportTexture);
+    const RGTexture shown = (m_showPtDebugInViewport && ptDebug.IsValid()) ? ptDebug : hdrColor;
+    rg.AddPass("Tonemap")
+        .Read(shown, RGAccess::PixelShaderRead)
+        .RenderTarget(viewport)
+        .Execute([this, shown](RGPassContext& context)
         {
-            CommandList& commandList = context.GetCommandList();
-            m_ptDebugPSO->SetPipelineState(commandList);
-            commandList.SetUnorderedAccessView(0, 0, context.GetTexture(ptDebug), 0);
-            const uint32_t outputSize[2] = { m_viewportWidth, m_viewportHeight };
-            commandList.SetCompute32BitConstants(1, 2, outputSize);
-            commandList.Dispatch((m_viewportWidth + 7) / 8, (m_viewportHeight + 7) / 8, 1); // 8×8 threads per group
+            m_sdrPSO->SetHDRTexture(context.GetTexture(shown));
+            m_sdrPSO->Apply(context.GetCommandList());
         });
 
     // RC-0's passes (nothing while its panel's Enable box is off).
@@ -1722,6 +1763,11 @@ void Ocean::DrawPathTracingPanel()
 	ImGui::Text("Adapter: %ls", caps.adapterName.c_str());
 	ImGui::Text("Raytracing Tier: %d.%d", caps.raytracingTier / 10, caps.raytracingTier % 10);
 	ImGui::Text("Shader Model: %d.%d", caps.highestShaderModel >> 4, caps.highestShaderModel & 0xF);
+
+    // M2: what pt_debug.hlsl writes, and whether the Scene panel shows it instead of the raster image.
+    ImGui::SeparatorText("PT Debug");
+    ImGui::Combo("View", &m_ptDebugView, g_ptDebugViews, IM_ARRAYSIZE(g_ptDebugViews));
+    ImGui::Checkbox("Show in Scene panel", &m_showPtDebugInViewport);
 
     // M1 task 3: what the BLAS cache holds (stays useful when the visitor fills it in task 4).
     const auto stats = m_blasCache.GetStats();

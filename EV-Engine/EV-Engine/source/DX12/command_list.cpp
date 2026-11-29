@@ -1366,6 +1366,16 @@ void CommandList::SetShaderResourceView(uint32_t rootParameterIndex, const std::
 	}
 }
 
+void CommandList::SetAccelerationStructure(uint32_t rootParameterIndex, const std::shared_ptr<Buffer>& tlas)
+{
+	if (tlas)
+	{
+		m_dynamicDescriptorHeap[D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV]->StageInlineSRV(
+			rootParameterIndex, tlas->GetD3D12Resource()->GetGPUVirtualAddress());
+		TrackResource(tlas);
+	}
+}
+
 void CommandList::SetShaderResourceView(int32_t rootParameterIndex, uint32_t descriptorOffset,
 	const std::shared_ptr<Texture>& texture, D3D12_RESOURCE_STATES stateAfter, UINT firstSubresource,
 	UINT numSubresources)

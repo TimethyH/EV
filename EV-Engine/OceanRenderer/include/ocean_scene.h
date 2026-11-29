@@ -284,6 +284,8 @@ private:
 	std::shared_ptr<OceanCompute> m_permutePSO;
 	std::shared_ptr<OceanCompute> m_mipChainPSO;   // ocean_mips.hlsl
 	std::shared_ptr<OceanCompute> m_ptDebugPSO;    // M2: engine pt_debug.hlsl, compiled at runtime (no .cso)
+	int  m_ptDebugView = 1;                        // pt_debug.hlsl ViewMode (Path Tracing panel)
+	bool m_showPtDebugInViewport = false;          // Tonemap shows "PT Debug" instead of the raster image
 	std::shared_ptr<Buffer> m_mipChainCounters;    // one uint per cascade
 	std::shared_ptr<ConvolutionCompute> m_convolutionPSO;
 	std::shared_ptr<ConvolutionCompute> m_specularConvolutionPSO;

@@ -360,6 +360,13 @@ namespace EV
             D3D12_RESOURCE_STATES stateAfter, size_t bufferOffset);
 
         /**
+         * Binds a TLAS as a root SRV (HLSL RaytracingAccelerationStructure, M2). No transition: AS buffers stay in
+         * RAYTRACING_ACCELERATION_STRUCTURE and are not in the state tracker; the render graph adds the UAV barrier
+         * after the build (declare Read(tlas, RGAccess::AccelerationStructureRead)).
+         */
+        void SetAccelerationStructure(uint32_t rootParameterIndex, const std::shared_ptr<Buffer>& tlas);
+
+        /**
          * Set an SRV on the graphics pipeline using the default SRV for the texture.
          */
         void SetShaderResourceView(int32_t rootParameterIndex, uint32_t descriptorOffset,
