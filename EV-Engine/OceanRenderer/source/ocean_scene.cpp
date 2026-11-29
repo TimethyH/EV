@@ -41,6 +41,22 @@ namespace
 {
     constexpr const char* g_defaultSkybox = "assets/sky4k.hdr";
 
+    // TEMP M1 task 3 (task 4's visitor replaces it): the first mesh in a scene. Loaders may put it on a child node,
+    // so walk down until a node has one.
+    std::shared_ptr<Mesh> FindFirstMesh(const std::shared_ptr<Scene>& scene)
+    {
+        std::vector<std::shared_ptr<SceneNode>> nodes{ scene->GetRootNode() };
+        while (!nodes.empty())
+        {
+            auto node = nodes.back();
+            nodes.pop_back();
+            if (!node->GetMeshes().empty())
+                return node->GetMesh();
+            nodes.insert(nodes.end(), node->GetChildren().begin(), node->GetChildren().end());
+        }
+        return nullptr;
+    }
+
     /*
      * Ocean preset file (JSON), relative to the working directory. Only the user's presets are saved in it, the
      * built-in ones are made in code (BuiltInOceanPresets):
@@ -791,6 +807,19 @@ bool Ocean::LoadContent()
 
     commandQueue.WaitForFenceValue(fence);
 
+    // TEMP M1 (task 4's scene visitor replaces it): put the helmet's BLAS in the cache at load, on a direct list (the
+    // copy queue can't record DXR builds).
+    if (m_helmet)
+    {
+        if (std::shared_ptr<Mesh> helmetMesh = FindFirstMesh(m_helmet))
+        {
+            auto& directQueue = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_DIRECT);
+            auto directList = directQueue.GetCommandList();
+            m_blasCache.GetOrBuild(*directList, helmetMesh);
+            directQueue.WaitForFenceValue(directQueue.ExecuteCommandList(directList));
+        }
+    }
+
     auto& computeQueue = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE);
     auto computeCommandList = computeQueue.GetCommandList();
 
@@ -1024,6 +1053,9 @@ void Ocean::OnRender()
     }
     else
     {
+        // M1 task 3: retire BLASes of meshes that died, free the ones old enough. Before anything asks the cache.
+        m_blasCache.CollectGarbage();
+
         RecordRenderGraph(commandList);
     }
 
@@ -1628,6 +1660,12 @@ void Ocean::DrawPathTracingPanel()
 	ImGui::Text("Adapter: %ls", caps.adapterName.c_str());
 	ImGui::Text("Raytracing Tier: %d.%d", caps.raytracingTier / 10, caps.raytracingTier % 10);
 	ImGui::Text("Shader Model: %d.%d", caps.highestShaderModel >> 4, caps.highestShaderModel & 0xF);
+
+    // M1 task 3: what the BLAS cache holds (stays useful when the visitor fills it in task 4).
+    const auto stats = m_blasCache.GetStats();
+    ImGui::SeparatorText("BLAS cache");
+    ImGui::Text("Entries %zu | retired %zu", stats.entries, stats.retired);
+    ImGui::Text("Builds %llu | hits %llu | freed %llu", stats.builds, stats.hits, stats.freed);
 }
 
 void Ocean::UnloadContent()

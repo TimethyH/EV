@@ -69,6 +69,9 @@
     <ClCompile Include="source\resources\buffer.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="source\raytracing\acceleration_structure.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="source\resources\index_buffer.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -261,6 +264,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="header\resources\buffer.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="header\raytracing\acceleration_structure.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="header\resources\index_buffer.h">

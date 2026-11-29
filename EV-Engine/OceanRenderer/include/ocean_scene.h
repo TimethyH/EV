@@ -8,6 +8,7 @@
 #include "core/window.h"
 #include "DX12/render_graph.h"
 #include "DX12/render_target.h"
+#include "raytracing/acceleration_structure.h"
 #include <complex>
 
 #define OCEAN_SUBRES 512
@@ -165,6 +166,7 @@ private:
 
 	std::shared_ptr<EV::Scene> m_scene;
 	std::shared_ptr<EV::Scene> m_helmet;
+	EV::BlasCache m_blasCache;              // M1 task 3: one BLAS per mesh
 	std::shared_ptr<EV::Scene> m_chessboard;
 	std::shared_ptr<EV::Scene> m_boat;
 

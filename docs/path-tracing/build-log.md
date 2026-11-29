@@ -710,3 +710,127 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   from `Ocean::LoadContent` before the push (pre-push rule) instead of in task 2; comments cut to one-liners.
   Debug builds (MSBuild).
 - Next: task 2 – BLAS build (read Bikker part 2 first).
+
+## 2026-11-28 – M1 task 2 issued: one BLAS for the helmet (round 2a skeleton, Claude)
+- Split into rounds: 2a `DescribeTriangles(mesh)` (geometry desc), 2b `BuildBlas` (prebuild → result + scratch →
+  build → UAV barrier), 2c run + inspect in PIX / RRA.
+- Claude's plumbing: new `header/raytracing/acceleration_structure.h` + `source/raytracing/acceleration_structure.cpp`
+  (in the vcxproj + filters, included from `core/EV.h`), empty `DescribeTriangles` with the TODO, and a TEMPORARY
+  checkpoint in `Ocean::LoadContent` (finds the helmet's mesh, runs `GetRaytracingAccelerationStructurePrebuildInfo`
+  with `PREFER_FAST_TRACE`, logs `M1 BLAS prebuild: … | counts match | addresses set | result | scratch`; removed in
+  2b). Debug builds (MSBuild).
+- Reading: Bikker part 2 (SAH = what `PREFER_FAST_TRACE` buys). The site was unreachable for Claude, so the exact
+  headings are not verified. DXR spec: `D3D12_RAYTRACING_GEOMETRY_TRIANGLES_DESC` under
+  "BuildRaytracingAccelerationStructure Structures" (VB/IB in `NON_PIXEL_SHADER_RESOURCE` during the build).
+- Board: task 2 "doing", node "Task 2 · BLAS" on the M1 board (60-B vertex layout, field → source map, checkpoint).
+
+## 2026-11-28 – M1 task 2 round 2a done: `DescribeTriangles`
+- **Developer** filled the geometry desc from the mesh's own buffers: TRIANGLES + OPAQUE, `Transform3x4 = 0`, index
+  format / counts / addresses / stride from the getters, `VertexFormat = R32G32B32_FLOAT` by hand.
+- **Where it went wrong (1 round)**: `Transform3x4` got the VB address (would make DXR read the first vertex as a 3×4
+  matrix; prebuild can't catch it) and `vertexBuffer.format` (no such field, `.` on a `shared_ptr`).
+- **Checkpoint** (Debug, 9070 XT): `M1 BLAS prebuild: 15452 tris | stride 60 | counts match: yes | addresses set: yes |
+  result 1808764 B | scratch 2116316 B`.
+- Task split refined: 2b = `BuildBlas` part 1 (prebuild + result + scratch), 2c = part 2 (record the build + UAV
+  barrier), 2d = PIX / RRA.
+
+## 2026-11-28 – M1 task 2 round 2b skeleton (Claude)
+- `Blas { shared_ptr<Buffer> result; }` + `BuildBlas(CommandList&, Mesh&)` declared, empty body with the TODO; includes
+  for application / command list / buffer added. `Ocean::m_helmetBlas` (TEMP until the task-3 cache).
+- The 2a prebuild checkpoint was replaced: `LoadContent` now calls `BuildBlas` on a DIRECT list, executes + waits, and
+  logs `M1 BLAS allocated: result <width> B | VA % 256 = …` (expects 1808896 / 0). The old prebuild code is on the
+  Task 2 board as the pattern. Debug builds.
+
+## 2026-11-29 – M1 task 2 round 2b done: `BuildBlas` part 1 (prebuild + allocate)
+- **Developer** wrote the prebuild (geometry → BOTTOM_LEVEL inputs with `PREFER_FAST_TRACE` → prebuild info) and the
+  two allocations: scratch via `CreateBuffer` + `ALLOW_UNORDERED_ACCESS`, result via the task-1 AS factory; both named.
+- **Where it went wrong (2 rounds)**: first `blas.result = scratch` (copies the `shared_ptr` → ONE buffer under two
+  names: wrong size, wrong state, and result/scratch would overlap); then the two prebuild sizes swapped (scratch
+  1.8 MB, result 2.1 MB; scratch too small would corrupt memory during the 2c build).
+- **Checkpoint** (Debug, 9070 XT): `M1 BLAS allocated: result 1808896 B | VA % 256 = 0`, debug layer silent.
+- Round 2c issued (Claude): TODO for step (3) in `BuildBlas`: scratch → UAV, VB/IB → `NON_PIXEL_SHADER_RESOURCE`,
+  build desc + `BuildRaytracingAccelerationStructure`, `UAVBarrier(result)`, `TrackResource(scratch)`. The raster
+  path's `SetVertexBuffer` / `SetIndexBuffer` move VB/IB back to their own states, so the transition is safe.
+
+## 2026-11-29 – M1 task 2 round 2c done: `BuildBlas` part 2 (record the build)
+- **Developer** wrote it first time: scratch → UAV, VB/IB → `NON_PIXEL_SHADER_RESOURCE`, explicit flush, build desc
+  (same `inputs` as the prebuild, result/scratch VAs, Source 0), `BuildRaytracingAccelerationStructure`,
+  `UAVBarrier(result)`, `TrackResource(scratch)`. Debug runs reach the scene, debug layer silent.
+- **Prebuild sizes are not constants**: the checkpoint printed `result 1808640 B` instead of the expected 1808896. A
+  TEMP raw log (Claude, removed again) showed the driver now answers result 1808636 B / scratch 2116280 B (2a, on
+  2026-11-28: 1808764 / 2116316), same 15452 tris, identical over 3 runs. The 2b checkpoint line was probably NOT a
+  real run: the developer may have accepted Claude's pre-written expected line as the message. So the real change is
+  between the 2a run (2026-11-28) and today; most likely the AMD driver install of 2026-11-28 (not verified). Stable
+  since. Rule: paste checkpoint output from the Output window only. The code is right either way since it sizes from
+  the live prebuild. Consequences: checkpoints check "≥ raw size, multiple of 256", never one fixed
+  number; the task-3 cache must never reuse sizes from an earlier run.
+- Next: round 2d = look at the BLAS in PIX / RRA (first: how to capture a BLAS that is built at load, outside a frame).
+
+## 2026-11-29 – M1 task 2 round 2d issued: see the BLAS in PIX / RRA (Claude's plumbing)
+- Research: the RRA manual (quickstart, RDP "Raytracing" capture, BLAS pages) and PIX's DXR post (1803.16) don't say
+  whether a capture contains a BLAS built before the frame and not referenced by any TLAS. So no reliance on that:
+  the build goes inside the frames.
+- Plumbing (TEMP until task 3): `Ocean::m_helmetMesh` (kept from the LoadContent checkpoint), `m_rebuildHelmetBlas`
+  + Path Tracing panel section "M1 · BLAS (temp)" with the checkbox "Rebuild helmet BLAS every frame" and the BLAS
+  size; reset in `UnloadContent`. A checkbox instead of a one-shot button: the build frame would pass before a capture
+  could start. Developer's TODO in `Ocean::OnRender` (rebuild on the frame's list). Debug builds.
+- Board: Task 2 section "Round 2d" (PIX + RRA steps, checkpoint, pitfalls). PIX menu names are from the 2018 post +
+  memory, to be confirmed by the developer.
+- **Developer's TODO**: first try reset the flag after one build (`m_rebuildHelmetBlas = false` → one-shot again, the
+  build frame passes before any capture); fixed to rebuild every frame while ticked.
+- **RRA result (main PC, 9070 XT)**: RDP started first, Raytracing capture enabled, EV listed as connected, BLAS rebuilt
+  every frame → RRA: "no acceleration structures captured". So **RRA only captures acceleration structures reached from
+  a TLAS**; a lone BLAS is invisible to it. RRA check moved to task 5 (first TLAS). PIX is the 2d proof.
+
+## 2026-11-29 – M1 task 2 done (visual check moved to task 5)
+- **PIX attempt**: Attach failed ("no WinPixGpuCapturer.dll": Attach needs the app to load the capturer itself);
+  Launch Win32 opened a white window that closed. Windows event log: `KERNELBASE.dll`, exception `0x0000087A` = the
+  D3D12 debug layer's break-on-message (EV breaks on warnings; no debugger under PIX → process dies). Likely cause:
+  PIX 2601.15 bundles Agility 1.618.5, EV ships 1.620.2 (2026-11-06). Not pursued (developer's call): **update PIX
+  before using it**; if it still breaks, launch from VS with the capturer loaded to read the message.
+- Decision: no PIX for now; the helmet BLAS is checked in **RRA at task 5** (15452 primitives, ≈ 1.8 MB, viewer).
+  Task 2 ticked. The per-frame rebuild checkbox, `m_helmetMesh` and the load-time checkpoint stay TEMP until task 3.
+- Think question (why dropping last frame's BLAS is safe) not answered by the developer; answer kept as a comment:
+  `UAVBarrier(result)` also tracks `result` on that frame's list until the GPU finished it.
+
+## 2026-11-29 – M1 task 3 issued: BLAS cache (round 3a skeleton, Claude)
+- Rounds: 3a `GetOrBuild` (hit = key found AND weak_ptr alive; miss = build + store, a dead entry's BLAS goes to
+  `Retire`), 3b `Retire` + `CollectGarbage` (free a dead mesh's BLAS `kFramesInFlight` = 3 frames later; same idea as
+  `DescriptorAllocatorPage::Free` / `ReleaseStaleDescriptors` after `SwapChain::Present`'s fence wait), 3c wire it
+  into the frame.
+- Claude's plumbing: `BlasCache` in `acceleration_structure.h` (`Entry { weak_ptr<Mesh>, Blas }` keyed by
+  `const Mesh*`, `Retired { Blas, retiredFrame }`, `Stats`), `GetStats` implemented, `Retire` / `CollectGarbage`
+  empty (3b). Ocean: task-2 TEMP code removed (`m_helmetBlas`, per-frame rebuild checkbox); `m_blasCache`; load-time
+  checkpoint calls `GetOrBuild` twice on one direct list and logs `entries | builds | hits | same BLAS | result`;
+  Path Tracing panel section "BLAS cache" shows the stats. Debug builds (engine lib + app).
+- Board: node "Task 3 · BLAS cache" on the M1 board (key choice, weak_ptr, address-reuse trap, 3-frames timeline,
+  round 3a decision + checkpoint).
+
+## 2026-11-29 – M1 task 3 round 3a done: `BlasCache::GetOrBuild`
+- **Developer** wrote it: `find` + `!it->second.mesh.expired()` = hit; dead entry → `Retire` + rebuild; no entry →
+  build + store. Both misses keep their own build code (works; a merged tail was suggested) + an unreachable
+  `return {}`. Checkpoint confirmed by the developer (entries 1 | builds 1 | hits 1 | same BLAS: yes).
+- **Where it went wrong (2 rounds)**: concept question "how to check a weak_ptr is alive" → first checked a NEW weak_ptr
+  made from the caller's (always alive) mesh, compared with `nullptr` (doesn't compile); then the plain miss (key not
+  in the map) fell through to `return {}`, so the cache would never fill.
+- Round 3b issued (Claude's plumbing): `CollectGarbage()` at the start of every non-loading frame in `Ocean::OnRender`
+  (round 3c "wire it into the frame" folded in here); `FindFirstMesh(scene)` helper replaces the inline node walk;
+  TEMP checkpoint: panel button "Test: build + drop a cube BLAS" (frame F builds a `CreateCube` BLAS on the frame
+  list, F+1 drops the scene) + a log line whenever entries / retired / freed change, with the frame number. Expect:
+  retired at R = F+2, freed at R+3. Developer's TODO in `CollectGarbage` covers `Retire` too. Debug builds.
+
+## 2026-11-29 – M1 task 3 done: BLAS cache (round 3b `Retire` + `CollectGarbage`)
+- **Developer** wrote `Retire` (`m_retired.emplace_back(blas, frame)`) and `CollectGarbage` as two `std::erase_if`
+  calls: entries (pairs) whose mesh expired → `Retire(e.second.blas)` + erase; retirees with
+  `frame >= retiredFrame + kFramesInFlight` → erased, `m_freed += count`.
+- **Checkpoint** (Debug, main PC, test button): `@ frame 1: entries 1` (helmet) → `2255: entries 2 | builds 2` (cube
+  built) → `2257: entries 1 | retired 1` (R = F+2) → `2260: retired 0 | freed 1` (R+3). Exactly as predicted.
+- **Where it went wrong (5 rounds)**: range-for by value (reset on a copy frees nothing, the item stayed → `m_freed`
+  climbing every frame); `std::remove` inside a range-for (needs `==`, doesn't shrink, UB while iterating); `erase_if`
+  on `m_entries` with a `Retired` lambda + `m_freed =` + `result->Reset()`; part (2) retired without erasing (would
+  re-retire every frame); `erase_if` wrapped in a range-for + `const Entry&` for map items (they're pairs). Asked for
+  a simpler explanation of the two erase-while-looping ways (iterator `it = erase(it)` vs `std::erase_if`).
+- Cleanup (Claude): TODO + instruction comments removed; TEMP 3b test button / step logic / log and `m_helmetMesh`
+  removed; load-time code reduced to one `GetOrBuild` for the helmet (TEMP until task 4's visitor). Panel section
+  "BLAS cache" (stats) and the per-frame `CollectGarbage()` stay. Developer's unreachable `return {}` at the end of
+  `GetOrBuild` left in (their call). Debug builds. Not committed.

@@ -33,6 +33,9 @@
 #include "resources/vertex_buffer.h"
 #include "resources/index_buffer.h"
 
+// Ray tracing
+#include "raytracing/acceleration_structure.h"
+
 // Editor
 #include "editor/editor.h"
 #include "UI/GUI.h"
