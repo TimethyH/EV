@@ -1255,3 +1255,41 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   stored the new snapshot (→ reset every frame) and used sizeof(PtInstanceData) (16 B) instead of the instance desc
   (64 B); round 2: `m_ptLastSnapshot = std::move(current)` + `sizeof(current.instances[0])` ✓. TODO → 2-line comment.
   Struggle card on the M3 board (2624,1520; section h=800). Checkpoint pending.
+- **Checkpoint 2b** (main PC): camera moves reset at once, gizmo / Assets drop reset, standing still keeps
+  accumulating. **M3 step 2 DONE.** Steps 1 + 2 committed + pushed `0c35df5`; EV highlights cleared; boards updated.
+
+## 2026-11-30 – Resources board + M3 round 3a issued (cosine-weighted hemisphere sampling)
+- **Developer request:** one place for all reading → Patroni node "Resources · theory, articles, docs" next to the
+  Roadmap on the path-tracing board: "▶ NOW" section (minimum reading for the current step only), M3 theory, DXR /
+  engine, test scenes, later (SKY / spectral / water), project docs. Claude keeps it up to date every step.
+- Step 3 split: 3a cosine sampling, 3b bounce loop (+ self-hit offset), 3c white furnace, 3d materials + Cornell box.
+- **Claude's plumbing 3a** (`pt_common.hlsli`): `Pi`, `BuildOrthonormalBasis` (Duff et al. 2017 listing 3),
+  `CosineSampleHemisphere(normal, rng)` stub (returns the normal); `path_tracer.hlsl`: on a hit, radiance =
+  SkyRadiance(one cosine-sampled direction) — a no-visibility sky-lighting test that converges to irradiance/π.
+- **TODO(human)** = `CosineSampleHemisphere` body (Malley: r = √u1, φ = 2πu2, z = √(1−u1), to world via the basis).
+- Resources board restructured (developer: "a header per link: why, what to learn, what order"): every entry = a
+  card "#n · title / Why / Learn / Read / When" + its link, sections in reading (= step) order, "How to use" note.
+  New section "Sources used in EV's code": Duff et al. 2017 (BuildOrthonormalBasis), Jarzynski & Olano 2020
+  (PcgHash), Malley / pbr-book A.5.3 (CosineSampleHemisphere); JCGT links verified via the PDF titles.
+- **Rule (developer):** source attributions in code comments (paper / article / book a function comes from) are
+  KEPT through every comment cleanup.
+- **Developer** wrote `CosineSampleHemisphere` first try (u1/u2, r = √u1, φ = 2πu2, z = √(1−u1), to world via the
+  basis; no normalize needed since r² + z² = 1). TODO → 3-line comment that keeps the source (Malley / pbr-book
+  4ed A.5.3). Checkpoint pending.
+- **Checkpoint 3a** (main PC): soft, smooth sky lighting on the helmet, no black spots. Round 3a DONE.
+
+## 2026-11-30 – M3 round 3b issued: the bounce loop
+- **Claude's plumbing** (`pt_common.hlsli`): `SurfaceHit { position, geometricNormal, shadingNormal }` +
+  `GetSurfaceHit(ray, info)` (geometric normal from the triangle's 3 positions via objectToWorld, both normals turned to
+  the ray's side); `OffsetRay(p, n)` = Wächter & Binder 2019, RTG1 ch. 6 listing 6-1 (source line kept).
+  `path_tracer.hlsl`: 3a test removed; `MaxBounces = 4`, `Albedo = 0.7` (static const, hot reload); `RayDesc ray`
+  mutable; `radiance` / `throughput` declared. Compiles (+ a scratch loop using every helper).
+- **TODO(human)** = the loop (trace, miss → +throughput·sky & stop, hit → surface, throughput *= f·cos/p, next ray:
+  offset along the geometric normal, direction around the shading normal).
+- Resources "▶ NOW" → 3b (knowledge §3.1 path form, RTG1 ch. 6, Bikker part 1 optional); "Sources used" + RTG1.
+- **Developer** wrote the bounce loop in 2 rounds: round 1 had 3 compile errors (`ray.direction`, `PI`, `surface`
+  out of scope) + 2 logic issues (literal f·cos/pdf with the incoming ray's cos → 0/0 NaN risk; direction sampled
+  around the geometric normal → facets); round 2: throughput *= Albedo, offset along the geometric normal, direction
+  around the shading normal ✓. Claude removed a dead `dot(normal, position)` line + the TODO comments (3-line comment
+  kept with the f·cos/pdf = ρ cancellation). Struggle card on the M3 board (2624,1900; section h=1200). Checkpoint
+  pending.

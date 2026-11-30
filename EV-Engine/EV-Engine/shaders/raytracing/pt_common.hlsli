@@ -165,4 +165,94 @@ float RandomFloat(inout uint state)
     return (state >> 8) * (1.0 / 16777216.0);
 }
 
+// M3 step 3: sampling directions around a surface normal.
+static const float Pi = 3.14159265358979;
+
+// Two unit vectors that, with n, form a right-angled frame (tangent, bitangent, normal). Branchless version of
+// Duff et al. 2017, "Building an Orthonormal Basis, Revisited" (JCGT), listing 3: no special case near the poles.
+void BuildOrthonormalBasis(float3 n, out float3 tangent, out float3 bitangent)
+{
+    const float s = n.z >= 0.0 ? 1.0 : -1.0;
+    const float a = -1.0 / (s + n.z);
+    const float b = n.x * n.y * a;
+    tangent = float3(1.0 + s * n.x * n.x * a, s * b, -s * n.x);
+    bitangent = float3(b, s + n.y * n.y * a, -n.y);
+}
+
+// A random direction in the hemisphere around `normal` with pdf = cos θ / π (near the normal more often).
+// Malley's method (pbr-book 4ed A.5.3, "Cosine-Weighted Hemisphere Sampling"): a uniform point on the unit disk
+// (r = √u1: area grows with r²) lifted onto the hemisphere; unit length by construction (r² + z² = 1).
+float3 CosineSampleHemisphere(float3 normal, inout uint rng)
+{
+    const float u1 = RandomFloat(rng);
+    const float u2 = RandomFloat(rng);
+    float r = sqrt(u1);
+    float angle = 2.0 * Pi * u2;
+    float3 local = float3(r * cos(angle), r * sin(angle), sqrt(1.0 - u1));
+    float3 tangent;
+    float3 bitangent;
+    BuildOrthonormalBasis(normal, tangent, bitangent);
+    float3 world = local.x * tangent + local.y * bitangent + local.z * normal;
+    return world;
+}
+
+// M3 step 3b: what a bounce needs to know about the surface it hit.
+struct SurfaceHit
+{
+    float3 position;        // world-space hit point
+    float3 geometricNormal; // the flat triangle's normal, turned towards the incoming ray (for the ray offset)
+    float3 shadingNormal;   // the smooth interpolated normal, on the same side (for sampling the next direction)
+};
+
+// The hit point and both normals. The geometric normal comes from the triangle's 3 positions (first float3 of each
+// vertex); both normals are flipped to face the side the ray came from, so the next ray leaves on that side.
+SurfaceHit GetSurfaceHit(RayDesc ray, HitInfo info)
+{
+    SurfaceHit surface;
+    surface.position = ray.Origin + info.t * ray.Direction;
+
+    const uint3 indices = LoadTriangleIndices(info.instanceID, info.primitiveIndex);
+    const uint stride = InstanceData[info.instanceID].vertexStride;
+    const float3 p0 = asfloat(InstanceVertices[NonUniformResourceIndex(info.instanceID)].Load3(indices.x * stride));
+    const float3 p1 = asfloat(InstanceVertices[NonUniformResourceIndex(info.instanceID)].Load3(indices.y * stride));
+    const float3 p2 = asfloat(InstanceVertices[NonUniformResourceIndex(info.instanceID)].Load3(indices.z * stride));
+    float3 geometricNormal = normalize(mul((float3x3)info.objectToWorld, cross(p1 - p0, p2 - p0)));
+    if (dot(geometricNormal, ray.Direction) > 0.0)
+    {
+        geometricNormal = -geometricNormal; // we hit the back side: face the ray
+    }
+
+    float3 shadingNormal = HitWorldNormal(info);
+    if (dot(shadingNormal, geometricNormal) < 0.0)
+    {
+        shadingNormal = -shadingNormal;
+    }
+
+    surface.geometricNormal = geometricNormal;
+    surface.shadingNormal = shadingNormal;
+    return surface;
+}
+
+// Moves a ray origin off the surface it starts on, so the new ray can't hit that same triangle again ("acne").
+// Wächter & Binder 2019, "A Fast and Robust Method for Avoiding Self-Intersection", Ray Tracing Gems ch. 6, listing 6-1:
+// nudge the float's integer bits along the normal (scales with the coordinate's size); near the origin, where that
+// step would be tiny, add a small fixed offset instead.
+float3 OffsetRay(float3 p, float3 n)
+{
+    const float originThreshold = 1.0 / 32.0;
+    const float floatScale = 1.0 / 65536.0;
+    const float intScale = 256.0;
+
+    const int3 offsetInt = int3(intScale * n);
+    const float3 pInt = float3(
+        asfloat(asint(p.x) + ((p.x < 0.0) ? -offsetInt.x : offsetInt.x)),
+        asfloat(asint(p.y) + ((p.y < 0.0) ? -offsetInt.y : offsetInt.y)),
+        asfloat(asint(p.z) + ((p.z < 0.0) ? -offsetInt.z : offsetInt.z)));
+
+    return float3(
+        abs(p.x) < originThreshold ? p.x + floatScale * n.x : pInt.x,
+        abs(p.y) < originThreshold ? p.y + floatScale * n.y : pInt.y,
+        abs(p.z) < originThreshold ? p.z + floatScale * n.z : pInt.z);
+}
+
 #endif
