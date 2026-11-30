@@ -17,6 +17,9 @@
 
 #include "core/application.h"
 
+#include <filesystem>
+#include <string>
+
 using namespace EV;
 
 // Root parameters for the ImGui root signature.
@@ -49,6 +52,12 @@ GUI::GUI(HWND hWnd, const RenderTarget& renderTarget)
     }
 
     ImGuiIO& io = ImGui::GetIO();
+
+    // The layout file as an absolute path (fixed at startup): the editor's Open/Save Scene dialog can change the
+    // working directory while it is open, and a relative "imgui.ini" was then written next to the scene files.
+    // ImGui keeps the pointer, so the string must live as long as the context.
+    static const std::string s_iniPath = std::filesystem::absolute("imgui.ini").string();
+    io.IniFilename = s_iniPath.c_str();
 
     // Docked editor layout. Multi-viewports are not supported by this renderer.
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;

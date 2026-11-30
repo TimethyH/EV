@@ -124,8 +124,21 @@ namespace EV
         void AddScene(const std::string& name, const std::shared_ptr<Scene>& scene);
         void RemoveScene(const std::shared_ptr<Scene>& scene);
 
-        // Models dropped into the scene from the Assets panel. The application renders these.
+        // Models dropped into the scene from the Assets panel. The application renders these. (Built-in objects,
+        // below, are not included: the application renders those in its own way.)
         std::vector<std::shared_ptr<Scene>> GetSpawnedScenes() const;
+
+        // Built-in objects: things the application creates in code (e.g. the ocean) that the user places like a
+        // model. Each type shows up first in the Assets panel root, can be dragged in / double clicked, selected,
+        // moved and deleted, and is saved in scene files by its type name. `factory` builds a new Scene for one
+        // instance (called on the main thread). maxCount 0 = no limit.
+        void RegisterBuiltInObject(const std::string& type, std::function<std::shared_ptr<Scene>()> factory,
+            uint32_t maxCount = 0);
+        // Places one instance with this root transform (e.g. the application's default scene at startup).
+        // Returns nullptr when the type is unknown or its maxCount is reached.
+        std::shared_ptr<Scene> PlaceBuiltInObject(const std::string& type, DirectX::FXMMATRIX rootTransform = DirectX::XMMatrixIdentity());
+        // The placed instances of one type, for the application to render.
+        std::vector<std::shared_ptr<Scene>> GetBuiltInObjects(const std::string& type) const;
 
         // HDR panoramas dropped into the Scene (or double clicked in the Assets panel) are loaded in the
         // background and passed to this callback, e.g. to rebuild the skybox and image based lighting.
@@ -227,6 +240,14 @@ namespace EV
             std::string            name;
             std::shared_ptr<Scene> scene;
             bool                   spawned = false; // Created by dropping an asset, rendered by the application.
+            std::string            builtInType;     // Set for a built-in object (RegisterBuiltInObject), empty for models.
+        };
+
+        struct BuiltInObject
+        {
+            std::string                            type;
+            std::function<std::shared_ptr<Scene>()> factory;
+            uint32_t                               maxCount = 0;
         };
 
         // A model being dragged from the Assets panel into the viewport.
@@ -296,6 +317,7 @@ namespace EV
             std::vector<std::string>      warnings;
             std::vector<SceneEntry>       scenes; // Models placed in the editor.
             std::vector<ApplicationScene> applicationScenes;
+            std::vector<ApplicationScene> builtInObjects; // name = the built-in type; created on the main thread
             bool                          hasCamera = false;
             DirectX::XMFLOAT3             cameraPosition = {};
             DirectX::XMFLOAT4             cameraRotation = { 0.0f, 0.0f, 0.0f, 1.0f };
@@ -394,6 +416,11 @@ namespace EV
         bool GetMouseRay(DirectX::XMVECTOR& origin, DirectX::XMVECTOR& direction) const;
         void DeleteSelectedNode();
         void SpawnModelInFrontOfCamera(const std::filesystem::path& path);
+        // Starts loading a dragged/double-clicked asset: a background load for a model file, an instance made right
+        // away for a built-in object ("<builtin>/Type" paths). An invalid future = can't be placed (says why).
+        std::future<std::shared_ptr<Scene>> StartModelLoad(const std::filesystem::path& path);
+        const BuiltInObject* FindBuiltInObject(const std::string& type) const;
+        std::shared_ptr<Scene> CreateBuiltInObject(const std::string& type); // nullptr: unknown or maxCount reached
         std::shared_ptr<SceneNode> FindNodeUnderMouse() const;
 
         std::shared_ptr<Texture> FindLiveTexture(const std::wstring& name) const;
@@ -427,6 +454,7 @@ namespace EV
         std::vector<Panel>                 m_panels;
         std::vector<std::function<void()>> m_menuCallbacks;
         std::vector<SceneEntry>            m_scenes;
+        std::vector<BuiltInObject>         m_builtInObjects; // RegisterBuiltInObject
 
         // Built-in panel visibility.
         bool m_showScene = true;

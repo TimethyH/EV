@@ -75,6 +75,10 @@ namespace
 
     AssetType GetAssetType(const fs::path& path)
     {
+        if (IsBuiltInPath(path))
+        {
+            return AssetType::Model; // placed like a model (drag, double click), but made by the application
+        }
         const std::string extension = GetExtension(path);
         if (extension == ".gltf" || extension == ".glb" || extension == ".obj" || extension == ".fbx" || extension == ".dae" ||
             extension == ".3ds" || extension == ".ply" || extension == ".stl" || extension == ".blend")
@@ -177,12 +181,94 @@ std::vector<std::shared_ptr<Scene>> Editor::GetSpawnedScenes() const
     std::vector<std::shared_ptr<Scene>> scenes;
     for (const auto& entry : m_scenes)
     {
-        if (entry.spawned)
+        if (entry.spawned && entry.builtInType.empty())
         {
             scenes.push_back(entry.scene);
         }
     }
     return scenes;
+}
+
+void Editor::RegisterBuiltInObject(const std::string& type, std::function<std::shared_ptr<Scene>()> factory, uint32_t maxCount)
+{
+    m_builtInObjects.push_back({ type, std::move(factory), maxCount });
+}
+
+std::vector<std::shared_ptr<Scene>> Editor::GetBuiltInObjects(const std::string& type) const
+{
+    std::vector<std::shared_ptr<Scene>> scenes;
+    for (const auto& entry : m_scenes)
+    {
+        if (entry.builtInType == type)
+        {
+            scenes.push_back(entry.scene);
+        }
+    }
+    return scenes;
+}
+
+const Editor::BuiltInObject* Editor::FindBuiltInObject(const std::string& type) const
+{
+    for (const auto& object : m_builtInObjects)
+    {
+        if (object.type == type)
+        {
+            return &object;
+        }
+    }
+    return nullptr;
+}
+
+std::shared_ptr<Scene> Editor::CreateBuiltInObject(const std::string& type)
+{
+    const BuiltInObject* object = FindBuiltInObject(type);
+    if (!object || !object->factory)
+    {
+        m_statusMessage = "Unknown built-in object '" + type + "'";
+        m_statusMessageTime = 4.0f;
+        return nullptr;
+    }
+    if (object->maxCount > 0 && GetBuiltInObjects(type).size() >= object->maxCount)
+    {
+        m_statusMessage = "Only " + std::to_string(object->maxCount) + " " + type + " allowed in a scene";
+        m_statusMessageTime = 4.0f;
+        return nullptr;
+    }
+    auto scene = object->factory();
+    if (scene && scene->GetRootNode() && scene->GetRootNode()->GetName().empty())
+    {
+        scene->GetRootNode()->SetName(type);
+    }
+    return scene;
+}
+
+std::shared_ptr<Scene> Editor::PlaceBuiltInObject(const std::string& type, FXMMATRIX rootTransform)
+{
+    auto scene = CreateBuiltInObject(type);
+    if (!scene || !scene->GetRootNode())
+    {
+        return nullptr;
+    }
+    scene->GetRootNode()->SetLocalTransform(rootTransform);
+    m_scenes.push_back({ type, scene, true, type });
+    return scene;
+}
+
+std::future<std::shared_ptr<Scene>> Editor::StartModelLoad(const fs::path& path)
+{
+    if (!IsBuiltInPath(path))
+    {
+        return std::async(std::launch::async, LoadModel, path);
+    }
+    // Built-in: made right away on the main thread; a ready future so the drag code handles it like a loaded model.
+    auto scene = CreateBuiltInObject(path.filename().string());
+    if (!scene)
+    {
+        return {};
+    }
+    std::promise<std::shared_ptr<Scene>> ready;
+    ready.set_value(std::move(scene));
+    return ready.get_future();
 }
 
 void Editor::SetAssetRoot(const fs::path& root)
@@ -209,6 +295,19 @@ void Editor::DrawAssetIcon(const fs::path& path, bool isDirectory, float size)
             ImVec2(position.x + size * 0.45f, position.y + size * 0.32f), color, 3.0f);
         drawList->AddRectFilled(ImVec2(position.x + size * 0.1f, position.y + size * 0.28f),
             ImVec2(position.x + size * 0.9f, position.y + size * 0.82f), color, 4.0f);
+        ImGui::Dummy(ImVec2(size, size));
+        return;
+    }
+
+    // Built-in objects: a blue tile with the type name (no file to make a thumbnail from).
+    if (IsBuiltInPath(path))
+    {
+        drawList->AddRectFilled(ImVec2(position.x + size * 0.08f, position.y + size * 0.08f),
+            ImVec2(max.x - size * 0.08f, max.y - size * 0.08f), IM_COL32(52, 110, 170, 255), 6.0f);
+        const std::string label = path.filename().string();
+        const ImVec2 textSize = ImGui::CalcTextSize(label.c_str());
+        drawList->AddText(ImVec2(position.x + (size - textSize.x) * 0.5f, position.y + (size - textSize.y) * 0.5f),
+            IM_COL32(255, 255, 255, 235), label.c_str());
         ImGui::Dummy(ImVec2(size, size));
         return;
     }
@@ -359,6 +458,20 @@ void Editor::DrawAssetBrowser()
             }
             return a.name < b.name;
         });
+
+        // Built-in objects come first in the root folder.
+        if (m_assetDirectory == m_assetRoot)
+        {
+            std::vector<AssetEntry> builtIns;
+            for (const auto& object : m_builtInObjects)
+            {
+                if (ContainsCaseInsensitive(object.type, m_assetFilter))
+                {
+                    builtIns.push_back({ g_builtInFolder / object.type, object.type, false });
+                }
+            }
+            m_assetListing.entries.insert(m_assetListing.entries.begin(), builtIns.begin(), builtIns.end());
+        }
     }
     const auto& entries = m_assetListing.entries;
 
@@ -418,15 +531,16 @@ void Editor::DrawAssetBrowser()
         {
             ImGui::GetWindowDrawList()->AddRect(cellStart, cellEnd, ImGui::GetColorU32(g_colorAccent), 3.0f);
             const AssetType type = GetAssetType(path);
-            ImGui::SetTooltip("%s%s", path.string().c_str(),
-                isDirectory ? "" : (isModel ? "\nClick to preview, double click to place in front of the camera,\ndrag into the Scene to place it under the mouse" :
+            ImGui::SetTooltip("%s%s", IsBuiltInPath(path) ? name.c_str() : path.string().c_str(),
+                isDirectory ? "" : IsBuiltInPath(path) ? "\nBuilt-in object: double click or drag into the Scene to add it\n(placed at its default position, move it with the gizmo)" :
+                (isModel ? "\nClick to preview, double click to place in front of the camera,\ndrag into the Scene to place it under the mouse" :
                     type == AssetType::Image ? "\nDrag onto an object or a material slot" :
                     type == AssetType::Environment && m_environmentCallback ? "\nDouble click or drag into the Scene to use as skybox" : ""));
         }
         if (!isDirectory && ImGui::IsItemClicked(ImGuiMouseButton_Left))
         {
             m_selectedAsset = path;
-            if (isModel)
+            if (isModel && !IsBuiltInPath(path)) // built-ins have no file for the Model Preview
             {
                 PreviewModel(path);
             }
@@ -816,7 +930,13 @@ void Editor::AcceptViewportDrop()
                 }
                 m_modelDrag = std::make_unique<ModelDrag>();
                 m_modelDrag->path = path;
-                m_modelDrag->loading = std::async(std::launch::async, LoadModel, path);
+                m_modelDrag->loading = StartModelLoad(path);
+                if (!m_modelDrag->loading.valid())
+                {
+                    m_modelDrag.reset(); // e.g. a second ocean: the status bar says why
+                    ImGui::EndDragDropTarget();
+                    return;
+                }
             }
 
             // Mouse wheel moves the model closer/further when it is not placed on a surface.
@@ -919,7 +1039,9 @@ void Editor::PlaceDraggedModel()
     XMStoreFloat3(&m_modelDrag->position, origin + direction * distance);
     m_modelDrag->hasPosition = true;
 
-    if (m_modelDrag->scene)
+    // Built-in objects keep the transform their factory gave them (the ocean belongs at the origin); move them with
+    // the gizmo instead.
+    if (m_modelDrag->scene && !IsBuiltInPath(m_modelDrag->path))
     {
         // Put the model's bottom center on the target point.
         const XMVECTOR offset = XMLoadFloat3(&m_modelDrag->position) - XMLoadFloat3(&m_modelDrag->bottomOffset);
@@ -966,10 +1088,11 @@ void Editor::UpdateModelDrag()
         {
             root->SetName(name);
         }
-        m_scenes.push_back({ name, scene, true });
+        // A built-in object keeps its type, so the application renders it and scene files save it by type.
+        m_scenes.push_back({ name, scene, true, IsBuiltInPath(m_modelDrag->path) ? name : std::string() });
         m_selectedNode = root;
 
-        if (m_modelDrag->hasPosition)
+        if (m_modelDrag->hasPosition && !IsBuiltInPath(m_modelDrag->path)) // built-ins: see PlaceDraggedModel
         {
             const XMVECTOR offset = XMLoadFloat3(&m_modelDrag->position) - XMLoadFloat3(&m_modelDrag->bottomOffset);
             root->SetLocalTransform(XMLoadFloat4x4(&m_modelDrag->rootTransform) * XMMatrixTranslationFromVector(offset));
@@ -1152,7 +1275,12 @@ void Editor::SpawnModelInFrontOfCamera(const fs::path& path)
 
     m_modelDrag = std::make_unique<ModelDrag>();
     m_modelDrag->path = path;
-    m_modelDrag->loading = std::async(std::launch::async, LoadModel, path);
+    m_modelDrag->loading = StartModelLoad(path);
+    if (!m_modelDrag->loading.valid())
+    {
+        m_modelDrag.reset(); // e.g. a second ocean: the status bar says why
+        return;
+    }
     m_modelDrag->delivered = true;
 
     if (m_camera)

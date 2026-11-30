@@ -1463,3 +1463,46 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   `cornell_bsdf_83spp.png`, `cornell_nee_3316spp.png`, `cornell_bsdf_3339spp.png`, `cornell_nee_vs_bsdf.png` (on the
   M3 board + practice board). Noticed: while the Open Scene dialog is open, the Assets panel says "assets not found
   (relative to …\scenes)" → the dialog changes the working directory despite OFN_NOCHANGEDIR (check later).
+- Committed + pushed `9b72696` (4c + editor tweaks + `scenes/cornellBox.evscene`; a stray `scenes/imgui.ini` from
+  the dialog bug deleted).
+
+## 2026-11-30 – Editor: the ocean as a placeable built-in object (Claude, asked by the developer)
+- **Editor (EV-Engine):** `RegisterBuiltInObject(type, factory, maxCount)`, `PlaceBuiltInObject`, `GetBuiltInObjects`.
+  Built-ins show first in the Assets root as a blue tile ("<builtin>/Type" virtual path), are dragged / double
+  clicked like models (made right away by the factory on the main thread, a ready future so the drag code is
+  shared), keep the factory's transform (not dropped at the mouse), can be selected/moved/deleted, and are saved
+  in scene files as `"builtInObjects": [{type, transforms}]`. `GetSpawnedScenes` no longer includes them. Older
+  files that listed the ocean as application scene "Ocean" load it as a built-in (cornellBox.evscene works as-is).
+- **Ocean app:** no hardcoded `AddScene("Ocean")`; factory = a new Scene sharing `m_oceanPlane`'s mesh (no GPU
+  work), max 1; the default scene places one; the "Ocean Surface" pass draws the placed ocean (none → nothing
+  drawn; the simulation passes still run).
+- **Working-directory bug fixed:** the Open/Save dialog moved the working directory (OFN_NOCHANGEDIR is documented as
+  ineffective for GetOpenFileName) → the directory is restored after the dialog, and ImGui's layout file is an
+  absolute path fixed at startup (GUI.cpp), so no more `imgui.ini` next to scene files.
+- Built (Debug, EV-Engine + OceanRenderer, no errors) and checked by Claude in EV: default scene has the ocean; New
+  Scene = empty sky; double click Ocean → placed at the origin, a second one refused (max 1); old cornellBox.evscene
+  opens with ocean + box; TLAS still only the Cornell meshes; no stray ini.
+- **Crash fix (developer: "changing preset crashes because there is no ocean"):** reproduced in Debug (New Scene →
+  apply a preset → crash a few seconds later, exception 0x87A = debug-layer break). Captured the debug output with a
+  small DBWIN listener (no debugger installed): `D3D12 ERROR #921 OBJECT_DELETED_WHILE_STILL_IN_USE: 'Diffuse
+  Irradiance Texture' … deleted prior to closing the command list`. Cause: the preset loads a new skybox →
+  `SetEnvironment` replaces the IBL maps during the frame; the render graph's barriers referenced the old maps but
+  only a draw that BINDS them (`SetShaderResourceView`) keeps them alive. With the helmet/ocean gone, "Objects" and
+  "Ocean Surface" bind nothing → the old map was freed inside the open list. Fix (render_graph.cpp,
+  `RenderGraph::ExecutePass`): every resource a pass barriers is `TrackResource`d on the command list. Verified: two
+  preset changes in an empty scene, EV stays up, no debug-layer messages. (Latent since the graph existed; exposed by
+  removing the built-in helmet/ocean.)
+- **No ocean simulation without an ocean (developer: misleading for benchmarks):** `RecordRenderGraph` adds the
+  per-cascade simulation passes and "Ocean Surface" only when an ocean is placed; `RegenerateSpectrum` (the H0
+  rebuild = the hitch after a slider/preset change) just sets `m_spectrumDirty` when there is none, and the graph
+  rebuilds H0 once an ocean is placed. Verified in EV: empty scene = 3 passes (Skybox, Objects, Tonemap), GPU 0.06 ms;
+  preset change → no rebuild, no errors; placing the ocean → 32 passes, 1.31 ms, waves from the new parameters.
+  (A preset that changes the sky still hitches: that's the skybox + IBL bake, independent of the ocean.)
+- **Self-review (developer asked, critical):** moved `IsBuiltInPath` out of the middle of the background-load
+  declarations; removed a dated "helmet no longer built in" code comment (history lives here); `simulatedCascades`
+  instead of hiding the skip in the loop condition; the startup-tab counter stops at 2 (no wrap after months);
+  Hierarchy empty text for users, not programmers; **Hierarchy reparenting under a built-in object or application
+  scene is refused** (they're saved as transforms only, so a moved node would be lost on save). Rebuilt Debug, clean.
+  Considered and kept: barrier tracking adds a ComPtr per resource per pass (cheap; duplicates harmless); the working
+  directory is only restored after the dialog closes (while it's open the Assets panel can show "not found");
+  `RegenerateSpectrum` still doesn't wait for its copy-queue upload (pre-existing).

@@ -193,7 +193,8 @@ private:
 	bool m_pathTracingEnabled = false;
 	// RC-0, the 2D radiance cascades toy (GI track): its own "RC-0" panel and render-graph passes.
 	bool m_showRcToyPanel = true;
-	uint32_t m_guiFrameCount = 0; // OnGUI calls so far: selects the "Path Tracing" tab once at startup
+	uint32_t m_guiFrameCount = 0; // first OnGUI calls (stops at 2): selects the "Path Tracing" tab once at startup
+	bool m_spectrumDirty = false; // the spectrum changed while no ocean was placed: rebuild H0 when one is
 	std::shared_ptr<RcToy> m_rcToy;
 
 	// TODO: add textures

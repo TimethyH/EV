@@ -1000,7 +1000,7 @@ void Editor::DrawHierarchy()
 
         if (m_scenes.empty())
         {
-            ImGui::TextColored(g_colorTextDim, "No scenes. Use Editor::AddScene().");
+            ImGui::TextColored(g_colorTextDim, "Empty scene: drag a model or a built-in object in from the Assets panel.");
         }
         for (const auto& entry : m_scenes)
         {
@@ -1054,10 +1054,24 @@ void Editor::ApplyPendingReparent()
     }
 
     // A node cannot become a child of itself or of one of its children.
+    std::shared_ptr<SceneNode> newRoot;
     for (auto ancestor = request.newParent; ancestor; ancestor = ancestor->GetParent())
     {
         if (ancestor == node)
         {
+            return;
+        }
+        newRoot = ancestor;
+    }
+
+    // Built-in objects and application scenes are saved as transforms only, so a node moved under one would be lost
+    // when the scene is saved.
+    for (const auto& entry : m_scenes)
+    {
+        if (entry.scene->GetRootNode() == newRoot && (!entry.spawned || !entry.builtInType.empty()))
+        {
+            m_statusMessage = "Nodes can't be moved under '" + entry.name + "' (it isn't saved as a model)";
+            m_statusMessageTime = 4.0f;
             return;
         }
     }

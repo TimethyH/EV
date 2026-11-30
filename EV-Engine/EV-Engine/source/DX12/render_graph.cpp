@@ -673,6 +673,14 @@ void RenderGraph::ExecutePass(Pass& pass, const std::shared_ptr<CommandList>& co
         }
         const auto object = m_resources[i].GetGpuResource();
 
+        // The barrier below references the resource, so the command list must keep it alive until the GPU is done,
+        // even when the pass then binds nothing (e.g. "Objects" with an empty scene). Otherwise replacing it during
+        // the frame (a new skybox → new irradiance maps) frees it inside an open list: debug layer error #921.
+        if (object)
+        {
+            cl.TrackResource(object->GetD3D12Resource());
+        }
+
         // Acceleration structures never transition: a UAV barrier orders "built" before the next use, and for an AS
         // lastUseWasUAV means "the previous pass built it".
 		const bool asState = states[i] == D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE;

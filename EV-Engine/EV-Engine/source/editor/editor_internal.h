@@ -90,6 +90,10 @@ namespace EV::EditorInternal
     std::shared_ptr<Scene>   LoadModel(const std::filesystem::path& path);
     std::shared_ptr<Texture> LoadImageTexture(const std::filesystem::path& path, bool sRGB);
 
+    // Built-in objects appear in the Assets panel as "<builtin>/Type" ('<' can't occur in a real file name).
+    inline const std::filesystem::path g_builtInFolder = L"<builtin>";
+    inline bool IsBuiltInPath(const std::filesystem::path& path) { return path.parent_path() == g_builtInFolder; }
+
     // Color textures are sampled as sRGB, data textures (normals, roughness...) as linear.
     bool IsColorTexture(Material::TextureType type);
 

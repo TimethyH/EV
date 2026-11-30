@@ -774,10 +774,22 @@ bool Ocean::LoadContent()
     m_boat = commandList->LoadSceneFromFile(L"assets/kenny/ship-large.obj");
 
 
-    // The helmet is no longer built in (2026-11-30): drop assets/damaged_helmet/DamagedHelmet.gltf from the Assets
-    // panel and save it in a scene file when needed.
-    m_oceanPlane->GetRootNode()->SetName("Ocean Plane");
-    m_editor->AddScene("Ocean", m_oceanPlane);
+    // The ocean is a built-in object: placed like a model (Assets panel → "Ocean"), saved in scene files by type,
+    // at most one (there is one wave simulation). m_oceanPlane only holds the plane's mesh; every placed ocean is a
+    // new Scene sharing that mesh, so placing one costs no GPU work. The default scene starts with one.
+    m_editor->RegisterBuiltInObject("Ocean", [this]()
+    {
+        auto root = std::make_shared<SceneNode>();
+        root->SetName("Ocean");
+        for (const auto& mesh : m_oceanPlane->GetRootNode()->GetMeshes())
+        {
+            root->AddMesh(mesh);
+        }
+        auto scene = std::make_shared<Scene>();
+        scene->SetRootNode(root);
+        return scene;
+    }, 1);
+    m_editor->PlaceBuiltInObject("Ocean");
 
     // m_defaultTexture = commandList->LoadTextureFromFile(L"assets/Mona_Lisa.jpg", true);
     // Set the patch sizes for the cascades.
@@ -1333,6 +1345,14 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
 
     }
 
+    // No ocean placed (File > New Scene, or deleted): none of its passes are added, so the simulation costs nothing
+    // and doesn't show up in the Render Graph timings of other systems.
+    const bool oceanPlaced = !m_editor->GetBuiltInObjects("Ocean").empty();
+    if (oceanPlaced && m_spectrumDirty)
+    {
+        RegenerateSpectrum(); // a slider/preset changed the spectrum while there was no ocean
+    }
+
     // Ocean simulation, per cascade: animate the spectrum, inverse FFT (horizontal, then vertical) the displacement
     // and slope, then permute and accumulate foam. The cascade textures are simulation state that lives across
     // frames, so they are imported. The graph adds the UAV barriers between the passes.
@@ -1342,7 +1362,8 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
     } cascades[m_oceanCascadesNumber];
 
     const uint32_t phaseGroups = OCEAN_SUBRES / 16;
-    for (UINT i = 0; i < m_oceanCascadesNumber; ++i)
+    const UINT simulatedCascades = oceanPlaced ? m_oceanCascadesNumber : 0;
+    for (UINT i = 0; i < simulatedCascades; ++i)
     {
         const std::string cascade = " " + std::to_string(i);
         CascadeTextures& c = cascades[i];
@@ -1420,42 +1441,48 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
         });
 
     // The ocean's vertex shader displaces the plane, its pixel shader shades it: both read the cascades.
-    auto oceanPass = rg.AddPass("Ocean Surface");
-    for (const auto& c : cascades)
+    if (oceanPlaced)
     {
-        oceanPass.Read(c.displacement).Read(c.slope).Read(c.foam);
-    }
-    // The plane's geometry, so its vertices and indices can be inspected in the editor (Render Graph > Buffer).
-    for (const auto& mesh : m_oceanPlane->GetRootNode()->GetMeshes())
-    {
-        for (const auto& [slot, vertexBuffer] : mesh->GetVertexBuffers())
+        auto oceanPass = rg.AddPass("Ocean Surface");
+        for (const auto& c : cascades)
         {
-            // Captures find resources by name, so every slot gets its own.
-            const std::string name = slot == 0 ? "Ocean Plane Vertices" : "Ocean Plane Vertices " + std::to_string(slot);
-            oceanPass.Read(rg.Import(name, vertexBuffer, static_cast<uint32_t>(vertexBuffer->GetVertexStride())), RGAccess::VertexBuffer);
+            oceanPass.Read(c.displacement).Read(c.slope).Read(c.foam);
         }
-        if (const auto indexBuffer = mesh->GetIndexBuffer())
+        // The plane's geometry, so its vertices and indices can be inspected in the editor (Render Graph > Buffer).
+        for (const auto& mesh : m_oceanPlane->GetRootNode()->GetMeshes())
         {
-            const uint32_t indexSize = indexBuffer->GetIndexFormat() == DXGI_FORMAT_R16_UINT ? 2 : 4;
-            oceanPass.Read(rg.Import("Ocean Plane Indices", indexBuffer, indexSize), RGAccess::IndexBuffer);
-        }
-    }
-    oceanPass
-        .Read(diffuseIrradiance)
-        .Read(specularIrradiance)
-        .Read(brdfLUT)
-        .RenderTarget(hdrColor)
-        .DepthStencil(depth)
-        .Execute([this](RGPassContext& context)
-        {
-            for (UINT i = 0; i < m_oceanCascadesNumber; ++i)
+            for (const auto& [slot, vertexBuffer] : mesh->GetVertexBuffers())
             {
-                m_displacementPSO->SetOceanTextures(m_oceanCascades[i].displacementTexture, m_oceanCascades[i].slopeTexture,
-                    m_oceanCascades[i].foamTexture, i);
+                // Captures find resources by name, so every slot gets its own.
+                const std::string name = slot == 0 ? "Ocean Plane Vertices" : "Ocean Plane Vertices " + std::to_string(slot);
+                oceanPass.Read(rg.Import(name, vertexBuffer, static_cast<uint32_t>(vertexBuffer->GetVertexStride())), RGAccess::VertexBuffer);
             }
-            SceneVisitor oceanVisitor(context.GetCommandList(), m_camera, *m_displacementPSO, false);
-            m_oceanPlane->Accept(oceanVisitor);
-        });
+            if (const auto indexBuffer = mesh->GetIndexBuffer())
+            {
+                const uint32_t indexSize = indexBuffer->GetIndexFormat() == DXGI_FORMAT_R16_UINT ? 2 : 4;
+                oceanPass.Read(rg.Import("Ocean Plane Indices", indexBuffer, indexSize), RGAccess::IndexBuffer);
+            }
+        }
+        oceanPass
+            .Read(diffuseIrradiance)
+            .Read(specularIrradiance)
+            .Read(brdfLUT)
+            .RenderTarget(hdrColor)
+            .DepthStencil(depth)
+            .Execute([this](RGPassContext& context)
+            {
+                for (UINT i = 0; i < m_oceanCascadesNumber; ++i)
+                {
+                    m_displacementPSO->SetOceanTextures(m_oceanCascades[i].displacementTexture, m_oceanCascades[i].slopeTexture,
+                        m_oceanCascades[i].foamTexture, i);
+                }
+                SceneVisitor oceanVisitor(context.GetCommandList(), m_camera, *m_displacementPSO, false);
+                for (const auto& ocean : m_editor->GetBuiltInObjects("Ocean"))
+                {
+                    ocean->Accept(oceanVisitor);
+                }
+            });
+    }
 
     rg.AddPass("Objects")
         .Read(diffuseIrradiance, RGAccess::PixelShaderRead)
@@ -1565,7 +1592,7 @@ void Ocean::OnGUI(const std::shared_ptr<CommandList>& commandList, const RenderT
 
     // "Path Tracing" and "RC-0" share a dock tab bar; ImGui selects the last tab added (RC-0) when it rebuilds the bar
     // at startup. Focusing the window once selects its tab. Frame 1, not 0: the window only exists after its first Begin.
-    if (m_guiFrameCount++ == 1)
+    if (m_guiFrameCount < 2 && ++m_guiFrameCount == 2) // counts to 2, then stops
     {
         ImGui::SetWindowFocus("Path Tracing");
     }
@@ -1626,6 +1653,14 @@ void Ocean::DrawOceanParameters()
             ImGui::TextColored(color, label);
             ImGui::Separator();
         };
+
+    // Every setting here can be changed without a placed ocean; the simulation (and a spectrum rebuild) only runs
+    // once one is placed (RecordRenderGraph).
+    if (m_editor->GetBuiltInObjects("Ocean").empty())
+    {
+        ImGui::TextDisabled("No ocean in the scene: add one from the Assets panel (\"Ocean\").");
+        ImGui::TextDisabled("These settings apply to it once it's placed.");
+    }
 
     DrawOceanPresets();
 
@@ -1813,6 +1848,16 @@ void Ocean::RegenerateSpectrum()
     m_jonswapParams.angle = m_jonswapParams.windDirection / 180.0f * PI;
     m_jonswapParams.alpha = JonswapAlpha(m_jonswapParams.fetch, m_jonswapParams.windSpeed);
     m_jonswapParams.peakOmega = JonswapPeakFequency(m_jonswapParams.fetch, m_jonswapParams.windSpeed);
+
+    // Rebuilding H0 is the hitch you feel after a slider/preset change. Without an ocean it waits until one is
+    // placed (RecordRenderGraph checks m_spectrumDirty).
+    if (m_editor->GetBuiltInObjects("Ocean").empty())
+    {
+        m_spectrumDirty = true;
+        return;
+    }
+    m_spectrumDirty = false;
+
     auto& cq = Application::Get().GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COPY);
     auto cl = cq.GetCommandList();
     for (UINT i = 0; i < m_oceanCascadesNumber; ++i)

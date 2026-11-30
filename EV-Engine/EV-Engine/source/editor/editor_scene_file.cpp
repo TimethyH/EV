@@ -38,7 +38,10 @@ using json = nlohmann::json;
  *    "models": [ "assets/kenny/ship-large.obj", ... ],      One entry per loaded copy of a model file.
  *    "materials": [ { "diffuse": [r, g, b, a], ..., "textures": { "Diffuse": "assets/...png", "Normal": null } } ],
  *    "objects": [ { "name": "ship-large", "root": <node> } ], Models placed in the editor.
- *    "applicationScenes": [ { "name": "Ocean", "transforms": [ [16 floats], ... ] } ]
+ *    "builtInObjects": [ { "type": "Ocean", "transforms": [ [16 floats], ... ] } ], Placed built-in objects.
+ *    "applicationScenes": [ { "name": "...", "transforms": [ [16 floats], ... ] } ]  Scenes the application added.
+ *
+ *  Older files saved the ocean as an application scene "Ocean"; it is loaded as a built-in object of that type.
  *  }
  *
  *  <node> = { "name": "...", "transform": [16 floats], "meshes": [ { "model": 0, "mesh": 3, "material": 0 } ],
@@ -240,10 +243,18 @@ namespace
         dialog.lpstrInitialDir = directory.c_str();
         dialog.lpstrDefExt = L"evscene";
         dialog.lpstrTitle = save ? L"Save Scene" : L"Open Scene";
-        // Asset paths are relative to the working directory, so the dialog must not change it.
+        // Asset paths are relative to the working directory, so the dialog must not change it. OFN_NOCHANGEDIR is
+        // documented as ineffective for GetOpenFileName (the Explorer dialog moves the working directory while you
+        // browse), so the directory is also put back by hand afterwards.
         dialog.Flags = OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
 
+        std::error_code error;
+        const fs::path workingDirectory = fs::current_path(error);
         const BOOL chosen = save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog);
+        if (!error)
+        {
+            fs::current_path(workingDirectory, error);
+        }
 
         if (SUCCEEDED(com))
         {
@@ -359,6 +370,7 @@ bool Editor::SaveScene(const fs::path& path)
     };
 
     json objects = json::array();
+    json builtInObjects = json::array();
     json applicationScenes = json::array();
     for (const auto& entry : m_scenes)
     {
@@ -367,7 +379,14 @@ bool Editor::SaveScene(const fs::path& path)
         {
             continue;
         }
-        if (entry.spawned)
+        if (!entry.builtInType.empty())
+        {
+            // Made by the application's factory again on load: only the type and where its nodes are.
+            json transforms = json::array();
+            ForEachNode(root, [&](const std::shared_ptr<SceneNode>& node) { transforms.push_back(WriteMatrix(node->GetLocalTransform())); });
+            builtInObjects.push_back({ { "type", entry.builtInType }, { "transforms", transforms } });
+        }
+        else if (entry.spawned)
         {
             objects.push_back({ { "name", entry.name }, { "root", writeNode(root) } });
         }
@@ -383,6 +402,7 @@ bool Editor::SaveScene(const fs::path& path)
     file["models"] = models;
     file["materials"] = materials;
     file["objects"] = objects;
+    file["builtInObjects"] = builtInObjects;
     file["applicationScenes"] = applicationScenes;
 
     std::error_code error;
@@ -589,6 +609,18 @@ std::unique_ptr<Editor::SceneFileContents> Editor::ReadSceneFile(const fs::path&
             }
             contents->applicationScenes.push_back(std::move(applicationScene));
         }
+
+        // Built-in objects are only described here; the application's factory makes them on the main thread.
+        for (const auto& object : file.value("builtInObjects", json::array()))
+        {
+            SceneFileContents::ApplicationScene builtIn;
+            builtIn.name = object.value("type", "");
+            for (const auto& transform : object.value("transforms", json::array()))
+            {
+                builtIn.transforms.push_back(ReadMatrix(transform));
+            }
+            contents->builtInObjects.push_back(std::move(builtIn));
+        }
     }
     catch (const std::exception& e)
     {
@@ -626,6 +658,35 @@ void Editor::ApplySceneFile(SceneFileContents& contents)
     for (auto& entry : contents.scenes)
     {
         m_scenes.push_back(std::move(entry));
+    }
+
+    // Built-in objects (the erase above removed the old ones): a new instance per saved one, then its transforms.
+    const auto placeSavedBuiltIn = [&](const SceneFileContents::ApplicationScene& saved)
+    {
+        auto scene = PlaceBuiltInObject(saved.name);
+        if (!scene || saved.transforms.empty())
+        {
+            return;
+        }
+        std::vector<std::shared_ptr<SceneNode>> nodes;
+        ForEachNode(scene->GetRootNode(), [&](const std::shared_ptr<SceneNode>& node) { nodes.push_back(node); });
+        const size_t count = nodes.size() == saved.transforms.size() ? nodes.size() : 1;
+        for (size_t i = 0; i < count; ++i)
+        {
+            nodes[i]->SetLocalTransform(XMLoadFloat4x4(&saved.transforms[i]));
+        }
+    };
+    for (const auto& saved : contents.builtInObjects)
+    {
+        placeSavedBuiltIn(saved);
+    }
+    // Older files: the ocean was an application scene "Ocean" before it became a placeable built-in object.
+    for (const auto& saved : contents.applicationScenes)
+    {
+        if (FindBuiltInObject(saved.name))
+        {
+            placeSavedBuiltIn(saved);
+        }
     }
 
     // The application's own scenes are matched by name; the transforms only fit while the hierarchy is the same.
