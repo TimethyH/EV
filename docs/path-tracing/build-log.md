@@ -1173,3 +1173,35 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
 - **Checkpoint 2d** (main PC): Normal view = smooth helmet, top green, colours fixed while turning, dropped model
   correct too. **M2 task 2 DONE** (mesh debug pass: hit/miss, depth, instance, barycentrics, depth difference,
   normal). "My weak spots" theme 4 (index & coordinate math) → done (2c + 2d first try). Highlights cleared.
+
+## 2026-11-30 – Plan change: ocean later, test scenes first
+- Committed + pushed `1f1acea` (M2 step 2d). M2 tasks 1–2 done.
+- **Decision (developer):** the ocean isn't important for now → **M2 ocean tasks 3–8 postponed until right before M5**
+  (spectral water, which needs the ocean BLAS; M2w too). The ocean stays raster-only, invisible to the path tracer.
+- **Next: M3 with test scenes pulled forward from M8c**: Cornell box + Crytek Sponza first. Developer asked for research
+  into demo scenes / glTF models for testing (Claude running it; the developer also found a few). Known loader gaps
+  that matter (research/followup_gi_comparison_method.md §7): no lights from files, no emissive strength, no alpha
+  cutout, no .glb embedded textures, no EXR. plan.md M2 + M3 rows updated.
+- **Added milestone S0 "Test scenes + loader fixes"** (developer: "fix the gaps, add it to the plan"): plan.md row
+  between M3 and M3-ref (M8c's "test scenes + loader fixes" → only the rest of the scenes stays there). The 5 gaps as
+  tasks, each fixed just before the scene that needs it: (1) emissive surfaces + emissive strength (Cornell box),
+  (2) alpha cutout incl. RayQuery candidate loop (Sponza), (3) lights from files + .evscene lights, (4) .glb embedded
+  textures, (5) EXR read/write; plus loading a test scene without ocean/skybox. Roadmap node "S0 · Test scenes +
+  loader fixes" (linked to M3, "alongside M3") with tasks + verify list.
+- **Test-scene research** (Claude, background agent) → `research/test_scenes.md`: first scenes McGuire
+  CornellBox-Original.obj → Bitterli cornell-box (reference image) → Mitsuba cbox → white furnace →
+  MetalRoughSpheresNoTextures + veach-mis → Khronos glTF Sponza; Khronos sample models as loader-gap regression tests
+  (EmissiveStrengthTest, AlphaBlendModeTest, …); bigger scenes for later. Developer's extras: TinyBVH's San Miguel =
+  self-made `.bin` triangle soup (use McGuire's San Miguel OBJ instead); Activision Caldera = OpenUSD, geometry only,
+  non-commercial, needs USD → glTF conversion + cropping (scale / BVH test only). Downloads tried by the agent are in
+  the session scratchpad (temporary).
+- Developer's extra: **NVIDIA Zorah** → research section 5c: UE5 project only (~102 GB 7z), no exported meshes, needs
+  an Unreal (NvRTX) export of a cropped region; skipped for now (dense-geometry tests → Zero-Day / Bistro / Caldera).
+- **Added optional milestone SKY** (developer: yes): physical atmosphere **Hillaire 2020** (developer's original
+  choice; compared with Hosek–Wilkie: Hosek = small, spectral data, = Mitsuba `sunsky`; Hillaire = physical medium,
+  any altitude/twilight, aerial perspective for the raster ocean, same LUTs for raster + PT, teaches M5's medium
+  physics). Reference trick: bake EV's sky to an EXR env map and give the same map to Mitsuba. Spectral version in
+  M4 (Rayleigh ∝ λ⁻⁴, ozone table, solar spectrum; LUTs at N wavelengths). Aerial perspective in the PT: none at
+  first → camera-segment single scatter (real-time mode) → full path-traced atmosphere after M5. plan.md row SKY +
+  D17 note; roadmap node "SKY · Physical atmosphere" (linked from M3) with decision, "what spectral means" (Rayleigh
+  graph) and the three aerial-perspective options. Starting point: branch `atmosphere-scatter` (stub only).
