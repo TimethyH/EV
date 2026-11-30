@@ -142,6 +142,8 @@ namespace EV
         // loaded itself at startup.
         const std::filesystem::path& GetEnvironmentPath() const { return m_environmentPath; }
         void SetEnvironmentPath(const std::filesystem::path& path) { m_environmentPath = path; }
+        // The environment a new scene starts with (File > New Scene).
+        void SetDefaultEnvironmentPath(const std::filesystem::path& path) { m_defaultEnvironmentPath = path; }
 
         // Folder shown in the Assets panel (relative to the working directory). Default: "assets".
         void SetAssetRoot(const std::filesystem::path& root);
@@ -174,7 +176,7 @@ namespace EV
         // AddScene), the camera and the environment. Models and textures are loaded again from their files,
         // so they are stored relative to the working directory and have to stay where they are.
 
-        // Remove every model placed in the editor. Scenes added by the application stay.
+        // Remove every model placed in the editor and load the default environment. Scenes added by the application stay.
         void NewScene();
 
         // Write the scene to a file. Returns false (and says why in the status bar) when it could not be written.
@@ -520,6 +522,7 @@ namespace EV
         std::filesystem::path                           m_sceneLoadPath;
         std::unique_ptr<FileDialog>                     m_fileDialog;
         std::filesystem::path                           m_environmentPath; // Last environment loaded by the editor.
+        std::filesystem::path                           m_defaultEnvironmentPath; // Environment of a new scene.
         std::function<void()>                           m_cameraChangedCallback;
 
         // Play mode

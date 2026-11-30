@@ -166,7 +166,6 @@ private:
 	std::shared_ptr<EV::Scene> m_cubeMesh;
 
 	std::shared_ptr<EV::Scene> m_scene;
-	std::shared_ptr<EV::Scene> m_helmet;
 	EV::BlasCache m_blasCache;              // M1 task 3: one BLAS per mesh
 	std::vector<D3D12_RAYTRACING_INSTANCE_DESC> m_rtInstances;     // per frame, input of the TLAS
 	std::vector<EV::RaytracingInstanceInfo>     m_rtInstanceTable; // InstanceID → mesh + material
@@ -194,6 +193,7 @@ private:
 	bool m_pathTracingEnabled = false;
 	// RC-0, the 2D radiance cascades toy (GI track): its own "RC-0" panel and render-graph passes.
 	bool m_showRcToyPanel = true;
+	uint32_t m_guiFrameCount = 0; // OnGUI calls so far: selects the "Path Tracing" tab once at startup
 	std::shared_ptr<RcToy> m_rcToy;
 
 	// TODO: add textures

@@ -264,6 +264,10 @@ void Editor::NewScene()
     m_scenePath.clear();
     m_statusMessage = "New scene";
     m_statusMessageTime = 3.0f;
+    if (!m_defaultEnvironmentPath.empty() && m_defaultEnvironmentPath != m_environmentPath)
+    {
+        LoadEnvironment(m_defaultEnvironmentPath); // in the background, reports in the status bar itself
+    }
 }
 
 bool Editor::SaveScene(const fs::path& path)

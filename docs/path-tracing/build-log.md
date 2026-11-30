@@ -1417,3 +1417,49 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   weights, child cones). Two checklist rows added; a checklist row I had overwritten by mistake (§3.3) restored.
 - **Checkpoint 4b** (main PC): passes (unshadowed light preview + panel "Emissive lights: 1 (2 triangles)"). Round
   4b DONE → next 4c (NEE with a shadow ray; TEMP preview removed then).
+- Committed + pushed `16544bd` (3d + 4a + 4b + plan swap + docs); the TEMP 4b preview was removed before the commit.
+
+## 2026-11-30 – M3 round 4c issued: NEE with a shadow ray
+- **Claude's plumbing:** `IsVisible(from, to)` in pt_common.hlsli (RayQuery with ACCEPT_FIRST_HIT_AND_END_SEARCH,
+  TMax = 0.999 · distance so the light's own triangle isn't a blocker); `static const bool UseNee = true` in
+  path_tracer.hlsl (false = BSDF sampling only, for the A/B).
+- **TODO(human)** (hit branch) = emission only on the camera ray when NEE is on; the NEE term (sample, direction,
+  d², cosSurface with skip, cosLight abs, IsVisible from the offset point, throughput · albedo/π · Le · cosS · cosL /
+  (d² · pdfArea)), using the throughput BEFORE this surface's albedo multiply; skipped without lights / in the furnace.
+- Checkpoint: UseNee on vs off converge to the same brightness; NEE far less noisy at equal spp; box shadows appear.
+- Practice board: M3 chapter section "4c · The NEE estimator, term by term + who may add emission" (factor list, the
+  two paths that find the same light, IsVisible details, back-facing skip) + ✏️ P10 (NEE vs BSDF by hand: 0.179 both,
+  BSDF std ≈ 8× mean, double count = 2×) with solution. Resources ▶ NOW = 4c, 2 checklist rows; knowledge.md opened at §3.3.
+- **Editor tweaks (Claude, asked by the developer):** ticking "Enable Path Tracing" now also sets "Scene panel shows" to
+  the path tracer (unticking → Raster); at startup the "Path Tracing" tab is selected instead of "RC-0" (the two share
+  a dock tab bar and ImGui selects the last-added tab when it rebuilds the bar → `ImGui::SetWindowFocus("Path Tracing")`
+  once on the 2nd GUI frame, `m_guiFrameCount`). OceanRenderer only; not built by Claude.
+- **New Scene fix (Claude, asked):** File > New Scene only removed dropped models; the app's own scenes (helmet,
+  ocean) stayed → nothing visible happened. Now (EV-Engine editor): New Scene also HIDES application scenes
+  (`m_hiddenApplicationScenes`, out of the Hierarchy/picking; `Editor::IsSceneShown` for the app) and loads the
+  default environment (`SetDefaultEnvironmentPath`); new File > **Reset to Default Scene**; opening a scene file
+  shows exactly the application scenes it lists (a file saved after New Scene lists none). Ocean: the "Ocean
+  Surface" pass skips drawing while hidden (simulation passes keep running). **Helmet no longer built in** (developer:
+  "I'll make a scene with it"); drop `assets/damaged_helmet/DamagedHelmet.gltf` instead. Needs EV-Engine + OceanRenderer
+  rebuild. Not built by Claude. Noted: `m_chessboard` + `m_boat` are loaded at startup but never drawn.
+- **Reverted the same day** (developer: the hide mechanism only exists because the ocean is hardcoded, and the ocean
+  will become a placeable object): hidden application scenes, `IsSceneShown`, Reset to Default Scene, file-driven
+  show/hide, the ocean-pass skip are gone. **Kept:** helmet no longer built in + New Scene loads the default skybox
+  (`Editor::SetDefaultEnvironmentPath`). **Queued after 4c is committed:** the ocean as an instantiable object
+  (built-in object type in the editor/Assets panel, saved by type in .evscene, one ocean max, drawn only when placed).
+- **Developer** wrote 4c in 5 rounds: (1) emission-only-on-bounce-0 without the NEE term → only the lamp visible;
+  (2) `throughput = …` instead of `radiance += …` + `sample` (HLSL keyword) + shadow ray not offset + `length` holding
+  d²; (3) cosSurface with the un-normalized vector (×d); (4) normalized before taking d² (d² = 1); (5) ✓ d² from the
+  raw vector, then normalize. TODO → 2 short comments. Struggle card on the M3 board (2624,3170; section h=2420);
+  practice board: "Where I struggled · 4c" (5 code pairs + rules) + ✏️ P11 (length before normalize) with solution;
+  checklist row. A/B checkpoint (UseNee on/off, 64 spp, scene cornellBox.evscene) next — Claude runs it (asked).
+- **Checkpoint 4c — A/B run by Claude (asked)** (main PC, Debug build, scene `scenes/cornellBox.evscene`, scripted
+  via scratchpad evcap.ps1; imgui.ini backed up + restored; UseNee flipped by hot reload and set back to true):
+  NEE 72 spp vs BSDF-only 83 spp → NEE smooth, BSDF heavy grain; at ~3300 spp the region means match within 0.3 %
+  (back wall 104.2/84.8/44.4 vs 104.0/84.6/44.3, floor 67.9/50.8/27.5 vs 67.7/50.6/27.3, red/green walls equal).
+  **Round 4c DONE.** Finding: NEE leaves fireflies around the lamp (lamp at y 1.98, ceiling at 1.99 → cosS·cosL/d²
+  explodes for ceiling points a few cm away; seen indirectly → white dots everywhere) = the motivation for MIS (4d).
+  Also: the lamp emits both ways (abs(cosL)). Screenshots `Resources/Screenshots/cornell_nee_72spp.png`,
+  `cornell_bsdf_83spp.png`, `cornell_nee_3316spp.png`, `cornell_bsdf_3339spp.png`, `cornell_nee_vs_bsdf.png` (on the
+  M3 board + practice board). Noticed: while the Open Scene dialog is open, the Assets panel says "assets not found
+  (relative to …\scenes)" → the dialog changes the working directory despite OFN_NOCHANGEDIR (check later).

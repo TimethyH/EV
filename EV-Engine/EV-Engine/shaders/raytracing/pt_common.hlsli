@@ -335,4 +335,28 @@ LightSample SampleEmissiveLight(inout uint rng)
     return result;
 }
 
+// M3 4c: the shadow ray. True when nothing blocks the straight line from `from` to `to`.
+// - from: already offset off its surface (OffsetRay), so it can't hit its own triangle
+// - TMax stops just BEFORE `to`: `to` lies ON the light, and the light's own triangle must not count as a blocker
+// - any hit is enough to say "blocked", so the search ends at the first one (cheaper than finding the closest)
+bool IsVisible(float3 from, float3 to)
+{
+    const float3 delta = to - from;
+    const float distance = length(delta);
+
+    RayDesc ray;
+    ray.Origin = from;
+    ray.Direction = delta / distance;
+    ray.TMin = 0.0;
+    ray.TMax = distance * 0.999;
+
+    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
+    rq.TraceRayInline(Scene, RAY_FLAG_NONE, 0xFF, ray);
+    while (rq.Proceed())
+    {
+        // nothing: all geometry is opaque
+    }
+    return rq.CommittedStatus() == COMMITTED_NOTHING;
+}
+
 #endif

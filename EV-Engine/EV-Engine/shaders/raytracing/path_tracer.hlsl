@@ -21,6 +21,10 @@ static const float3 FurnaceSky = float3(1.0, 1.0, 1.0);
 // the Cornell box: McGuire's box has no front wall, so the sky would shine in.
 static const bool SkyOff = true;
 
+// Step 4c: true = next-event estimation (one shadow ray to a light point at every hit); false = BSDF sampling only, as
+// in step 3. Flip it to compare: both must converge to the SAME image, NEE with far less noise.
+static const bool UseNee = true;
+
 // What a ray that leaves the scene sees.
 float3 EnvironmentRadiance(float3 direction)
 {
@@ -73,7 +77,36 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
         if(info.hit == true)
         {
             SurfaceHit surface = GetSurfaceHit(ray, info);
-            radiance += throughput * emission;
+
+            // With NEE, light from emitters is gathered by the shadow ray at every hit; a bounce ray that hits an
+            // emitter would count it a second time, so emission only counts when the camera sees it (bounce 0).
+            if(UseNee)
+            {
+                if(bounce == 0)
+                {
+                    radiance += throughput * emission;
+                }
+            }
+            else
+            {
+                radiance += throughput * emission;
+            }
+            
+            // NEE: one light point per hit. f = albedo/π of THIS surface, so it uses the throughput before the albedo
+            // multiply below; cosLight / d² turns the area pdf into a solid-angle one.
+            if(UseNee && EmissiveLightCount > 0 && !WhiteFurnace)
+            {
+                LightSample lightSample = SampleEmissiveLight(rng);
+                float3 direction = lightSample.position - surface.position;
+                float sqLength = dot(direction, direction);
+                direction = normalize(direction);
+                float cosSurface = dot(surface.shadingNormal, direction);
+                float cosLight = abs(dot(lightSample.normal, direction));
+                if (cosSurface > 0 && IsVisible(OffsetRay(surface.position, surface.geometricNormal), lightSample.position))
+                {
+                    radiance += throughput * (albedo / Pi) * lightSample.emission * cosSurface * cosLight / (sqLength * lightSample.pdfArea);
+                }
+            }
             // Emitted light leaves the surface, so it is added BEFORE this surface's albedo colours the throughput.
             throughput = throughput * albedo;
 

@@ -770,19 +770,12 @@ bool Ocean::LoadContent()
     m_foamDetailTexture = commandList->LoadTextureFromFile(L"assets/ocean/foam.png", false);
 
     // m_cubeMesh = commandList->CreateCube();
-    m_helmet = commandList->LoadSceneFromFile(L"assets/damaged_helmet/DamagedHelmet.gltf");
     m_chessboard = commandList->LoadSceneFromFile(L"assets/chess/ABeautifulGame.gltf");
     m_boat = commandList->LoadSceneFromFile(L"assets/kenny/ship-large.obj");
 
 
-    // Place the helmet once so it can be moved in the editor.
-    if (m_helmet)
-    {
-        m_helmet->GetRootNode()->SetLocalTransform(
-            XMMatrixRotationRollPitchYaw(XMConvertToRadians(-90.0f), 0.0f, 0.0f) * XMMatrixTranslation(0.0f, 2.0f, 0.0f));
-        m_helmet->GetRootNode()->SetName("Damaged Helmet");
-        m_editor->AddScene("Damaged Helmet", m_helmet);
-    }
+    // The helmet is no longer built in (2026-11-30): drop assets/damaged_helmet/DamagedHelmet.gltf from the Assets
+    // panel and save it in a scene file when needed.
     m_oceanPlane->GetRootNode()->SetName("Ocean Plane");
     m_editor->AddScene("Ocean", m_oceanPlane);
 
@@ -952,6 +945,7 @@ bool Ocean::LoadContent()
     // Skybox cubemap and image based lighting (also when an HDR file is dropped into the editor).
     SetEnvironment(skyPanorama);
     m_editor->SetEnvironmentPath(g_defaultSkybox);
+    m_editor->SetDefaultEnvironmentPath(g_defaultSkybox); // File > New Scene starts with this sky
     m_editor->SetEnvironmentCallback([this](const std::shared_ptr<Texture>& panorama) { SetEnvironment(panorama); });
     m_editor->SetRenderGraph(&m_renderGraph);
 
@@ -1142,10 +1136,6 @@ void Ocean::OnRender()
         m_rtInstances.clear();
         m_rtInstanceTable.clear();
         RaytracingSceneVisitor rtVisitor(m_blasCache, m_rtInstances, m_rtInstanceTable);
-        if (m_helmet)
-        {
-            m_helmet->Accept(rtVisitor);
-        }
         for (const auto& scene : m_editor->GetSpawnedScenes())
         {
             scene->Accept(rtVisitor);
@@ -1476,10 +1466,6 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
         .Execute([this](RGPassContext& context)
         {
             SceneVisitor visitor(context.GetCommandList(), m_camera, *m_unlitPSO, false);
-            if (m_helmet)
-            {
-                m_helmet->Accept(visitor);
-            }
 
             // Models dropped into the scene from the editor's Assets panel.
             for (const auto& scene : m_editor->GetSpawnedScenes())
@@ -1576,6 +1562,13 @@ void Ocean::OnGUI(const std::shared_ptr<CommandList>& commandList, const RenderT
 {
     m_editor->BeginFrame();
     m_editor->SetSceneTexture(m_isLoading ? nullptr : m_viewportTexture);
+
+    // "Path Tracing" and "RC-0" share a dock tab bar; ImGui selects the last tab added (RC-0) when it rebuilds the bar
+    // at startup. Focusing the window once selects its tab. Frame 1, not 0: the window only exists after its first Begin.
+    if (m_guiFrameCount++ == 1)
+    {
+        ImGui::SetWindowFocus("Path Tracing");
+    }
 
     if (m_isLoading)
     {
@@ -1984,7 +1977,11 @@ void Ocean::DrawPathTracingPanel()
 	const RenderCaps& caps = Application::Get().GetRenderCaps();
 	bool pathTracingSupported = caps.SupportsPathTracing();
     ImGui::BeginDisabled(!pathTracingSupported);
-    ImGui::Checkbox("Enable Path Tracing", &m_pathTracingEnabled);
+    // Ticking it also switches the Scene panel to the path tracer, unticking back to raster (one click instead of two).
+    if (ImGui::Checkbox("Enable Path Tracing", &m_pathTracingEnabled))
+    {
+        m_sceneView = m_pathTracingEnabled ? SceneViewPathTracer : SceneViewRaster;
+    }
     ImGui::EndDisabled();
     if (!pathTracingSupported)
     {
@@ -2040,7 +2037,6 @@ void Ocean::UnloadContent()
 {
     m_cubeMesh.reset();
     m_scene.reset();
-    m_helmet.reset();
     m_chessboard.reset();
     m_boat.reset();
     m_oceanPlane.reset();
