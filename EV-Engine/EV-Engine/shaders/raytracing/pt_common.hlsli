@@ -215,6 +215,8 @@ struct SurfaceHit
     float3 position;        // world-space hit point
     float3 geometricNormal; // the flat triangle's normal, turned towards the incoming ray (for the ray offset)
     float3 shadingNormal;   // the smooth interpolated normal, on the same side (for sampling the next direction)
+    bool   frontFace;       // M3 4c+: the ray hit the FRONT side = the side cross(p1 − p0, p2 − p0) points to, the
+                            // same rule as LightSample.normal (emitters only shine from their front)
 };
 
 // The hit point and both normals. The geometric normal comes from the triangle's 3 positions (first float3 of each
@@ -230,7 +232,8 @@ SurfaceHit GetSurfaceHit(RayDesc ray, HitInfo info)
     const float3 p1 = asfloat(InstanceVertices[NonUniformResourceIndex(info.instanceID)].Load3(indices.y * stride));
     const float3 p2 = asfloat(InstanceVertices[NonUniformResourceIndex(info.instanceID)].Load3(indices.z * stride));
     float3 geometricNormal = normalize(mul((float3x3)info.objectToWorld, cross(p1 - p0, p2 - p0)));
-    if (dot(geometricNormal, ray.Direction) > 0.0)
+    surface.frontFace = dot(geometricNormal, ray.Direction) < 0.0; // ray and front normal point at each other
+    if (!surface.frontFace)
     {
         geometricNormal = -geometricNormal; // we hit the back side: face the ray
     }
@@ -293,7 +296,8 @@ float3 InstanceToWorld(uint instanceID, float3 p)
 struct LightSample
 {
     float3 position; // world space
-    float3 normal;   // the light triangle's normal (unit length; which side doesn't matter: lights emit both ways)
+    float3 normal;   // the light triangle's FRONT normal = normalize(cross(p1 − p0, p2 − p0)) in world space (4c+: the
+                     // side it emits to; same rule as SurfaceHit.frontFace)
     float3 emission; // the light's emitted radiance (its instance's emission)
     float  pdfArea;  // probability density of picking THIS point, per unit of area (1 / m²)
 };

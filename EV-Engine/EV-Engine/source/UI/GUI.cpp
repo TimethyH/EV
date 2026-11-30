@@ -63,8 +63,8 @@ GUI::GUI(HWND hWnd, const RenderTarget& renderTarget)
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
     io.ConfigWindowsMoveFromTitleBarOnly = true;
     io.BackendFlags |= ImGuiBackendFlags_RendererHasVtxOffset;
-    // Allow user UI scaling using CTRL+Mouse Wheel scrolling
-    io.FontAllowUserScaling = true;
+    // No Ctrl+Mouse Wheel UI scaling: Ctrl+wheel over the Scene view sets the camera speed instead.
+    io.FontAllowUserScaling = false;
 
     // Rasterize the font at the window's DPI so text stays sharp. Prefer Segoe UI, fall back to the built-in font.
     m_fontDPIScale = ::GetDpiForWindow(m_hWnd) / 96.0f;

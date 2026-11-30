@@ -8,13 +8,13 @@
 
 // Every surface is Lambert with its instance's base colour + emission (3d); lights = the sky + emissive surfaces.
 // Hot reload: edit and save.
-static const uint   MaxBounces = 8;              // path length cap (Russian roulette comes in step 7)
+static const uint MaxBounces = 8; // path length cap (Russian roulette comes in step 7)
 
 // Step 3c: the white furnace test. On = every surface reflects ALL light (albedo 1) and the sky is the same in every
 // direction (FurnaceSky). Then every pixel must converge to exactly FurnaceSky: the helmet disappears. Anything still
 // visible is energy the path tracer loses (darker) or invents (brighter). Emission is ignored here, so "pixel = sky"
 // stays the exact answer in any scene.
-static const bool   WhiteFurnace = false;
+static const bool WhiteFurnace = false;
 static const float3 FurnaceSky = float3(1.0, 1.0, 1.0);
 
 // Step 3d-3: true = no sky light at all (black outside), so a scene is lit ONLY by its emissive surfaces. Needed for
@@ -33,7 +33,7 @@ float3 EnvironmentRadiance(float3 direction)
     {
         return FurnaceSky;
     }
-    if(SkyOff)
+    if (SkyOff)
     {
         return float3(0.0, 0.0, 0.0);
     }
@@ -59,7 +59,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
     const float2 uv = (pixel + jitter) / float2(OutputSize);
     RayDesc ray = MakeCameraRay(uv);
 
-    float3 radiance = float3(0.0, 0.0, 0.0);   // light gathered along the path so far
+    float3 radiance = float3(0.0, 0.0, 0.0); // light gathered along the path so far
     float3 throughput = float3(1.0, 1.0, 1.0); // how much of light found further along still reaches the camera
     // Follow the path backwards from the camera. A miss = the sky lights it (weighted by what the bounces let through);
     // a hit = Lambert with cosine sampling, where f·cos/pdf = (ρ/π)·cos / (cos/π) = ρ. Paths that don't escape within
@@ -74,35 +74,40 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
         }
         float3 albedo = WhiteFurnace ? float3(1.0, 1.0, 1.0) : InstanceData[info.instanceID].baseColor.xyz;
         float3 emission = WhiteFurnace ? float3(0.0, 0.0, 0.0) : InstanceData[info.instanceID].emission.xyz;
-        if(info.hit == true)
+        if (info.hit == true)
         {
             SurfaceHit surface = GetSurfaceHit(ray, info);
 
+            // Emitters are one-sided (4c+): light only leaves their front, here and in NEE below (same rule in both,
+            // or UseNee on/off converge to different images).
             // With NEE, light from emitters is gathered by the shadow ray at every hit; a bounce ray that hits an
             // emitter would count it a second time, so emission only counts when the camera sees it (bounce 0).
-            if(UseNee)
+            if (surface.frontFace == true)
             {
-                if(bounce == 0)
+                if (UseNee)
+                {
+                    if (bounce == 0)
+                    {
+                        radiance += throughput * emission;
+                    }
+                }
+                else
                 {
                     radiance += throughput * emission;
                 }
             }
-            else
-            {
-                radiance += throughput * emission;
-            }
             
             // NEE: one light point per hit. f = albedo/π of THIS surface, so it uses the throughput before the albedo
-            // multiply below; cosLight / d² turns the area pdf into a solid-angle one.
-            if(UseNee && EmissiveLightCount > 0 && !WhiteFurnace)
+            // multiply below; cosLight / d² turns the area pdf into a solid-angle one. cosLight ≤ 0 = behind the light.
+            if (UseNee && EmissiveLightCount > 0 && !WhiteFurnace )
             {
                 LightSample lightSample = SampleEmissiveLight(rng);
                 float3 direction = lightSample.position - surface.position;
                 float sqLength = dot(direction, direction);
+                float cosLight = dot(lightSample.normal, -normalize(direction));
                 direction = normalize(direction);
                 float cosSurface = dot(surface.shadingNormal, direction);
-                float cosLight = abs(dot(lightSample.normal, direction));
-                if (cosSurface > 0 && IsVisible(OffsetRay(surface.position, surface.geometricNormal), lightSample.position))
+                if (cosSurface > 0 && cosLight > 0 && IsVisible(OffsetRay(surface.position, surface.geometricNormal), lightSample.position))
                 {
                     radiance += throughput * (albedo / Pi) * lightSample.emission * cosSurface * cosLight / (sqLength * lightSample.pdfArea);
                 }
@@ -123,6 +128,6 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
     
     // Running average: start at the stored average, step 1/(n+1) toward this sample (n = SampleCount, 0 after a reset
     // → the old contents count zero times).
-        float3 accumulated = (Accumulation[pixel].xyz + (radiance - Accumulation[pixel].xyz) / (SampleCount + 1));
+    float3 accumulated = (Accumulation[pixel].xyz + (radiance - Accumulation[pixel].xyz) / (SampleCount + 1));
     Accumulation[pixel] = float4(accumulated, 1.0);
 }

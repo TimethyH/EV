@@ -2310,7 +2310,9 @@ measurement tool, not a second traversal path.
   sampling shows nothing with the sky off; env IS moves to step 5): (1) camera rays + miss = env lookup (should look
   like the skybox); (2) accumulation + reset logic; (3) Lambert-only with BSDF sampling (no NEE) → white furnace +
   materials + Cornell box; (4) NEE on emissive triangles (emissive-triangle list, area sampling, area → solid-angle pdf,
-  shadow ray) + MIS with BSDF sampling (power heuristic); (5) env importance sampling + MIS, sun disk + point lights
+  shadow ray; 4c+ one-sided emitters: front = the side `cross(p1 − p0, p2 − p0)` points to, the same rule for
+  emission on hit and for NEE's cosLight, like pbrt's `DiffuseAreaLight` without `twoSided`) + MIS with BSDF sampling
+  (power heuristic); (5) env importance sampling + MIS, sun disk + point lights
   (NEE); (6) GGX VNDF + lobe selection, material textures through the staged table; (7) RR + bounce cap; (8)
   sampler upgrade (hash → blue noise + golden-ratio offset for the low dimensions, the step the developer knows from
   Bikker voxel part 4, §3.9 → Sobol/Owen); (9) panel: spp/frame, max bounces, sample count, reset, freeze, debug view.
@@ -2320,7 +2322,8 @@ measurement tool, not a second traversal path.
   slope −1 against a long reference; helmet under IBL vs raster (expect differences from shadows/interreflection and
   Smith-Schlick vs Smith-GGX, not from colour/brightness scale); simple scene vs Mitsuba 3 `scalar_rgb` / pbrt-v4 with
   FLIP; accumulation resets on every scene-version source (table 2.5) and on play-mode edges.
-- **Pitfalls**: double-counting the sun (env + disk); pdf in area vs solid angle; MIS weight applied on one side only;
+- **Pitfalls**: double-counting the sun (env + disk); pdf in area vs solid angle; two-sided emitters (`abs(cosL)`)
+  vs a one-sided reference, or one-sided in NEE but two-sided on hit (UseNee A/B disagrees); MIS weight applied on one side only;
   env direction convention mismatch with `pano_to_cubemap_CS.hlsl`; missing sinθ in the env pdf; sRGB textures sampled
   without sRGB views (base colour must be linear); normal-map side flips; RR without dividing by q; correlated seeds
   (frame counter not incremented); fp16 accumulation; IBL intensity factor mismatch with raster; TDR on high spp → keep

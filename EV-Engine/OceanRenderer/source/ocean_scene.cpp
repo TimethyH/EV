@@ -1022,7 +1022,7 @@ void Ocean::OnUpdate(UpdateEventArgs& e)
     UpdateImageBasedLighting();
 
     // Update Camera
-    float speedMultiplier = (m_shift ? 64.0f : 16.0f);
+    float speedMultiplier = m_cameraSpeed * (m_shift ? 4.0f : 1.0f);
     XMVECTOR cameraTranslate = XMVectorSet(m_right - m_left, 0.0f, m_forward - m_backward, 1.0f) * speedMultiplier * static_cast<float>(e.deltaTime);
     XMVECTOR cameraPan = XMVectorSet(0.0f, m_up - m_down, 0.0f, 1.0f) * speedMultiplier * static_cast<float>(e.deltaTime);
     m_camera.Translate(cameraTranslate, Space::LOCAL);
@@ -1595,6 +1595,12 @@ void Ocean::OnGUI(const std::shared_ptr<CommandList>& commandList, const RenderT
     if (m_guiFrameCount < 2 && ++m_guiFrameCount == 2) // counts to 2, then stops
     {
         ImGui::SetWindowFocus("Path Tracing");
+    }
+
+    // Shows the new camera speed next to the mouse for 1.5 s after a Ctrl + scroll.
+    if (ImGui::GetTime() - m_cameraSpeedChangedTime < 1.5)
+    {
+        ImGui::SetTooltip("Camera speed: %.1f m/s", m_cameraSpeed);
     }
 
     if (m_isLoading)
@@ -2499,7 +2505,13 @@ void Ocean::OnMouseMove(MouseMotionEventArgs& e)
 
 void Ocean::OnMouseWheel(MouseWheelEventArgs& e)
 {
-    if (m_editor && m_editor->IsViewportMouseActive())
+    if (m_editor && m_editor->IsViewportMouseActive() && e.controlButton)
+    {
+        // Ctrl + scroll: camera speed, ×1.25 per notch (multiplying keeps each step the same feel at any speed).
+        m_cameraSpeed = std::clamp(m_cameraSpeed * std::pow(1.25f, e.wheelDelta), 0.1f, 1000.0f);
+        m_cameraSpeedChangedTime = ImGui::GetTime();
+    }
+    else if (m_editor && m_editor->IsViewportMouseActive())
     {
         auto fov = m_camera.GetFov();
 

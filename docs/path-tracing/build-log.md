@@ -1506,3 +1506,35 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   Considered and kept: barrier tracking adds a ComPtr per resource per pass (cheap; duplicates harmless); the working
   directory is only restored after the dialog closes (while it's open the Assets panel can show "not found");
   `RegenerateSpectrum` still doesn't wait for its copy-queue upload (pre-existing).
+
+## 2026-11-30 – M3 round 4c+ issued: one-sided emitters
+- **Why:** in 4c the lamp emitted from both sides (`abs(cosL)` + emission on any hit). Real lamps have a housing and
+  reference renderers default to one side (pbrt `DiffuseAreaLight::L` returns 0 behind the light unless `twoSided`);
+  in the Cornell box the lamp's top lit the 1 cm gap to the ceiling = most of the 4c fireflies + extra energy.
+- **Convention:** front = the side `cross(p1 − p0, p2 − p0)` points to (world space). Checked the Cornell lamp: OBJ
+  corners give (0, −1, 0); Assimp's `ConvertToLeftHanded` mirrors z (flips the cross) AND flips the winding (flips it
+  back) → still down. DXR's `CommittedTriangleFrontFace()` not used: its "front" is clockwise unless an instance flag
+  says otherwise, so one rule of our own for both places.
+- **Claude's plumbing:** `SurfaceHit.frontFace` in `GetSurfaceHit` (the un-flipped geometric normal faces the ray);
+  `LightSample.normal` comment = the front normal. Known gap: a mirrored instance (negative scale) gets opposite
+  answers from `GetSurfaceHit` (transforms the object-space cross) and `SampleEmissiveLight` (cross of world corners).
+- **TODO(human)** (hit branch, path_tracer.hlsl): emission only when `surface.frontFace` (both branches); NEE's
+  cosLight = cosine between the light's front normal and the light → surface direction, ≤ 0 → nothing (no abs).
+- Checkpoint: UseNee on/off still converge to the same image; the firefly halo around the lamp mostly gone; the
+  ceiling right around the lamp darker.
+- Practice board: M3 chapter section "4c+ · One-sided emitters" (why, which side is front, two places one rule,
+  predictions, Q8–Q11) + ✏️ P12 (sign of cosLight, the ≈ 280 ceiling firefly sample, Assimp mirror + flip, Φ per
+  side); answers on the answer key. Resources ▶ NOW = 4c+ (pbr-book 4ed §12.5 card + 2 checklist rows).
+- **Developer** (2 rounds): frontFace around both emission branches ✓, cosLight sign ✓ (`-direction`), but the cosine
+  was taken from the un-normalized vector (× d, the 4c round-3 bug on the light side); the fireflies vanished anyway
+  (the `> 0` test only needs the sign). Round 2: `-normalize(direction)` ✓ (nit: normalized twice). **Round 4c+
+  DONE**: developer confirms the firefly halo is gone. TODO → 2 comment lines; highlights cleared. Struggle cards on
+  the M3 board (2624,3490; section h=2660) + practice board "Where I struggled · 4c+". UseNee A/B after 4c+ not run
+  yet. Next: 4d MIS (+ P13).
+
+## 2026-11-30 – Editor: Ctrl + scroll sets the camera speed (Claude, asked by the developer)
+- Ocean: `m_cameraSpeed` (default 16 m/s, Shift still 4× = the old 64) replaces the hardcoded 16/64 in `OnUpdate`;
+  Ctrl + scroll over the Scene view multiplies it by 1.25 per notch (0.1–1000 m/s); a tooltip at the mouse shows the
+  new speed for 1.5 s (`OnGUI`). Plain scroll still zooms the FOV.
+- GUI.cpp: `io.FontAllowUserScaling = false` (ImGui's Ctrl + wheel window-font scaling would also fire over the Scene
+  view; developer doesn't need it). Needs EV-Engine + OceanRenderer rebuild; not built by Claude.

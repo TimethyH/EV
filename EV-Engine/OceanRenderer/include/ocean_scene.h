@@ -262,6 +262,8 @@ private:
 	bool m_contentLoaded = false;
 	bool m_shift = false;
 	bool m_vSync = false;
+	float m_cameraSpeed = 16.0f;             // m/s for WASD/QE (Shift = 4×); Ctrl + scroll changes it
+	double m_cameraSpeedChangedTime = -10.0; // ImGui time of the last change: shows the speed for a moment
 
 
 	std::shared_ptr<EV::Window> m_pWindow = nullptr;
