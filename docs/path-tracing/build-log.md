@@ -1293,3 +1293,22 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   around the shading normal ✓. Claude removed a dead `dot(normal, position)` line + the TODO comments (3-line comment
   kept with the f·cos/pdf = ρ cancellation). Struggle card on the M3 board (2624,1900; section h=1200). Checkpoint
   pending.
+- **Checkpoint 3b** (main PC): sky-lit diffuse helmet, darker creases, no acne, no facets. Rounds 3a + 3b committed +
+  pushed `0b50a67`; EV highlights cleared; boards updated.
+
+## 2026-11-30 – M3 round 3c issued: the white furnace test
+- **Why:** a closed-form check of the whole path loop. Albedo 1 + a sky that is the same everywhere → the exact answer
+  is the sky value at every pixel, whatever the geometry. Darker = energy lost, brighter = energy invented.
+- **Claude's plumbing** (`path_tracer.hlsl`): `WhiteFurnace` (static const bool, hot reload), `FurnaceSky = 1`,
+  `EnvironmentRadiance(direction)` shell returning 0 (not called yet).
+- **TODO(human)** = `EnvironmentRadiance` body + the miss branch calls it + albedo 1 when `WhiteFurnace` is on.
+- **Experiment (predict first):** `MaxBounces` 1 → 4 → 64 on the helmet (concave: creases trap paths, so the bounce
+  cap shows up as dark creases; at 1 bounce the furnace image IS ambient occlusion). Anything left at 64 = a bug
+  (self-hit, shading-normal rays below the triangle, the 16-bit last-triangle index gap).
+- **Developer** wrote `EnvironmentRadiance` + the miss branch + `albedo = WhiteFurnace ? 1 : Albedo` (once per path,
+  before the loop). Round 1: the loop still multiplied by `Albedo` (capital A = 0.7; HLSL is case-sensitive) → helmet
+  darker than the background = the furnace caught it. Round 2 ✓. The bounce cap was hard-coded in the loop
+  (`bounce < 64`/`256`) instead of changing `MaxBounces` → restore the constant.
+- **Checkpoint 3c** (main PC): 64 bounces → helmet nearly gone, faint shadow in hard-to-reach areas; 256 → essentially
+  invisible, only light shadow in the back (the closed-in head opening). Fainter with a higher cap = the cap (paths
+  still bouncing add 0), not a per-bounce loss. **Round 3c DONE.** TODO comments removed by Claude.

@@ -10,6 +10,22 @@
 static const uint   MaxBounces = 4;              // path length cap (Russian roulette comes in step 7)
 static const float3 Albedo = float3(0.7, 0.7, 0.7); // fraction of light a surface reflects (materials come in 3d)
 
+// Step 3c: the white furnace test. On = every surface reflects ALL light (albedo 1) and the sky is the same in every
+// direction (FurnaceSky). Then every pixel must converge to exactly FurnaceSky: the helmet disappears. Anything still
+// visible is energy the path tracer loses (darker) or invents (brighter).
+static const bool   WhiteFurnace = false;
+static const float3 FurnaceSky = float3(1.0, 1.0, 1.0);
+
+// What a ray that leaves the scene sees.
+float3 EnvironmentRadiance(float3 direction)
+{
+    if (WhiteFurnace)
+    {
+        return FurnaceSky;
+    }
+    return SkyRadiance(direction);
+}
+
 // The running average of every sample since the last reset. RGBA32F: fp16 would stop changing after ~1000 samples
 // (the 1/n step falls below fp16 precision; the same reason RC-0's reference texture is fp32).
 RWTexture2D<float4> Accumulation : register(u0);
@@ -31,7 +47,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
 
     float3 radiance = float3(0.0, 0.0, 0.0);   // light gathered along the path so far
     float3 throughput = float3(1.0, 1.0, 1.0); // how much of light found further along still reaches the camera
-
+    float3 albedo = WhiteFurnace ? float3(1.0, 1.0, 1.0) : Albedo;
     // Follow the path backwards from the camera. A miss = the sky lights it (weighted by what the bounces let through);
     // a hit = Lambert with cosine sampling, where f·cos/pdf = (ρ/π)·cos / (cos/π) = ρ. Paths that don't escape within
     // MaxBounces add nothing (slightly too dark; Russian roulette in step 7).
@@ -40,13 +56,13 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
         HitInfo info = TraceScene(ray);
         if (info.hit == false)
         {
-            radiance += throughput * SkyRadiance(ray.Direction);
+            radiance += throughput * EnvironmentRadiance(ray.Direction);
             break;
         }
         if(info.hit == true)
         {
             SurfaceHit surface = GetSurfaceHit(ray, info);
-            throughput = throughput * Albedo;
+            throughput = throughput * albedo;
 
             // Off the triangle along the geometric normal; the light's direction around the smooth shading normal.
             ray.Origin = OffsetRay(surface.position, surface.geometricNormal);
