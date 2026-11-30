@@ -2295,8 +2295,9 @@ measurement tool, not a second traversal path.
 
 ### M3 – RGB reference path tracer
 
-- **Goal**: progressive, unbiased RGB path tracer over meshes + ocean (opaque GGX surface first), with NEE, MIS, env
-  importance sampling and RR, tonemapped through EV's Tonemap.
+- **Goal**: progressive, unbiased RGB path tracer over meshes (**2026-11-30: no ocean** – its BLAS is postponed
+  until before M5; test scenes from S0 instead, Cornell box first), with NEE, MIS, env importance sampling and RR,
+  tonemapped through EV's Tonemap.
 - **Teach first**: section 3 in order 3.1 → 3.2 → 3.3 → 3.4 → 3.5 → 3.6 → 3.8 → 3.9 → 3.10; the white furnace idea;
   why 1/√N; staged descriptor tables (TLAS + VB/IB SRVs + material buffer + texture table under one global root
   signature).

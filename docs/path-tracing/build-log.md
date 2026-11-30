@@ -1205,3 +1205,5 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   first → camera-segment single scatter (real-time mode) → full path-traced atmosphere after M5. plan.md row SKY +
   D17 note; roadmap node "SKY · Physical atmosphere" (linked from M3) with decision, "what spectral means" (Rayleigh
   graph) and the three aerial-perspective options. Starting point: branch `atmosphere-scatter` (stub only).
+- vcxproj experiment (pt_debug.hlsl as excluded `FxCompile` with SM 6.6) **reverted** on the developer's request:
+  back to `<None>` (it didn't give VS any RayQuery IntelliSense). All EV highlights cleared.
