@@ -293,6 +293,8 @@ private:
 	std::shared_ptr<EV::Texture>  m_ptAccumulation;   // RGBA32F running average, Scene panel size, lives across frames
 	uint32_t m_ptSampleCount = 0;                     // samples in m_ptAccumulation; 0 = start over
 	uint32_t m_ptFrameIndex = 0;                      // +1 every frame (random seeds)
+	uint32_t m_ptEmissiveLightCount = 0;              // M3 4a: instances in the emissive light list (panel)
+	uint32_t m_ptEmissiveTriangleCount = 0;           // M3 4a: their triangles together (panel)
 	bool     m_ptResetRequested = true;               // set by resize / the Reset button; read once per frame
 
 	// Everything the path tracer's image depends on, as of the last frame (M3 step 2b). A difference = start over.

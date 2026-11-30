@@ -18,6 +18,9 @@ struct InstanceInfo
     uint indexSize;    // 2 (16-bit indices) or 4 (32-bit)
     uint vertexStride; // bytes per vertex: 60 = position, normal, tangent, bitangent, texCoord (5 × float3)
     uint2 padding;
+    float4 baseColor;  // M3 3d: Lambert albedo (rgb)
+    float4 emission;   // M3 3d: light the surface gives off itself (rgb), 0 for most surfaces
+    float4 objectToWorld[3]; // M3 4b: the instance transform's 3 rows (object → world), see InstanceToWorld
 };
 StructuredBuffer<InstanceInfo> InstanceData : register(t2);
 
@@ -34,8 +37,18 @@ cbuffer Constants : register(b0)
     uint     ViewMode;          // PT Debug: g_ptDebugViews in ocean_scene.cpp
     uint     FrameIndex;        // +1 every frame: seeds the random numbers
     uint     SampleCount;       // path tracer: samples already in the accumulation (0 right after a reset)
-    uint3    Padding;
+    uint     EmissiveLightCount; // M3 4a: entries in EmissiveLights (0 = no lights to sample)
+    uint2    Padding;
 };
+
+// M3 4a: every instance that gives off light (built on the CPU each frame, ocean_scene.cpp). NEE picks from this list.
+struct EmissiveLight
+{
+    uint  instanceID;    // index into InstanceData + the vertex/index tables
+    uint  triangleCount; // its triangles
+    uint2 padding;
+};
+StructuredBuffer<EmissiveLight> EmissiveLights : register(t4);
 
 // The ray from the camera through point uv of the screen (0…1, y down), in world space. EV's matrices are multiplied
 // as mul(matrix, vector), like ocean_vertex.hlsl.
@@ -253,6 +266,73 @@ float3 OffsetRay(float3 p, float3 n)
         abs(p.x) < originThreshold ? p.x + floatScale * n.x : pInt.x,
         abs(p.y) < originThreshold ? p.y + floatScale * n.y : pInt.y,
         abs(p.z) < originThreshold ? p.z + floatScale * n.z : pInt.z);
+}
+
+// M3 step 4: points on lights (NEE).
+
+// The 3 corner positions of a triangle in OBJECT space (first float3 of each vertex, like GetSurfaceHit).
+void LoadTrianglePositions(uint instanceID, uint primitiveIndex, out float3 p0, out float3 p1, out float3 p2)
+{
+    const uint3 indices = LoadTriangleIndices(instanceID, primitiveIndex);
+    const uint stride = InstanceData[instanceID].vertexStride;
+    p0 = asfloat(InstanceVertices[NonUniformResourceIndex(instanceID)].Load3(indices.x * stride));
+    p1 = asfloat(InstanceVertices[NonUniformResourceIndex(instanceID)].Load3(indices.y * stride));
+    p2 = asfloat(InstanceVertices[NonUniformResourceIndex(instanceID)].Load3(indices.z * stride));
+}
+
+// An object-space point → world space with the instance's transform (3 rows: dot with (p, 1) = rotate + move).
+float3 InstanceToWorld(uint instanceID, float3 p)
+{
+    const float4 point4 = float4(p, 1.0);
+    return float3(dot(InstanceData[instanceID].objectToWorld[0], point4),
+                  dot(InstanceData[instanceID].objectToWorld[1], point4),
+                  dot(InstanceData[instanceID].objectToWorld[2], point4));
+}
+
+// One random point on one random light.
+struct LightSample
+{
+    float3 position; // world space
+    float3 normal;   // the light triangle's normal (unit length; which side doesn't matter: lights emit both ways)
+    float3 emission; // the light's emitted radiance (its instance's emission)
+    float  pdfArea;  // probability density of picking THIS point, per unit of area (1 / m²)
+};
+
+// Picks a light, a triangle on it and a point on that triangle, each uniformly. Only call with EmissiveLightCount > 0.
+LightSample SampleEmissiveLight(inout uint rng)
+{
+    LightSample result = (LightSample)0; // ("sample" is an HLSL keyword)
+
+    // Uniform point on the triangle: square-root barycentrics, pbr-book 3ed §13.6.5 "Sampling a Triangle".
+    // pdfArea = 1/lights × 1/triangles × 1/area (independent uniform choices multiply); area = ½·|cross of two edges|.
+        float u1 = RandomFloat(rng);
+        float u2 = RandomFloat(rng);
+        float u3 = RandomFloat(rng);
+        uint eLightId = min(uint(u1 * EmissiveLightCount), EmissiveLightCount - 1);
+        EmissiveLight eLight = EmissiveLights[eLightId];
+        uint selectedTriangle = min(uint(u2 * eLight.triangleCount), eLight.triangleCount - 1);
+        float3 P0, P1, P2;
+        LoadTrianglePositions(eLight.instanceID, selectedTriangle, P0, P1, P2);
+        float3 worldP0 = InstanceToWorld(eLight.instanceID, P0);
+        float3 worldP1 = InstanceToWorld(eLight.instanceID, P1);
+        float3 worldP2 = InstanceToWorld(eLight.instanceID, P2);
+        
+        float su1 = sqrt(RandomFloat(rng));
+        float weight1 = 1.0 - su1;
+        float weight2 = u3 * su1;
+        float weight3 = 1.0 - weight1 - weight2;
+        float3 samplePoint = weight1 * worldP0 + weight2 * worldP1 + weight3 * worldP2;
+        float lightProb = 1.0 / EmissiveLightCount;
+        float triangleProb = 1.0 / eLight.triangleCount;
+        float area = length(cross(worldP1 - worldP0, worldP2 - worldP0)) * 0.5;
+        float pdfArea = lightProb * triangleProb * (1.0 / area);
+        result.pdfArea = pdfArea;
+        result.emission = InstanceData[eLight.instanceID].emission.xyz;
+        result.position = samplePoint;
+        result.normal = normalize(cross(worldP1 - worldP0, worldP2 - worldP0));
+
+    
+    return result;
 }
 
 #endif

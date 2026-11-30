@@ -1312,3 +1312,108 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
 - **Checkpoint 3c** (main PC): 64 bounces → helmet nearly gone, faint shadow in hard-to-reach areas; 256 → essentially
   invisible, only light shadow in the back (the closed-in head opening). Fainter with a higher cap = the cap (paths
   still bouncing add 0), not a per-bounce loss. **Round 3c DONE.** TODO comments removed by Claude.
+- Round 3c committed + pushed `60206a6` (developer restored `MaxBounces`, `WhiteFurnace = false`).
+
+## 2026-11-30 – M3 round 3d-1 issued: a material per instance
+- Step 3d split: **3d-1** material → GPU (C++), **3d-2** the shader uses it (albedo per instance + emission on hit),
+  **3d-3** McGuire Cornell box (download, drop via Assets, sky off, compare with a reference image).
+- Found: Assimp's OBJ loader reads `Ke` as the emissive colour (`Scene::ImportMaterial` → `SetEmissiveColor`); M1's
+  `m_rtInstanceTable[i].material` already holds each instance's material; `ModelPreview` (model_preview.cpp) has the
+  pattern, incl. "ignore the emissive colour when an emissive texture exists" (glTF reports factor 1 with a texture →
+  the DamagedHelmet would glow white everywhere).
+- **Claude's plumbing:** `PtInstanceData` + `InstanceInfo` gain `baseColor` + `emission` (float4 each, 48 B,
+  static_assert); the per-instance fill split into named fields.
+- **TODO(human)** (ocean_scene.cpp, the instance loop in the PT bind function) = fill `baseColor` + `emission` from
+  the instance's material; decide the no-material default. Owner rebuilds OceanRenderer (no engine change).
+- **Developer** filled `baseColor` / `emission` (no material → 0.7 grey: "1 is maybe better in the end" → discussed:
+  the furnace forces 1 anyway, so the default only affects normal rendering; mid grey ≈ Blender's 0.8). Round 1: the
+  emissive-texture condition inverted (colour used only WITH a texture → helmet glows, Cornell light dark); round 2 ✓
+  + `const auto&` (no shared_ptr copy per instance per frame). TODO → 2-line comment. Round 3d-1 DONE.
+
+## 2026-11-30 – M3 round 3d-2 issued: the shader uses the material
+- **TODO(human)** (path_tracer.hlsl, hit branch) = `radiance += throughput · emission` (before the albedo multiply),
+  albedo = the instance's `baseColor` (furnace → 1), remove the now-unused `Albedo`/`albedo`, decide whether emission
+  counts in the furnace. Checkpoint: helmet NOT glowing, colours per object; no light source in the scene yet.
+- **Developer** wrote 3d-2 in 2 rounds. Round 1: emission before the albedo multiply ✓, but deleting the `albedo`
+  variable also deleted the furnace override (furnace would no longer force albedo 1 → coloured objects stay visible)
+  + `float3 * float4` (implicit truncation warning). Round 2: per-hit `albedo` / `emission` with the furnace override,
+  `.xyz` ✓; **decision: emission ignored in the furnace** (keeps "pixel = sky" exact in any scene; emission gets checked
+  by the Cornell reference instead). Nit left: both reads sit above the miss check (a miss reads InstanceData[0] for
+  nothing) → move into the hit branch. TODO → one-line comment; header comments updated. Round 3d-2 DONE.
+
+## 2026-11-30 – M3 round 3d-3 issued: the Cornell box
+- **Claude's plumbing:** `static const bool SkyOff = true` (McGuire's box has no front wall → the sky would shine in).
+- **TODO(human)** = `EnvironmentRadiance` returns black when `SkyOff` (decide which switch wins with `WhiteFurnace`).
+- Then by hand: download McGuire's CornellBox.zip (Resources → Test scenes #2), unzip into `EV-Engine/assets/`, drop
+  `CornellBox-Original.obj` via the Assets panel, move it away from the helmet (helmet at (0,2,0)), `MaxBounces` 8;
+  compare with the classic Cornell look (colour bleeding, soft shadows, bright ceiling light).
+- **Developer** wrote `SkyOff` (2nd save: the first time the TODO wasn't in the saved file and the removed `Albedo`
+  constant had come back → stale editor buffer). Furnace checked first = furnace wins ✓; `Albedo` constant removed ✓;
+  `InstanceData` reads moved below the miss check (3d-2 nit) ✓. TODO → one-line comment. Visual checkpoint pending.
+- **Checkpoint 3d-3** (main PC): sky pure black; Cornell box lit only by the ceiling quad, red/green colour bleeding
+  onto the boxes, soft shadows, low noise after accumulating. Screenshot `Resources/Screenshots/cornellBox.png` (also
+  on the M3 board). Overall darker than published references: 8-bounce cap, no front wall (light leaves the box),
+  exposure — not a bug. **Step 3 (3a–3d) DONE → M3 task 3 done.**
+
+## 2026-11-30 – Plan change: M3 steps 4 and 5 swapped
+- **Developer agreed:** step 4 = **NEE on emissive triangles + MIS** in the Cornell box (sky off → env importance
+  sampling would show nothing there; emissive-triangle NEE wasn't in the plan at all, only sun/point lights); env IS +
+  sun/point NEE become step 5. `plan.md` M3 row + `knowledge.md` M3 "Order" updated.
+
+## 2026-11-30 – Plan change: M3 steps 4 and 5 swapped
+- **Developer agreed:** step 4 = **NEE on emissive triangles + MIS** in the Cornell box (sky off → env importance
+  sampling would show nothing there; emissive-triangle NEE wasn't in the plan at all, only sun/point lights); env IS +
+  sun/point NEE become step 5. `plan.md` M3 row + `knowledge.md` M3 "Order" updated.
+
+## 2026-11-30 – M3 step 4 (NEE on emissive triangles + MIS) · round 4a issued: the emissive light list
+- Rounds: **4a** light list (C++) → **4b** sample a point on a light + its area pdf (HLSL) → **4c** NEE without MIS
+  (shadow ray; emission only on the camera ray; must converge to the 3d image with less noise) → **4d** MIS (power
+  heuristic, previous BSDF pdf in the path state).
+- Developer asked "what is NEE and MIS?" → Patroni board "Step 4 · NEE + MIS (what + why)" (node on the M3 board at
+  3960,500): the problem (BSDF rays rarely hit a small light), NEE (shadow ray to a point on the light), the double
+  counting catch → MIS weights, the rounds.
+- **Claude's plumbing:** `PtEmissiveLight {instanceID, triangleCount}` (16 B) + root SRV t4 `EmissiveLights`
+  (`PtDebugRoot::EmissiveLights`), `EmissiveLightCount` in the constants (from padding, still 160 B), placeholder entry
+  when empty, panel line "Emissive lights: N (M triangles)" (`m_ptEmissiveLightCount` / `m_ptEmissiveTriangleCount`).
+- **TODO(human)** (instance loop in `BindPathTracingResources`) = push the instance when it emits + count triangles.
+  Checkpoint: Cornell box → "Emissive lights: 1 (2 triangles)"; helmet alone → 0. Owner rebuilds OceanRenderer.
+- **Developer** wrote 4a first try: any emission channel > 0 → push `{i, GetIndexCount() / 3}`, triangles summed.
+  Nit: `GetIndexCount()` is `size_t` → implicit narrowing to `uint32_t` (C4267-style warning) → `static_cast`. TODO →
+  one-line comment. Panel checkpoint asked together with 4b.
+
+## 2026-11-30 – M3 round 4b issued: sample a point on a light
+- **Claude's plumbing:** `PtInstanceData` + `InstanceInfo` gain the instance transform (3 rows, 96 B; copied from
+  `m_rtInstances[i].Transform`: NEE needs world positions WITHOUT a ray hit); `LoadTrianglePositions`,
+  `InstanceToWorld`, `struct LightSample {position, normal, emission, pdfArea}`, `SampleEmissiveLight(rng)` shell
+  (placeholder pdf 1 so the preview can't divide by 0). TEMP `PreviewLightSampling` in path_tracer.hlsl: first hit
+  only, unshadowed direct light from one light sample (albedo/π · Le · cosS · cosL / (d² · pdfArea)).
+- **TODO(human)** = `SampleEmissiveLight` body (light, triangle, sqrt barycentrics — pbr-book 3ed §13.6.5, normal +
+  area via cross product, pdfArea = 1/(lights · triangles · area), emission).
+- Checkpoint: Cornell box smoothly lit with NO shadows (no shadow ray yet), brightest under the light, noise fading.
+  Light quad = 0.47 × 0.38 = 0.1786 m² (2 triangles of 0.0893) at unit scale.
+- Noted (pre-existing): the running average `old + (new − old)/(n+1)` keeps a NaN after a reset (NaN · 0 = NaN); the
+  2a tip "write the sample directly at n = 0" would clear it → offer when it matters.
+- **Developer** (2 hint rounds: count vs index explained with the Cornell numbers): light/triangle picks with `min`
+  guards ✓, world corners via `InstanceToWorld` ✓, √ barycentrics ✓, area = ½·|cross| ✓, pdfArea ✓, emission ✓.
+  **Still missing:** `result.position` + `result.normal` never assigned (preview = black). Developer: "I felt weak in
+  knowledge doing this, I get it a bit better but I don't own it yet."
+- **Owner request → boards:** (1) guide "Understanding EV's path tracer" got an **M3 chapter (growing)** (node at
+  1500,200): picking a point on a light — chain of choices + Cornell numbers, cross product area/normal, per area → per
+  solid angle (graph), the 4b struggles as my-code-vs-should-be, Q1–Q7, exercises E1–E3 (graded), answer key node.
+  (2) Resources board: **📚 Reading checklist** (tick-off rows, every resource so far in step order, for reading on the
+  train) + pbr-book 3ed §13.6.5 card in "Sources used". Rule saved: every resource mentioned → card + checklist row.
+- **Developer** set `result.position` + `result.normal` ✓ (nit: the cross product computed twice → one variable).
+  Code review 4b passed; TODO → 2-line comment that keeps the pbr-book source; placeholder pdf line removed.
+  Developer: "I don't understand why area is calculated the way it is" → M3 chapter section "Why area = ½ ·
+  length(cross(e1, e2))" (interactive: angle + edge sliders, base × height = |e1|·|e2|·sinθ = |cross|, half =
+  triangle; why not acos). Checklist row updated. Preview checkpoint pending.
+- **Owner request → "practice board"** (the owner's name for the Patroni guide "Understanding EV's path tracer"):
+  pen-and-paper maths in every chapter. Built "✏️ Pen & paper" sections with MY ANSWER cards + worked solutions and
+  "full marks" criteria in the answer keys: **M3 P1–P9** (Monte Carlo by hand + variance, running average, cosine pdf
+  integral, Malley's √, bounce cap as a geometric series (0.7⁴ → 24 % missing; 13 / 44 bounces for < 1 %), cross
+  product area/normal incl. the Cornell light (0.0893 m², normal down), triangle √ trick, pdf chain, solid angle of the
+  Cornell light (≈ 0.046 sr → 1.45 % of bounces hit it from the floor centre)); **RC-0 P1–P6** (interval series,
+  equal cost per cascade + why c4/c5 deviate, ray gap 2πt0/3 → the 6.3 leaks, "over" associativity, 0.25/0.75
+  weights, child cones). Two checklist rows added; a checklist row I had overwritten by mistake (§3.3) restored.
+- **Checkpoint 4b** (main PC): passes (unshadowed light preview + panel "Emissive lights: 1 (2 triangles)"). Round
+  4b DONE → next 4c (NEE with a shadow ray; TEMP preview removed then).

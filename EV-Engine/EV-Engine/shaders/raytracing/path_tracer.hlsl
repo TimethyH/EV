@@ -6,22 +6,32 @@
 
 #include "pt_common.hlsli"
 
-// Step 3b: every surface is a grey Lambert material and the sky is the only light. Hot reload: edit and save.
-static const uint   MaxBounces = 4;              // path length cap (Russian roulette comes in step 7)
-static const float3 Albedo = float3(0.7, 0.7, 0.7); // fraction of light a surface reflects (materials come in 3d)
+// Every surface is Lambert with its instance's base colour + emission (3d); lights = the sky + emissive surfaces.
+// Hot reload: edit and save.
+static const uint   MaxBounces = 8;              // path length cap (Russian roulette comes in step 7)
 
 // Step 3c: the white furnace test. On = every surface reflects ALL light (albedo 1) and the sky is the same in every
 // direction (FurnaceSky). Then every pixel must converge to exactly FurnaceSky: the helmet disappears. Anything still
-// visible is energy the path tracer loses (darker) or invents (brighter).
+// visible is energy the path tracer loses (darker) or invents (brighter). Emission is ignored here, so "pixel = sky"
+// stays the exact answer in any scene.
 static const bool   WhiteFurnace = false;
 static const float3 FurnaceSky = float3(1.0, 1.0, 1.0);
+
+// Step 3d-3: true = no sky light at all (black outside), so a scene is lit ONLY by its emissive surfaces. Needed for
+// the Cornell box: McGuire's box has no front wall, so the sky would shine in.
+static const bool SkyOff = true;
 
 // What a ray that leaves the scene sees.
 float3 EnvironmentRadiance(float3 direction)
 {
+    // The furnace wins over SkyOff: a furnace with a black sky makes every pixel 0 and tests nothing.
     if (WhiteFurnace)
     {
         return FurnaceSky;
+    }
+    if(SkyOff)
+    {
+        return float3(0.0, 0.0, 0.0);
     }
     return SkyRadiance(direction);
 }
@@ -47,7 +57,6 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
 
     float3 radiance = float3(0.0, 0.0, 0.0);   // light gathered along the path so far
     float3 throughput = float3(1.0, 1.0, 1.0); // how much of light found further along still reaches the camera
-    float3 albedo = WhiteFurnace ? float3(1.0, 1.0, 1.0) : Albedo;
     // Follow the path backwards from the camera. A miss = the sky lights it (weighted by what the bounces let through);
     // a hit = Lambert with cosine sampling, where f·cos/pdf = (ρ/π)·cos / (cos/π) = ρ. Paths that don't escape within
     // MaxBounces add nothing (slightly too dark; Russian roulette in step 7).
@@ -59,9 +68,13 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
             radiance += throughput * EnvironmentRadiance(ray.Direction);
             break;
         }
+        float3 albedo = WhiteFurnace ? float3(1.0, 1.0, 1.0) : InstanceData[info.instanceID].baseColor.xyz;
+        float3 emission = WhiteFurnace ? float3(0.0, 0.0, 0.0) : InstanceData[info.instanceID].emission.xyz;
         if(info.hit == true)
         {
             SurfaceHit surface = GetSurfaceHit(ray, info);
+            radiance += throughput * emission;
+            // Emitted light leaves the surface, so it is added BEFORE this surface's albedo colours the throughput.
             throughput = throughput * albedo;
 
             // Off the triangle along the geometric normal; the light's direction around the smooth shading normal.

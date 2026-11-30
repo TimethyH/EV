@@ -2306,9 +2306,12 @@ measurement tool, not a second traversal path.
   struct alongside `MaterialProperties`); accumulation texture imported into the graph; scene-version counter in
   `editor.h/.cpp` (table 2.5); `ocean_scene.cpp` mode switch (skip 747-821, feed Tonemap 824-832), FOV fix (136),
   fixed ocean seed (1223); env-map CDF build (CPU or compute once per environment change, hook `SetEnvironment` 190).
-- **Order**: (1) camera rays + miss = env lookup (should look like the skybox); (2) accumulation + reset logic; (3)
-  Lambert-only with BSDF sampling (no NEE) → white furnace; (4) env importance sampling + MIS; (5) sun disk + point
-  lights (NEE); (6) GGX VNDF + lobe selection, material textures through the staged table; (7) RR + bounce cap; (8)
+- **Order** (**2026-11-30 swap, developer:** step 4 = NEE on emissive triangles + MIS in the Cornell box, because env
+  sampling shows nothing with the sky off; env IS moves to step 5): (1) camera rays + miss = env lookup (should look
+  like the skybox); (2) accumulation + reset logic; (3) Lambert-only with BSDF sampling (no NEE) → white furnace +
+  materials + Cornell box; (4) NEE on emissive triangles (emissive-triangle list, area sampling, area → solid-angle pdf,
+  shadow ray) + MIS with BSDF sampling (power heuristic); (5) env importance sampling + MIS, sun disk + point lights
+  (NEE); (6) GGX VNDF + lobe selection, material textures through the staged table; (7) RR + bounce cap; (8)
   sampler upgrade (hash → blue noise + golden-ratio offset for the low dimensions, the step the developer knows from
   Bikker voxel part 4, §3.9 → Sobol/Owen); (9) panel: spp/frame, max bounces, sample count, reset, freeze, debug view.
   Side track from step (3) on: **M3-ref** (CPU BSDF/pdf tests + tiny CPU tracer) – write each BSDF's tests there before

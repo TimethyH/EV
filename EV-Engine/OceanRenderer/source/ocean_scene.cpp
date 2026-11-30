@@ -43,20 +43,35 @@ namespace
     // M2 "PT Debug" pass (pt_debug.hlsl).
     namespace PtDebugRoot
     {
-        enum { OutputUAV, Constants, Tlas, RasterDepth, InstanceVertices, InstanceIndices, InstanceData, Environment, Count };
+        enum { OutputUAV, Constants, Tlas, RasterDepth, InstanceVertices, InstanceIndices, InstanceData, Environment,
+            EmissiveLights, Count };
     }
 
     // Per instance (index = InstanceID), for fetching a hit's vertices: a fixed-size SRV table until the bindless heap
     // (M8a). Must match MaxRtInstances in pt_debug.hlsl.
     constexpr uint32_t g_maxRtInstances = 128;
 
-    // StructuredBuffer<InstanceData> in pt_debug.hlsl, one per instance.
+    // StructuredBuffer<InstanceData> in pt_common.hlsli, one per instance.
     struct PtInstanceData
     {
         uint32_t indexSize;    // 2 (R16_UINT) or 4 (R32_UINT)
         uint32_t vertexStride; // bytes per vertex (60 for EV's VertexPositionNormalTangentBitangentTexture)
         uint32_t padding[2];
+        XMFLOAT4 baseColor;    // M3 3d: Lambert albedo (rgb; a unused)
+        XMFLOAT4 emission;     // M3 3d: light the surface gives off itself (rgb; a unused), 0 for most surfaces
+        float objectToWorld[3][4]; // M3 4b: the instance's transform (= its instance desc's rows), for points on lights
     };
+    static_assert(sizeof(PtInstanceData) == 96, "must match pt_common.hlsli's InstanceInfo");
+
+    // M3 4a: StructuredBuffer<EmissiveLight> in pt_common.hlsli: one entry per instance that gives off light, so NEE
+    // can pick a light without searching every instance.
+    struct PtEmissiveLight
+    {
+        uint32_t instanceID;    // index into InstanceData / the vertex + index tables
+        uint32_t triangleCount; // its triangles (NEE picks one uniformly)
+        uint32_t padding[2];
+    };
+    static_assert(sizeof(PtEmissiveLight) == 16, "must match pt_common.hlsli's EmissiveLight");
 
     // A raw (ByteAddressBuffer) view of a whole buffer; nullptr → a null view (reads return 0).
     D3D12_SHADER_RESOURCE_VIEW_DESC RawBufferSrvDesc(uint64_t sizeInBytes)
@@ -80,7 +95,8 @@ namespace
         uint32_t viewMode;
         uint32_t frameIndex;  // +1 every frame: seeds the random numbers (M3)
         uint32_t sampleCount; // path tracer: samples already in the accumulation, 0 = reset (M3)
-        uint32_t padding[3];
+        uint32_t emissiveLightCount; // entries in EmissiveLights (M3 4a); the buffer itself always has >= 1
+        uint32_t padding[2];
     };
     static_assert(sizeof(PtDebugConstants) == 160, "must match pt_common.hlsli's Constants");
 
@@ -860,6 +876,7 @@ bool Ocean::LoadContent()
     // t3: the environment cubemap (the skybox's), s0: linear clamp like skybox_PS.hlsl. M3 step 1: miss = sky.
     CD3DX12_DESCRIPTOR_RANGE1 ptEnvironmentRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 3);
     ptDebugRootParameters[PtDebugRoot::Environment].InitAsDescriptorTable(1, &ptEnvironmentRange);
+    ptDebugRootParameters[PtDebugRoot::EmissiveLights].InitAsShaderResourceView(4); // t4: StructuredBuffer<EmissiveLight>
     const CD3DX12_STATIC_SAMPLER_DESC ptLinearClamp(0, D3D12_FILTER_MIN_MAG_MIP_LINEAR,
         D3D12_TEXTURE_ADDRESS_MODE_CLAMP, D3D12_TEXTURE_ADDRESS_MODE_CLAMP, D3D12_TEXTURE_ADDRESS_MODE_CLAMP);
     m_ptDebugPSO = std::make_shared<OceanCompute>(app.GetShaderLibrary().LoadSource("pt_debug", L"cs_6_6"),
@@ -1193,6 +1210,8 @@ void Ocean::BindPathTracingResources(CommandList& commandList, const std::shared
     // whole, so every unused slot gets the null view. Views are made per frame: cheap for a handful of instances, and
     // they never outlive a deleted mesh.
     std::vector<PtInstanceData> instanceData;
+    std::vector<PtEmissiveLight> emissiveLights; // M3 4a
+    uint32_t emissiveTriangles = 0;
     for (uint32_t i = 0; i < g_maxRtInstances; ++i)
     {
         const Mesh* mesh = i < m_rtInstanceTable.size() ? m_rtInstanceTable[i].mesh : nullptr;
@@ -1212,14 +1231,47 @@ void Ocean::BindPathTracingResources(CommandList& commandList, const std::shared
         commandList.SetShaderResourceView(PtDebugRoot::InstanceIndices, i,
             Application::Get().CreateShaderResourceView(indexBuffer, &indexDesc),
             D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-        instanceData.push_back({ indexBuffer->GetIndexFormat() == DXGI_FORMAT_R16_UINT ? 2u : 4u,
-            static_cast<uint32_t>(vertexBuffer->GetVertexStride()), { 0, 0 } });
+        PtInstanceData data = {};
+        data.indexSize = indexBuffer->GetIndexFormat() == DXGI_FORMAT_R16_UINT ? 2u : 4u;
+        data.vertexStride = static_cast<uint32_t>(vertexBuffer->GetVertexStride());
+
+        // The instance's material (no material → mid grey). The emissive colour only counts without an emissive texture:
+        // glTF reports factor 1 next to a texture, which would light up the whole mesh (same rule as ModelPreview).
+		const auto& material = m_rtInstanceTable[i].material;
+		data.baseColor = material ? material->GetDiffuseColor() : XMFLOAT4(0.7f, 0.7f, 0.7f, 1.0f);
+		data.emission = (material && !material->GetTexture(Material::TextureType::Emissive)) ? material->GetEmissiveColor() : XMFLOAT4(0.0f, 0.0f, 0.0f, 1.0f);
+        // NEE samples points on lights without a ray hit, so the shader needs the transform itself (a hit gets it from
+        // RayQuery). m_rtInstances[i] is the same instance as m_rtInstanceTable[i] (RaytracingSceneVisitor).
+        if (i < m_rtInstances.size())
+        {
+            std::memcpy(data.objectToWorld, m_rtInstances[i].Transform, sizeof(data.objectToWorld));
+        }
+        instanceData.push_back(data);
+
+        // Any channel above 0 makes the instance a light: NEE (step 4) picks from this list.
+		if (data.emission.x > 0.0f || data.emission.y > 0.0f || data.emission.z > 0.0f)
+		{
+			PtEmissiveLight light = {};
+			light.instanceID = i;
+			light.triangleCount = mesh->GetIndexCount() / 3;
+			emissiveLights.push_back(light);
+			emissiveTriangles += light.triangleCount;
+		}
     }
     if (instanceData.empty())
     {
         instanceData.push_back({}); // a root SRV must point at something
     }
     commandList.SetComputeDynamicStructuredBuffer(PtDebugRoot::InstanceData, instanceData);
+
+    // The real count goes to the shader + panel BEFORE the placeholder entry is added.
+    m_ptEmissiveLightCount = static_cast<uint32_t>(emissiveLights.size());
+    m_ptEmissiveTriangleCount = emissiveTriangles;
+    if (emissiveLights.empty())
+    {
+        emissiveLights.push_back({}); // a root SRV must point at something; EmissiveLightCount = 0 keeps NEE off
+    }
+    commandList.SetComputeDynamicStructuredBuffer(PtDebugRoot::EmissiveLights, emissiveLights);
 
     // The same camera as the raster passes this frame, so traced and raster images line up.
     PtDebugConstants constants = {};
@@ -1230,6 +1282,7 @@ void Ocean::BindPathTracingResources(CommandList& commandList, const std::shared
     constants.viewMode = static_cast<uint32_t>(m_ptDebugView);
     constants.frameIndex = m_ptFrameIndex;
     constants.sampleCount = sampleCount;
+    constants.emissiveLightCount = m_ptEmissiveLightCount;
     commandList.SetCompute32BitConstants(PtDebugRoot::Constants, constants);
 }
 
@@ -1955,6 +2008,7 @@ void Ocean::DrawPathTracingPanel()
         ImGui::TextDisabled("Off: tick \"Enable Path Tracing\" above");
     }
     ImGui::Text("Samples per pixel: %u", m_ptSampleCount);
+    ImGui::Text("Emissive lights: %u (%u triangles)", m_ptEmissiveLightCount, m_ptEmissiveTriangleCount);
     if (ImGui::Button("Reset accumulation"))
     {
         m_ptResetRequested = true;
