@@ -56,7 +56,8 @@ namespace
     {
         uint32_t indexSize;    // 2 (R16_UINT) or 4 (R32_UINT)
         uint32_t vertexStride; // bytes per vertex (60 for EV's VertexPositionNormalTangentBitangentTexture)
-        uint32_t padding[2];
+        uint32_t emissiveTriangleCount; // M3 4d: its triangles when it is in the light list, else 0 (MIS: light pdf of a hit)
+        uint32_t padding;
         XMFLOAT4 baseColor;    // M3 3d: Lambert albedo (rgb; a unused)
         XMFLOAT4 emission;     // M3 3d: light the surface gives off itself (rgb; a unused), 0 for most surfaces
         float objectToWorld[3][4]; // M3 4b: the instance's transform (= its instance desc's rows), for points on lights
@@ -1248,7 +1249,6 @@ void Ocean::BindPathTracingResources(CommandList& commandList, const std::shared
         {
             std::memcpy(data.objectToWorld, m_rtInstances[i].Transform, sizeof(data.objectToWorld));
         }
-        instanceData.push_back(data);
 
         // Any channel above 0 makes the instance a light: NEE (step 4) picks from this list.
 		if (data.emission.x > 0.0f || data.emission.y > 0.0f || data.emission.z > 0.0f)
@@ -1258,7 +1258,9 @@ void Ocean::BindPathTracingResources(CommandList& commandList, const std::shared
 			light.triangleCount = mesh->GetIndexCount() / 3;
 			emissiveLights.push_back(light);
 			emissiveTriangles += light.triangleCount;
+			data.emissiveTriangleCount = light.triangleCount;
 		}
+        instanceData.push_back(data);
     }
     if (instanceData.empty())
     {

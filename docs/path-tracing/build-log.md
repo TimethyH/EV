@@ -1537,4 +1537,73 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   Ctrl + scroll over the Scene view multiplies it by 1.25 per notch (0.1–1000 m/s); a tooltip at the mouse shows the
   new speed for 1.5 s (`OnGUI`). Plain scroll still zooms the FOV.
 - GUI.cpp: `io.FontAllowUserScaling = false` (ImGui's Ctrl + wheel window-font scaling would also fire over the Scene
-  view; developer doesn't need it). Needs EV-Engine + OceanRenderer rebuild; not built by Claude.
+  view; developer doesn't need it). Needs EV-Engine + OceanRenderer rebuild; not built by Claude. First try used a
+  wrong field name (`e.control` → `controlButton`); developer built it and confirmed it works.
+- Committed + pushed `453d8f3` (4c+ + camera speed + cornellBox.evscene re-saved without the ocean).
+
+## 2026-11-30 – Checkpoint 4c+ — A/B run by Claude (asked)
+- Main PC, Debug build, `scenes/cornellBox.evscene`, scripted (scratchpad evcap.ps1; imgui.ini backed up + restored;
+  UseNee flipped by hot reload and set back to true, shader identical to HEAD afterwards).
+- **Same image:** NEE 11716 spp vs BSDF only 12051 spp, region means within 0.34 % (back wall 90.7/78.1/39.3 vs
+  90.5/78.0/39.2, floor 87.4/66.4/36.0 vs 87.1/66.3/36.0, ceiling near the lamp 57.8/44.3/21.6 vs 57.6/44.2/21.6,
+  red/green walls within 0.2 %) → both places use the same one-sided lamp.
+- **Noise** at 70 vs 67 spp (std of the brightness per region): NEE 4.7–9.0, BSDF only 22.7–47.6 (4–10× less).
+- **vs 4c (two-sided, same camera, 3316 spp):** the firefly halo around the lamp and the white dots on every wall are
+  gone; the room is 2–4 % darker (back wall 81.0 → 78.0, floor 70.1 → 68.7, ceiling near the lamp 47.1 → 45.5) and the
+  ceiling right at the lamp's edge is dark (the 1 cm gap gets no direct light). Developer's predictions all confirmed.
+- Screenshots `Resources/Screenshots/cornell_onesided_compare.png` (2×2 NEE/BSDF at 70 and ~12k spp) and
+  `cornell_ceiling_before_after.png` (4c vs 4c+); on the M3 board (3960,2260) + practice board (24,7850).
+
+## 2026-11-30 – M3 round 4d prepared: MIS with the power heuristic (during the developer's break, asked)
+- **Why:** NEE alone fails on shiny surfaces (rare huge samples = fireflies; a perfect mirror would not reflect the
+  lamp at all, because the bounce ray that hits it may not count). MIS lets both strategies count a light, weighted
+  by how likely each was to make that path; the two weights of one path sum to 1. In the all-matte Cornell box the
+  visible gain will be small (NEE weight ≈ 1 almost everywhere); the A/B stays the test, the payoff comes with
+  steps 5 (env) and 6 (GGX), which only plug new pdfs into the same weights.
+- **Claude's plumbing:** `PtInstanceData.emissiveTriangleCount` (C++, from the light-list loop; was padding) +
+  `InstanceInfo.emissiveTriangleCount`; `EmissivePdfArea(instanceID, primitiveIndex)` in pt_common.hlsli (the
+  pdfArea NEE would have used for a HIT point: 1/lights × 1/triangles × 1/area, 0 = not a light);
+  `PowerHeuristic(pdfA, pdfB)` shell in path_tracer.hlsl (returns 1 → image unchanged until written). Both shaders
+  compile with DXC 10.0.26100 (cs_6_6). C++ not built by Claude (needs an OceanRenderer rebuild).
+- **TODO(human)** (path_tracer.hlsl hit branch): 0 PowerHeuristic body; 1 NEE term × PowerHeuristic(lightPdf, bsdfPdf)
+  per solid angle; 2 remember the bounce direction's cosine pdf across iterations; 3 emission on hit: bounce 0 →
+  weight 1, later → PowerHeuristic(previous bsdf pdf, EmissivePdfArea · t² / cosLight).
+- Practice board: M3 chapter section "4d · MIS" (why + the mirror case, the weights, graph power/balance vs
+  p_light/p_bsdf, where each number comes from in EV, predictions, Q12–Q16) + ✏️ P13 (floor centre: w_nee 0.9998;
+  5 cm under the lamp: 0.002; sum = 1; glossy p_bsdf 50 → 0.16; balance vs power); answers on the answer key.
+  Resources ▶ NOW = 4d (knowledge.md §3.4 all bullets, Veach ch. 9, optional pbr-book 4ed §2.2.3) + 2 checklist rows.
+
+## 2026-11-30 – M3 round 4d: pieces 0 + 1 reviewed (power heuristic + weighted NEE)
+- **Before starting** the developer was lost ("I don't even get 0"); re-explained from the ground up: two ways find
+  the same lamp light, both unweighted = 2×, each path gets a share summing to 1, share ∝ how likely each way was
+  (pdf); then "per solid angle": pdfArea is per m² of lamp, cos/π per sr of direction → p_ω = pdfArea · d² / cosθₗ.
+- **Piece 0** `PowerHeuristic`: right first time (pA² / (pA² + pB²)).
+- **Piece 1** round 1, two bugs: `lightPdf = cosLight / sqLength * pdfArea` (left-to-right precedence = (cosL/d²)·pdfA,
+  and the intended cosL/(d²·pdfA) would be 1/p_ω anyway) and the NEE term lost its ÷ pdf when the weight was added
+  (no falloff, ~20–35× too bright). Round 2 correct: `lightPdf = (sqLength * pdfArea) / cosLight`, old estimate kept
+  whole × weight.
+- Practice board: "Where I struggled · 4d" (y 9900: MIS in plain words, per m² vs per sr, the precedence card, the
+  lost ÷ pdf card, rules, E4 precedence + `AreaToSolidAnglePdf`) + ✏️ P14 (units + the 3 HLSL expressions by hand at
+  the floor corner); answers on the answer key (4d section).
+- Next: pieces 2 (store the bounce pdf across iterations) + 3 (weighted emission on hit), then the A/B.
+
+## 2026-11-30 – M3 round 4d: pieces 2 + 3 reviewed, A/B passed (run by Claude)
+- **Piece 2** round 1 stored the NEE direction's pdf in the carried variable and used `bsdfPdf == 1.0` as the
+  "camera ray" marker; round 2 correct: `bsdfPdf = dot(shadingNormal, ray.Direction) / Pi` after picking the bounce,
+  NEE keeps a local `neeBsdfPdf`. **Piece 3** round 1: start weight 0 (black lamp seen by the camera) and
+  `PowerHeuristic(lightPdf, bsdfPdf)` swapped (≈ 2× direct light); round 2 correct (weight 1 at bounce 0,
+  `PowerHeuristic(bsdfPdf, lightPdf)` with lightPdf = EmissivePdfArea · t² / dot(geometricNormal, −ray.Direction)).
+- **Open:** the developer's NaN guard in `PowerHeuristic` returns 0 when EITHER pdf ≈ 0, so (1, 0) → 0 instead of 1.
+  Harmless in the Cornell box (both pdfs > 0 at every call), wrong in general (step 5/6) → fix, then clean the TODO.
+- **A/B (Cornell box, SkyOff temporarily true, restored to the developer's false):** MIS at 24k spp vs BSDF only at
+  30k spp, region means within 0.4 % (back wall 89.4/76.2/38.4 vs 89.2/76.1/38.4, floor 88.7/67.6/36.7 vs
+  88.5/67.6/36.7, ceiling next to the lamp 66.5/57.2/26.3 vs 66.3/57.1/26.3, red/green walls ≤ 0.2). Lamp seen by
+  the camera 255/255/236. Noise at ~85 spp: MIS std 4–10 vs BSDF only 32–51.
+- Screenshots `T:\Projects\DX12\Resources\Screenshots\PathTracing\Cornell\cornell_mis_compare.png` (2×2 MIS/BSDF
+  at 85 spp and 24k/30k), `cornell_mis_85spp.png`, `cornell_mis_24kspp.png`, `cornell_mis_sky.png` (sky on, for a
+  blog / projects page); compare also on the practice board (24, 11670) with the numbers.
+- From now on Claude runs these confirm tests + progress screenshots itself after a passing review (developer's ask).
+- **Guard fixed** by the developer: `if (pdfA + pdfB <= 1e-10) return 0;` → (1, 0) = 1, (0, 1) = 0, (0, 0) = 0. Round 4d
+  passed: TODO(human) + guide comments removed (short MIS comments kept), DXC compile check exit 0, highlights cleared.
+  M3 board: task 4 done (4a–4d), struggle card 4d, MIS compare picture + numbers. EV closed after the test (from now
+  on always). Next: step 5 (env importance sampling + sun disk + point lights, NEE + MIS).

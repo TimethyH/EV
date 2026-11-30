@@ -17,7 +17,8 @@ struct InstanceInfo
 {
     uint indexSize;    // 2 (16-bit indices) or 4 (32-bit)
     uint vertexStride; // bytes per vertex: 60 = position, normal, tangent, bitangent, texCoord (5 × float3)
-    uint2 padding;
+    uint emissiveTriangleCount; // M3 4d: its triangles when it is in the light list (EmissiveLights), else 0
+    uint padding;
     float4 baseColor;  // M3 3d: Lambert albedo (rgb)
     float4 emission;   // M3 3d: light the surface gives off itself (rgb), 0 for most surfaces
     float4 objectToWorld[3]; // M3 4b: the instance transform's 3 rows (object → world), see InstanceToWorld
@@ -337,6 +338,24 @@ LightSample SampleEmissiveLight(inout uint rng)
 
     
     return result;
+}
+
+// M3 4d: a ray HIT a point on an emitter. How likely would SampleEmissiveLight have picked that same point? Same chain
+// of choices: 1/lights × 1/triangles × 1/area (per m² of light). 0 = the instance is not in the light list.
+float EmissivePdfArea(uint instanceID, uint primitiveIndex)
+{
+    const uint triangleCount = InstanceData[instanceID].emissiveTriangleCount;
+    if (triangleCount == 0 || EmissiveLightCount == 0)
+    {
+        return 0.0;
+    }
+    float3 p0, p1, p2;
+    LoadTrianglePositions(instanceID, primitiveIndex, p0, p1, p2);
+    const float3 world0 = InstanceToWorld(instanceID, p0);
+    const float3 world1 = InstanceToWorld(instanceID, p1);
+    const float3 world2 = InstanceToWorld(instanceID, p2);
+    const float area = 0.5 * length(cross(world1 - world0, world2 - world0));
+    return 1.0 / (EmissiveLightCount * triangleCount * area);
 }
 
 // M3 4c: the shadow ray. True when nothing blocks the straight line from `from` to `to`.

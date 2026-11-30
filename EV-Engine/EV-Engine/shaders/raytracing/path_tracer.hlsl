@@ -19,7 +19,7 @@ static const float3 FurnaceSky = float3(1.0, 1.0, 1.0);
 
 // Step 3d-3: true = no sky light at all (black outside), so a scene is lit ONLY by its emissive surfaces. Needed for
 // the Cornell box: McGuire's box has no front wall, so the sky would shine in.
-static const bool SkyOff = true;
+static const bool SkyOff = false;
 
 // Step 4c: true = next-event estimation (one shadow ray to a light point at every hit); false = BSDF sampling only, as
 // in step 3. Flip it to compare: both must converge to the SAME image, NEE with far less noise.
@@ -38,6 +38,18 @@ float3 EnvironmentRadiance(float3 direction)
         return float3(0.0, 0.0, 0.0);
     }
     return SkyRadiance(direction);
+}
+
+// MIS weight (4d) of a sample taken with strategy A when strategy B could have made the same light path (Veach's power
+// heuristic, β = 2). pdfA, pdfB: both per solid angle, for the SAME direction; (x, 0) → 1, (0, 0) → 0.
+float PowerHeuristic(float pdfA, float pdfB)
+{
+    if (pdfA + pdfB <= 1e-10)
+        return 0.0;
+    
+    float pA = pdfA * pdfA;
+    float pB = pdfB * pdfB;
+    return pA / (pA + pB);
 }
 
 // The running average of every sample since the last reset. RGBA32F: fp16 would stop changing after ~1000 samples
@@ -61,6 +73,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
 
     float3 radiance = float3(0.0, 0.0, 0.0); // light gathered along the path so far
     float3 throughput = float3(1.0, 1.0, 1.0); // how much of light found further along still reaches the camera
+    float bsdfPdf = 1.0; // cosine pdf of the direction the ray left the previous surface with (MIS at a lamp hit)
     // Follow the path backwards from the camera. A miss = the sky lights it (weighted by what the bounces let through);
     // a hit = Lambert with cosine sampling, where f·cos/pdf = (ρ/π)·cos / (cos/π) = ρ. Paths that don't escape within
     // MaxBounces add nothing (slightly too dark; Russian roulette in step 7).
@@ -80,16 +93,22 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
 
             // Emitters are one-sided (4c+): light only leaves their front, here and in NEE below (same rule in both,
             // or UseNee on/off converge to different images).
-            // With NEE, light from emitters is gathered by the shadow ray at every hit; a bounce ray that hits an
-            // emitter would count it a second time, so emission only counts when the camera sees it (bounce 0).
+            // MIS (4d): a light found by a bounce ray could also have been found by NEE at the previous surface, so it
+            // counts with the bounce's share; NEE below gets the other share. Camera ray: only this way exists → 1.
             if (surface.frontFace == true)
             {
                 if (UseNee)
                 {
-                    if (bounce == 0)
+                    float weight = 1;
+                    if(bounce > 0)
                     {
-                        radiance += throughput * emission;
+                        // light pdf = how likely NEE would have picked THIS point, per solid angle (t = distance)
+                        float pdfArea = EmissivePdfArea(info.instanceID, info.primitiveIndex);
+                        float cosLight = dot(surface.geometricNormal, -ray.Direction);
+                        float lightPdf = (info.t * info.t * pdfArea) / cosLight;
+                        weight = PowerHeuristic(bsdfPdf, lightPdf);
                     }
+                    radiance += throughput * emission * weight;
                 }
                 else
                 {
@@ -99,6 +118,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
             
             // NEE: one light point per hit. f = albedo/π of THIS surface, so it uses the throughput before the albedo
             // multiply below; cosLight / d² turns the area pdf into a solid-angle one. cosLight ≤ 0 = behind the light.
+            // × the MIS weight: NEE's share of this path (neeBsdfPdf = the cosine pdf of the direction to the light).
             if (UseNee && EmissiveLightCount > 0 && !WhiteFurnace )
             {
                 LightSample lightSample = SampleEmissiveLight(rng);
@@ -109,7 +129,11 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                 float cosSurface = dot(surface.shadingNormal, direction);
                 if (cosSurface > 0 && cosLight > 0 && IsVisible(OffsetRay(surface.position, surface.geometricNormal), lightSample.position))
                 {
-                    radiance += throughput * (albedo / Pi) * lightSample.emission * cosSurface * cosLight / (sqLength * lightSample.pdfArea);
+                    
+                    float neeBsdfPdf = cosSurface / Pi; 
+                    float lightPdf = (sqLength * lightSample.pdfArea) / cosLight;
+                    float powerHeuristicWeight = PowerHeuristic(lightPdf, neeBsdfPdf);
+                    radiance += throughput * (albedo / Pi) * lightSample.emission * cosSurface * cosLight / (sqLength * lightSample.pdfArea) * powerHeuristicWeight;
                 }
             }
             // Emitted light leaves the surface, so it is added BEFORE this surface's albedo colours the throughput.
@@ -120,6 +144,10 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
             ray.Direction = CosineSampleHemisphere(surface.shadingNormal, rng);
             ray.TMin = 0.0;
             ray.TMax = 1e30;
+            
+            // Remembered for the next hit: if this ray finds a lamp, its MIS weight needs this pdf.
+            float cosNewSurface = dot(surface.shadingNormal, ray.Direction);
+            bsdfPdf = cosNewSurface / Pi; 
         }
         
 
