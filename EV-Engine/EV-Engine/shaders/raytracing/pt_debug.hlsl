@@ -1,102 +1,23 @@
 // Path tracer debug view (M2). Compiled at runtime by ShaderLibrary::LoadSource("pt_debug", L"cs_6_6"): there is
-// no .cso, the build does not compile this file. Saving it while EV runs recompiles it (hot reload).
+// no .cso, the build does not compile this file. Saving it (or pt_common.hlsli) while EV runs recompiles it.
 //
-// One thread per Scene panel pixel: a camera ray through the pixel centre, traced against the TLAS (round 2b),
-// written as one of the debug views chosen in the Path Tracing panel.
+// One thread per Scene panel pixel: a camera ray through the pixel centre, traced against the TLAS, written as one
+// of the debug views chosen in the Path Tracing panel. The shared ray code is in pt_common.hlsli.
+
+#include "pt_common.hlsli"
 
 RWTexture2D<float4> Output : register(u0);
-RaytracingAccelerationStructure Scene : register(t0); // the TLAS from M1 (root SRV)
-Texture2D<float> RasterDepth : register(t1);          // the raster passes' depth buffer, 0 = near … 1 = far/cleared
+Texture2D<float> RasterDepth : register(t1); // the raster passes' depth buffer, 0 = near … 1 = far/cleared
 
-// Per instance (index = InstanceID): its mesh's vertex and index buffer as raw bytes (fixed-size table until M8a's
-// bindless heap; unused slots are null views). Must match g_maxRtInstances in ocean_scene.cpp.
-static const uint MaxRtInstances = 128;
-ByteAddressBuffer InstanceVertices[MaxRtInstances] : register(t0, space1);
-ByteAddressBuffer InstanceIndices[MaxRtInstances]  : register(t0, space2);
-
-struct InstanceInfo
-{
-    uint indexSize;    // 2 (16-bit indices) or 4 (32-bit)
-    uint vertexStride; // bytes per vertex: 60 = position, normal, tangent, bitangent, texCoord (5 × float3)
-    uint2 padding;
-};
-StructuredBuffer<InstanceInfo> InstanceData : register(t2);
-
-// Same layout as PtDebugConstants in ocean_scene.cpp (144 bytes).
-cbuffer Constants : register(b0)
-{
-    float4x4 InverseView;       // view space → world space
-    float4x4 InverseProjection; // clip space → view space
-    uint2    OutputSize;        // Scene panel size in pixels (= the "PT Debug" texture size)
-    uint     ViewMode;          // g_ptDebugViews in ocean_scene.cpp
-    uint     Padding;
-};
-
-static const uint ViewUV           = 0;
-static const uint ViewRayDirection = 1;
-static const uint ViewHitMiss      = 2;
-static const uint ViewDepth        = 3;
-static const uint ViewInstance     = 4;
-static const uint ViewBarycentrics = 5;
+static const uint ViewUV              = 0;
+static const uint ViewRayDirection    = 1;
+static const uint ViewHitMiss         = 2;
+static const uint ViewDepth           = 3;
+static const uint ViewInstance        = 4;
+static const uint ViewBarycentrics    = 5;
 static const uint ViewDepthDifference = 6;
 static const uint ViewNormal          = 7;
-
-// The ray from the camera through this pixel centre, in world space. EV's matrices are multiplied as
-// mul(matrix, vector), like ocean_vertex.hlsl.
-RayDesc MakeCameraRay(float2 uv)
-{
-    RayDesc ray;
-    float2 NDC = uv * 2.0 - 1.0;
-    NDC.y = -NDC.y; // NDC y points up, uv y down
-
-    // A point on the far plane, back to view space (w = 1: a point; /w: projective), seen from the camera at 0.
-    float4 viewSpacePoint = mul(InverseProjection, float4(NDC, 1.0, 1.0));
-    float3 viewDirection = normalize(viewSpacePoint.xyz / viewSpacePoint.w);
-
-    // To world: the direction only rotates (w = 0), the camera position also moves (w = 1).
-    ray.Direction = normalize(mul(InverseView, float4(viewDirection, 0.0)).xyz);
-    ray.Origin = mul(InverseView, float4(0.0, 0.0, 0.0, 1.0)).xyz;
-    ray.TMin = 0.0;
-    ray.TMax = 1e30;
-    return ray;
-}
-
-// What the closest hit of a ray reports (round 2b).
-struct HitInfo
-{
-    bool   hit;            // false = the ray left the scene
-    float  t;              // distance along ray.Direction (normalized, so in world units)
-    uint   instanceID;     // D3D12_RAYTRACING_INSTANCE_DESC::InstanceID = index in Ocean's m_rtInstanceTable (M1)
-    uint   primitiveIndex; // triangle index inside that instance's BLAS
-    float2 barycentrics;   // (b1, b2) of the hit inside that triangle; b0 = 1 − b1 − b2
-    float3x4 objectToWorld; // the instance's transform (object space → world space), rows like the instance desc
-};
-
-// Traces the ray against the TLAS (Scene) and returns its closest hit.
-HitInfo TraceScene(RayDesc ray)
-{
-    HitInfo info = (HitInfo)0; // all zero: hit = false
-    // Compile-time flags: all EV geometry is opaque triangles, so the driver drops both checks.
-    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> rq;
-    rq.TraceRayInline(Scene, RAY_FLAG_NONE, 0xFF, ray); // 0xFF = the instances' mask
-    while(rq.Proceed())
-    {
-        //nothing, all is opaque
-    }
-
-    if(rq.CommittedStatus() == COMMITTED_TRIANGLE_HIT)
-    {
-        info.hit = true;
-        info.t = rq.CommittedRayT();
-        info.instanceID = rq.CommittedInstanceID();
-        info.primitiveIndex = rq.CommittedPrimitiveIndex();
-        info.barycentrics = rq.CommittedTriangleBarycentrics();
-        info.objectToWorld = rq.CommittedObjectToWorld3x4();
-    }
-    
-    return info;
-    
-}
+static const uint ViewSky             = 8;
 
 // Round 2c: both depths as VIEW depth = distance along the camera's forward axis (view-space z), in world units,
 // so the traced hit and the raster pixel can be subtracted.
@@ -108,7 +29,7 @@ float RasterViewDepth(float2 uv, float rasterDepth)
     NDC.y = -NDC.y;
     float3 clipSpacePoint = float3(NDC, rasterDepth);
     float4 viewSpacePoint = mul(InverseProjection, float4(clipSpacePoint, 1.0));
-    viewSpacePoint /= viewSpacePoint.w; 
+    viewSpacePoint /= viewSpacePoint.w;
     return viewSpacePoint.z;
 }
 
@@ -117,49 +38,6 @@ float TracedViewDepth(RayDesc ray, float t)
 {
     float3 cameraForward = normalize(mul(InverseView, float4(0.0, 0.0, 1.0, 0.0)).xyz);
     return t * dot(ray.Direction, cameraForward);
-}
-
-// Round 2d: the hit's surface normal, from the mesh's own vertex normals.
-
-// The 3 vertex indices of triangle primitiveIndex of instance instanceID. Different pixels hit different instances,
-// so the table index differs per thread: NonUniformResourceIndex tells the compiler (without it the GPU may use one
-// thread's index for the whole wave).
-uint3 LoadTriangleIndices(uint instanceID, uint primitiveIndex)
-{
-    if (InstanceData[instanceID].indexSize == 4)
-    {
-        return InstanceIndices[NonUniformResourceIndex(instanceID)].Load3(primitiveIndex * 12); // 3 × 4 bytes
-    }
-
-    // 16-bit: 3 indices = 6 bytes, but ByteAddressBuffer loads start at multiples of 4. Load the 8 aligned bytes
-    // around them and pick the right halves. (Known gap: with an odd triangle count the last 2 bytes of the buffer
-    // are outside the raw view, so the very last triangle reads its third index as 0.)
-    const uint offset = primitiveIndex * 6;
-    const uint aligned = offset & ~3u;
-    const uint2 words = InstanceIndices[NonUniformResourceIndex(instanceID)].Load2(aligned);
-    if (offset == aligned)
-    {
-        return uint3(words.x & 0xFFFF, words.x >> 16, words.y & 0xFFFF);
-    }
-    return uint3(words.x >> 16, words.y & 0xFFFF, words.y >> 16);
-}
-
-// The world-space normal at the hit: the triangle's 3 vertex normals (+12 bytes into each vertex), blended with the
-// barycentrics (x → vertex 1, y → vertex 2, rest → vertex 0), rotated by the instance's 3×3 (no translation).
-// Assumes uniform scale; non-uniform scale needs the inverse transpose.
-float3 HitWorldNormal(HitInfo info)
-{
-    if (info.instanceID >= MaxRtInstances)
-    {
-        return float3(0.0, 0.0, 0.0);
-    }
-    uint3 indices = LoadTriangleIndices(info.instanceID, info.primitiveIndex);
-    float3 n0 = asfloat(InstanceVertices[NonUniformResourceIndex(info.instanceID)].Load3(indices.x * InstanceData[info.instanceID].vertexStride + 12));
-    float3 n1 = asfloat(InstanceVertices[NonUniformResourceIndex(info.instanceID)].Load3(indices.y * InstanceData[info.instanceID].vertexStride + 12));
-    float3 n2 = asfloat(InstanceVertices[NonUniformResourceIndex(info.instanceID)].Load3(indices.z * InstanceData[info.instanceID].vertexStride + 12));
-    float3 normal = (1.0 - info.barycentrics.x - info.barycentrics.y) * n0 + info.barycentrics.x * n1 + info.barycentrics.y * n2;
-    normal = normalize(mul((float3x3)info.objectToWorld, normal));
-    return normal;
 }
 
 [numthreads(8, 8, 1)]
@@ -195,6 +73,11 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
         {
             color = info.hit ? float3(0.1, 0.9, 0.2) : missColor;
         }
+        else if (ViewMode == ViewSky)
+        {
+            // Misses see the sky; hits show their normal until M3 shades them.
+            color = info.hit ? HitWorldNormal(info) * 0.5 + 0.5 : SkyRadiance(ray.Direction);
+        }
         else if (ViewMode == ViewDepthDifference)
         {
             const float rasterDepth = RasterDepth[pixel];
@@ -208,7 +91,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
             }
             else if (rasterHit)
             {
-                color = float3(0.45, 0.45, 0.45); // raster only: not in the TLAS yet (the ocean, until M2 step 3–4)
+                color = float3(0.45, 0.45, 0.45); // raster only: not in the TLAS (the ocean, until before M5)
             }
             else if (info.hit)
             {

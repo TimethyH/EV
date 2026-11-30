@@ -7,6 +7,7 @@
 #include "core/EV.h"
 
 #include <DirectXColors.h>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -42,7 +43,7 @@ namespace
     // M2 "PT Debug" pass (pt_debug.hlsl).
     namespace PtDebugRoot
     {
-        enum { OutputUAV, Constants, Tlas, RasterDepth, InstanceVertices, InstanceIndices, InstanceData, Count };
+        enum { OutputUAV, Constants, Tlas, RasterDepth, InstanceVertices, InstanceIndices, InstanceData, Environment, Count };
     }
 
     // Per instance (index = InstanceID), for fetching a hit's vertices: a fixed-size SRV table until the bindless heap
@@ -77,13 +78,19 @@ namespace
         XMMATRIX inverseProjection; // clip → view
         uint32_t outputSize[2];
         uint32_t viewMode;
-        uint32_t padding;
+        uint32_t frameIndex;  // +1 every frame: seeds the random numbers (M3)
+        uint32_t sampleCount; // path tracer: samples already in the accumulation, 0 = reset (M3)
+        uint32_t padding[3];
     };
-    static_assert(sizeof(PtDebugConstants) == 144, "must match pt_debug.hlsl's Constants");
+    static_assert(sizeof(PtDebugConstants) == 160, "must match pt_common.hlsli's Constants");
+
+    // What the Scene panel shows (Path Tracing panel).
+    enum SceneView { SceneViewRaster, SceneViewPtDebug, SceneViewPathTracer };
+    constexpr const char* g_sceneViews[] = { "Raster", "PT Debug", "Path tracer (M3)" };
 
     // ViewMode values, in pt_debug.hlsl's order.
     constexpr const char* g_ptDebugViews[] = { "UV", "Ray direction", "Hit / miss", "Depth", "Instance", "Barycentrics",
-        "Depth difference", "Normal" };
+        "Depth difference", "Normal", "Sky (M3 step 1)" };
 }
 
 namespace
@@ -504,6 +511,11 @@ void Ocean::ResizeViewport(uint32_t width, uint32_t height)
     {
         m_viewportTexture->Resize(m_viewportWidth, m_viewportHeight);
     }
+    if (m_ptAccumulation)
+    {
+        m_ptAccumulation->Resize(m_viewportWidth, m_viewportHeight);
+        m_ptResetRequested = true; // new pixels: the old average doesn't belong to them
+    }
 }
 
 void Ocean::CreateBRDFLUT()
@@ -845,8 +857,16 @@ bool Ocean::LoadContent()
     ptDebugRootParameters[PtDebugRoot::InstanceData].InitAsShaderResourceView(2); // t2: StructuredBuffer<InstanceData>
     const auto nullBufferDesc = RawBufferSrvDesc(4);
     m_ptNullBufferSrv = app.CreateShaderResourceView(nullptr, &nullBufferDesc);
+    // t3: the environment cubemap (the skybox's), s0: linear clamp like skybox_PS.hlsl. M3 step 1: miss = sky.
+    CD3DX12_DESCRIPTOR_RANGE1 ptEnvironmentRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 3);
+    ptDebugRootParameters[PtDebugRoot::Environment].InitAsDescriptorTable(1, &ptEnvironmentRange);
+    const CD3DX12_STATIC_SAMPLER_DESC ptLinearClamp(0, D3D12_FILTER_MIN_MAG_MIP_LINEAR,
+        D3D12_TEXTURE_ADDRESS_MODE_CLAMP, D3D12_TEXTURE_ADDRESS_MODE_CLAMP, D3D12_TEXTURE_ADDRESS_MODE_CLAMP);
     m_ptDebugPSO = std::make_shared<OceanCompute>(app.GetShaderLibrary().LoadSource("pt_debug", L"cs_6_6"),
-        ptDebugRootParameters, _countof(ptDebugRootParameters));
+        ptDebugRootParameters, _countof(ptDebugRootParameters), &ptLinearClamp, 1);
+    // M3: the path tracer uses the same bindings (u0 = its accumulation instead of the debug texture).
+    m_pathTracerPSO = std::make_shared<OceanCompute>(app.GetShaderLibrary().LoadSource("path_tracer", L"cs_6_6"),
+        ptDebugRootParameters, _countof(ptDebugRootParameters), &ptLinearClamp, 1);
     // Committed resources start zeroed, as the shader expects.
     m_mipChainCounters = Application::Get().CreateBuffer(
         CD3DX12_RESOURCE_DESC::Buffer(m_oceanCascadesNumber * sizeof(uint32_t), D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS));
@@ -902,6 +922,11 @@ bool Ocean::LoadContent()
         D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
     m_viewportTexture = Application::Get().CreateTexture(viewportDesc);
     m_viewportTexture->SetName(L"Scene Viewport (LDR)");
+    // M3: the path tracer's running average, also Scene panel sized (ResizeViewport resizes both).
+    auto accumulationDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R32G32B32A32_FLOAT, m_width, m_height, 1, 1, 1, 0,
+        D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+    m_ptAccumulation = Application::Get().CreateTexture(accumulationDesc);
+    m_ptAccumulation->SetName(L"PT Accumulation");
     ResizeViewport(m_editor->GetViewportWidth(), m_editor->GetViewportHeight());
 
     auto convolutionFence = computeQueue.ExecuteCommandList(computeCommandList);
@@ -1128,9 +1153,90 @@ void Ocean::OnRender()
     m_swapChain->Present();
 }
 
+bool Ocean::PathTracerSceneChanged()
+{
+    // This frame's state, the same fields as m_ptLastSnapshot.
+    PtSceneSnapshot current;
+    current.view = m_camera.GetViewMatrix();
+    current.projection = m_camera.GetProjectionMatrix();
+    current.instances = m_rtInstances; // filled by OnRender before RecordRenderGraph
+    current.environment = m_skyboxCubemapSRV.get();
+    current.shaderReloadCount = Application::Get().GetShaderLibrary().GetReloadCount();
+
+    // Any byte different = changed. Matrices / instance descs have no ==, so memcmp; the instance bytes only when the
+    // counts match (else memcmp would read past the shorter vector). Always store the new state, also when changed.
+	bool changed = false;
+    changed |= memcmp(&current.view, &m_ptLastSnapshot.view, sizeof(current.view)) != 0;
+	changed |= memcmp(&current.projection, &m_ptLastSnapshot.projection, sizeof(current.projection)) != 0;
+	changed |= current.instances.size() != m_ptLastSnapshot.instances.size();
+    changed |= (changed == false) ? memcmp(current.instances.data(), m_ptLastSnapshot.instances.data(), current.instances.size() * sizeof(current.instances[0])) != 0 : changed;
+    changed |= current.environment != m_ptLastSnapshot.environment;
+    changed |= current.shaderReloadCount != m_ptLastSnapshot.shaderReloadCount;
+    m_ptLastSnapshot = std::move(current);
+
+    return changed;
+}
+
+void Ocean::BindPathTracingResources(CommandList& commandList, const std::shared_ptr<Texture>& output,
+    const std::shared_ptr<Texture>& depth, uint32_t sampleCount)
+{
+    // Everything "PT Debug" and "Path Tracer" share (PtDebugRoot, pt_common.hlsli). The caller set the PSO before.
+    commandList.SetUnorderedAccessView(PtDebugRoot::OutputUAV, 0, output, 0);
+    commandList.SetAccelerationStructure(PtDebugRoot::Tlas, m_tlas.result);
+    // The depth buffer is R32_TYPELESS (Texture makes depth buffers readable), its SRV reads R32_FLOAT.
+    commandList.SetShaderResourceView(PtDebugRoot::RasterDepth, 0, depth, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    // The skybox's own cube view (TextureCube, all mips), the same one the raster Skybox pass samples.
+    commandList.SetShaderResourceView(PtDebugRoot::Environment, 0, m_skyboxCubemapSRV,
+        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+
+    // Slot i of both tables = the vertex / index buffer of InstanceID i (m_rtInstanceTable order). The table is copied
+    // whole, so every unused slot gets the null view. Views are made per frame: cheap for a handful of instances, and
+    // they never outlive a deleted mesh.
+    std::vector<PtInstanceData> instanceData;
+    for (uint32_t i = 0; i < g_maxRtInstances; ++i)
+    {
+        const Mesh* mesh = i < m_rtInstanceTable.size() ? m_rtInstanceTable[i].mesh : nullptr;
+        if (!mesh)
+        {
+            commandList.SetShaderResourceView(PtDebugRoot::InstanceVertices, i, m_ptNullBufferSrv);
+            commandList.SetShaderResourceView(PtDebugRoot::InstanceIndices, i, m_ptNullBufferSrv);
+            continue;
+        }
+        const auto vertexBuffer = mesh->GetVertexBuffer(0);
+        const auto indexBuffer = mesh->GetIndexBuffer();
+        const auto vertexDesc = RawBufferSrvDesc(vertexBuffer->GetD3D12ResourceDesc().Width);
+        const auto indexDesc = RawBufferSrvDesc(indexBuffer->GetD3D12ResourceDesc().Width);
+        commandList.SetShaderResourceView(PtDebugRoot::InstanceVertices, i,
+            Application::Get().CreateShaderResourceView(vertexBuffer, &vertexDesc),
+            D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        commandList.SetShaderResourceView(PtDebugRoot::InstanceIndices, i,
+            Application::Get().CreateShaderResourceView(indexBuffer, &indexDesc),
+            D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        instanceData.push_back({ indexBuffer->GetIndexFormat() == DXGI_FORMAT_R16_UINT ? 2u : 4u,
+            static_cast<uint32_t>(vertexBuffer->GetVertexStride()), { 0, 0 } });
+    }
+    if (instanceData.empty())
+    {
+        instanceData.push_back({}); // a root SRV must point at something
+    }
+    commandList.SetComputeDynamicStructuredBuffer(PtDebugRoot::InstanceData, instanceData);
+
+    // The same camera as the raster passes this frame, so traced and raster images line up.
+    PtDebugConstants constants = {};
+    constants.inverseView = m_camera.GetInverseViewMatrix();
+    constants.inverseProjection = m_camera.GetInverseProjectionMatrix();
+    constants.outputSize[0] = m_viewportWidth;
+    constants.outputSize[1] = m_viewportHeight;
+    constants.viewMode = static_cast<uint32_t>(m_ptDebugView);
+    constants.frameIndex = m_ptFrameIndex;
+    constants.sampleCount = sampleCount;
+    commandList.SetCompute32BitConstants(PtDebugRoot::Constants, constants);
+}
+
 void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
 {
     RenderGraph& rg = m_renderGraph;
+    ++m_ptFrameIndex; // new random numbers every frame (M3)
 
     // This frame's new BLASes (first frame, Assets drops). Own scratch each, so no barriers between the builds.
     std::vector<RGBuffer> builtBlases; // read by "Build TLAS"
@@ -1342,66 +1448,62 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
         rg.AddPass("PT Debug")
             .Read(tlas, RGAccess::AccelerationStructureRead) // UAV barrier after "Build TLAS"
             .Read(depth, RGAccess::NonPixelShaderRead)
+            .Read(skyboxCubemap, RGAccess::NonPixelShaderRead) // miss = sky (M3 step 1)
             .Write(ptDebug)
             .SideEffects()
             .Execute([this, ptDebug, depth](RGPassContext& context)
             {
                 CommandList& commandList = context.GetCommandList();
                 m_ptDebugPSO->SetPipelineState(commandList);
-                commandList.SetUnorderedAccessView(PtDebugRoot::OutputUAV, 0, context.GetTexture(ptDebug), 0);
-                commandList.SetAccelerationStructure(PtDebugRoot::Tlas, m_tlas.result);
-                // The depth buffer is R32_TYPELESS (Texture makes depth buffers readable), its SRV reads R32_FLOAT.
-                commandList.SetShaderResourceView(PtDebugRoot::RasterDepth, 0, context.GetTexture(depth),
-                    D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-
-                // Slot i of both tables = the vertex / index buffer of InstanceID i (m_rtInstanceTable order). The
-                // table is copied whole, so every unused slot gets the null view. Views are made per frame: cheap
-                // for a handful of instances, and they never outlive a deleted mesh.
-                std::vector<PtInstanceData> instanceData;
-                for (uint32_t i = 0; i < g_maxRtInstances; ++i)
-                {
-                    const Mesh* mesh = i < m_rtInstanceTable.size() ? m_rtInstanceTable[i].mesh : nullptr;
-                    if (!mesh)
-                    {
-                        commandList.SetShaderResourceView(PtDebugRoot::InstanceVertices, i, m_ptNullBufferSrv);
-                        commandList.SetShaderResourceView(PtDebugRoot::InstanceIndices, i, m_ptNullBufferSrv);
-                        continue;
-                    }
-                    const auto vertexBuffer = mesh->GetVertexBuffer(0);
-                    const auto indexBuffer = mesh->GetIndexBuffer();
-                    const auto vertexDesc = RawBufferSrvDesc(vertexBuffer->GetD3D12ResourceDesc().Width);
-                    const auto indexDesc = RawBufferSrvDesc(indexBuffer->GetD3D12ResourceDesc().Width);
-                    commandList.SetShaderResourceView(PtDebugRoot::InstanceVertices, i,
-                        Application::Get().CreateShaderResourceView(vertexBuffer, &vertexDesc),
-                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-                    commandList.SetShaderResourceView(PtDebugRoot::InstanceIndices, i,
-                        Application::Get().CreateShaderResourceView(indexBuffer, &indexDesc),
-                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-                    instanceData.push_back({ indexBuffer->GetIndexFormat() == DXGI_FORMAT_R16_UINT ? 2u : 4u,
-                        static_cast<uint32_t>(vertexBuffer->GetVertexStride()), { 0, 0 } });
-                }
-                if (instanceData.empty())
-                {
-                    instanceData.push_back({}); // a root SRV must point at something
-                }
-                commandList.SetComputeDynamicStructuredBuffer(PtDebugRoot::InstanceData, instanceData);
-
-                // The same camera as the raster passes this frame, so traced and raster images line up.
-                PtDebugConstants constants = {};
-                constants.inverseView = m_camera.GetInverseViewMatrix();
-                constants.inverseProjection = m_camera.GetInverseProjectionMatrix();
-                constants.outputSize[0] = m_viewportWidth;
-                constants.outputSize[1] = m_viewportHeight;
-                constants.viewMode = static_cast<uint32_t>(m_ptDebugView);
-                commandList.SetCompute32BitConstants(PtDebugRoot::Constants, constants);
-
+                BindPathTracingResources(commandList, context.GetTexture(ptDebug), context.GetTexture(depth), 0);
                 commandList.Dispatch((m_viewportWidth + 7) / 8, (m_viewportHeight + 7) / 8, 1); // 8×8 threads per group
             });
     }
 
-    // HDR -> SDR into the image the editor's Scene panel shows (the PT debug view instead when the panel asks).
+    // M3 path tracer: one sample per pixel per frame, added to the running average in m_ptAccumulation (imported:
+    // it lives across frames). Runs while "Enable Path Tracing" is on.
+    RGTexture ptAccumulation;
+    if (tlas.IsValid() && m_pathTracingEnabled)
+    {
+        if (PathTracerSceneChanged())
+        {
+            m_ptResetRequested = true;
+        }
+        if (m_ptResetRequested)
+        {
+            m_ptSampleCount = 0;
+            m_ptResetRequested = false;
+        }
+        const uint32_t sampleCount = m_ptSampleCount++; // samples already in the average before this frame's
+
+        ptAccumulation = rg.Import("PT Accumulation", m_ptAccumulation);
+        rg.AddPass("Path Tracer")
+            .Read(tlas, RGAccess::AccelerationStructureRead)
+            .Read(depth, RGAccess::NonPixelShaderRead) // only because the shared root signature has t1
+            .Read(skyboxCubemap, RGAccess::NonPixelShaderRead)
+            .Write(ptAccumulation) // read-modify-write: UAV
+            .SideEffects()
+            .Execute([this, ptAccumulation, depth, sampleCount](RGPassContext& context)
+            {
+                CommandList& commandList = context.GetCommandList();
+                m_pathTracerPSO->SetPipelineState(commandList);
+                BindPathTracingResources(commandList, context.GetTexture(ptAccumulation), context.GetTexture(depth),
+                    sampleCount);
+                commandList.Dispatch((m_viewportWidth + 7) / 8, (m_viewportHeight + 7) / 8, 1);
+            });
+    }
+
+    // HDR -> SDR into the image the editor's Scene panel shows (Path Tracing panel: raster / PT Debug / path tracer).
     const RGTexture viewport = rg.Import("Scene Viewport", m_viewportTexture);
-    const RGTexture shown = (m_showPtDebugInViewport && ptDebug.IsValid()) ? ptDebug : hdrColor;
+    RGTexture shown = hdrColor;
+    if (m_sceneView == SceneViewPtDebug && ptDebug.IsValid())
+    {
+        shown = ptDebug;
+    }
+    else if (m_sceneView == SceneViewPathTracer && ptAccumulation.IsValid())
+    {
+        shown = ptAccumulation; // the running average is already an HDR image
+    }
     rg.AddPass("Tonemap")
         .Read(shown, RGAccess::PixelShaderRead)
         .RenderTarget(viewport)
@@ -1840,9 +1942,23 @@ void Ocean::DrawPathTracingPanel()
 	ImGui::Text("Shader Model: %d.%d", caps.highestShaderModel >> 4, caps.highestShaderModel & 0xF);
 
     // M2: what pt_debug.hlsl writes, and whether the Scene panel shows it instead of the raster image.
+    // What the Scene panel shows: the raster image, the PT Debug view or the path tracer's running average.
+    ImGui::Combo("Scene panel shows", &m_sceneView, g_sceneViews, IM_ARRAYSIZE(g_sceneViews));
+
     ImGui::SeparatorText("PT Debug");
     ImGui::Combo("View", &m_ptDebugView, g_ptDebugViews, IM_ARRAYSIZE(g_ptDebugViews));
-    ImGui::Checkbox("Show in Scene panel", &m_showPtDebugInViewport);
+
+    // M3: samples in the running average, and starting it over by hand.
+    ImGui::SeparatorText("Path tracer");
+    if (!m_pathTracingEnabled)
+    {
+        ImGui::TextDisabled("Off: tick \"Enable Path Tracing\" above");
+    }
+    ImGui::Text("Samples per pixel: %u", m_ptSampleCount);
+    if (ImGui::Button("Reset accumulation"))
+    {
+        m_ptResetRequested = true;
+    }
 
     // M1 task 3: what the BLAS cache holds (stays useful when the visitor fills it in task 4).
     const auto stats = m_blasCache.GetStats();

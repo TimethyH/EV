@@ -1207,3 +1207,51 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   graph) and the three aerial-perspective options. Starting point: branch `atmosphere-scatter` (stub only).
 - vcxproj experiment (pt_debug.hlsl as excluded `FxCompile` with SM 6.6) **reverted** on the developer's request:
   back to `<None>` (it didn't give VS any RayQuery IntelliSense). All EV highlights cleared.
+
+## 2026-11-30 – M3 step 1 issued: miss = sky lookup (in the PT Debug pass for now)
+- Docs committed + pushed `cf95887`. M3 starts (S0 alongside). Step 1 lives in `pt_debug.hlsl` as view 8 "Sky (M3
+  step 1)"; the path tracer gets its own shader at step 2 (accumulation), with the shared ray code moved to an include.
+- **Claude's plumbing**: `OceanCompute` ctor takes static samplers; `PtDebugRoot::Environment` (SRV table t3) bound to
+  `m_skyboxCubemapSRV` (the skybox's TextureCube view, all mips) + static sampler s0 linear clamp (like
+  `skybox_PS.hlsl`); "PT Debug" pass `Read(skyboxCubemap, NonPixelShaderRead)`; HLSL `Environment`,
+  `LinearClampSampler`, `SkyRadiance(direction)` stub (magenta), view 8: miss → SkyRadiance, hit → normal colours.
+  Compiles (stub + scratch version with SampleLevel).
+- **TODO(human)** = `SkyRadiance`: SampleLevel(…, direction, mip) + why not Sample() in a path tracer.
+- **Developer** wrote `SkyRadiance` first try: `Environment.SampleLevel(LinearClampSampler, direction, 0).xyz`.
+  TODO → a 2-line comment (why mip 0 / SampleLevel). Side questions answered: reversed-Z (raster precision, medium
+  change, no ray speed-up) and skipping sky rays via raster depth (= M8b's G-buffer primaries; misses are already
+  cheap, near misses are the expensive rays; raster depth as TMax trick). Uncommitted; checkpoint pending.
+- **Checkpoint** (main PC): Sky view = identical to the raster skybox (orientation, not mirrored). **M3 step 1 DONE**
+  (M3 board task 1 ticked; the board's goal text now says "no ocean, test scenes"). Uncommitted.
+- **Developer**: step 1 checkpoint OK (see above).
+
+## 2026-11-30 – M3 step 2 issued: own path tracer shader + accumulation (round 2a)
+- **Claude's plumbing**: shared code moved to `shaders/raytracing/pt_common.hlsli` (bindings, Constants, MakeCameraRay,
+  HitInfo/TraceScene, LoadTriangleIndices, HitWorldNormal, SkyRadiance — the developer's code unchanged — plus a PCG
+  hash RNG: `PcgHash`, `RandomSeed(pixel, frame)`, `RandomFloat`); `pt_debug.hlsl` keeps only its views;
+  new `path_tracer.hlsl` (1 sample per pixel per frame, sub-pixel jitter, placeholder radiance = sky / normal);
+  `PtDebugConstants` 160 B (+ frameIndex, sampleCount); `Ocean::BindPathTracingResources` shared by both passes;
+  `m_pathTracerPSO` (same root signature); `m_ptAccumulation` RGBA32F persistent, resized with the Scene panel
+  (resize → reset); pass "Path Tracer" (while "Enable Path Tracing" is on); panel: "Scene panel shows" Raster /
+  PT Debug / Path tracer (replaces the checkbox), "Path tracer" section with samples per pixel + "Reset accumulation";
+  `m_ptFrameIndex` +1 per frame. New files listed as `<None>` in EV-Engine.vcxproj. Both shaders compile with DXC.
+- **Round 2a issued**: TODO(human) = the running average in `path_tracer.hlsl` (SampleCount = samples already in the
+  average, 0 = reset). Round 2b next: automatic reset (camera / scene changes).
+- **Developer** wrote round 2a in 2 tries: first `radiance + (old − radiance)/(n+1)` (roles swapped: n = 0 keeps the
+  old value, the new sample weighs n/(n+1); n = 1 happened to be right), then `old + (radiance − old)/(n+1)` ✓.
+  Nit given: at n = 0 write the sample directly so a NaN/Inf in the buffer can't stick. TODO → 2-line comment.
+  Struggle card on the M3 board (new section "Where I struggled · M3" at 2600,1100). Checkpoint pending.
+- Developer: "2b!" (2a checkpoint taken as OK).
+
+## 2026-11-30 – M3 round 2b issued: automatic reset (snapshot comparison)
+- Choice: compare a snapshot of what the path tracer sees every frame instead of a scene-version counter hooked into
+  every editor change site (table 2.5) — catches camera, gizmo moves, Assets drops/deletes, environment swaps and any
+  shader recompile in one place. Play-mode edges + material edits (not used by the PT yet) come later.
+- **Claude's plumbing**: `Ocean::PtSceneSnapshot { view, projection, instances, environment, shaderReloadCount }`,
+  `m_ptLastSnapshot`, `PathTracerSceneChanged()` filling `current` (called before the "Path Tracer" pass; true →
+  `m_ptResetRequested`), `<cstring>`. TODO(human) = the comparison (memcmp for matrices / instance descs incl. the
+  size check, != for the rest) + storing the new snapshot (copy vs move).
+- **Developer** wrote round 2b after a memcmp explanation (first time using it): round 1 compared correctly but never
+  stored the new snapshot (→ reset every frame) and used sizeof(PtInstanceData) (16 B) instead of the instance desc
+  (64 B); round 2: `m_ptLastSnapshot = std::move(current)` + `sizeof(current.instances[0])` ✓. TODO → 2-line comment.
+  Struggle card on the M3 board (2624,1520; section h=800). Checkpoint pending.

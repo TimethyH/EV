@@ -286,7 +286,32 @@ private:
 	std::shared_ptr<OceanCompute> m_ptDebugPSO;    // M2: engine pt_debug.hlsl, compiled at runtime (no .cso)
 	int  m_ptDebugView = 1;                        // pt_debug.hlsl ViewMode (Path Tracing panel)
 	std::shared_ptr<EV::ShaderResourceView> m_ptNullBufferSrv; // fills unused instance slots in PT Debug's SRV tables
-	bool m_showPtDebugInViewport = false;          // Tonemap shows "PT Debug" instead of the raster image
+	int  m_sceneView = 0;                          // what Tonemap shows: SceneView in ocean_scene.cpp (raster / PT Debug / path tracer)
+
+	// M3 path tracer (path_tracer.hlsl): same root signature as PT Debug, its own output.
+	std::shared_ptr<OceanCompute> m_pathTracerPSO;
+	std::shared_ptr<EV::Texture>  m_ptAccumulation;   // RGBA32F running average, Scene panel size, lives across frames
+	uint32_t m_ptSampleCount = 0;                     // samples in m_ptAccumulation; 0 = start over
+	uint32_t m_ptFrameIndex = 0;                      // +1 every frame (random seeds)
+	bool     m_ptResetRequested = true;               // set by resize / the Reset button; read once per frame
+
+	// Everything the path tracer's image depends on, as of the last frame (M3 step 2b). A difference = start over.
+	struct PtSceneSnapshot
+	{
+		DirectX::XMMATRIX view = DirectX::XMMatrixIdentity();
+		DirectX::XMMATRIX projection = DirectX::XMMatrixIdentity();
+		std::vector<D3D12_RAYTRACING_INSTANCE_DESC> instances; // transforms + BLAS addresses of every instance
+		const void* environment = nullptr;                    // the skybox SRV object (SetEnvironment replaces it)
+		uint64_t shaderReloadCount = 0;                       // ShaderLibrary: +1 per recompile (path_tracer, pt_common)
+	};
+	PtSceneSnapshot m_ptLastSnapshot;
+
+	// True when something the path tracer sees changed since the last call (and remembers the new state).
+	bool PathTracerSceneChanged();
+
+	// Binds everything "PT Debug" and "Path Tracer" share (one root signature); output = the pass's u0.
+	void BindPathTracingResources(EV::CommandList& commandList, const std::shared_ptr<EV::Texture>& output,
+		const std::shared_ptr<EV::Texture>& depth, uint32_t sampleCount);
 	std::shared_ptr<Buffer> m_mipChainCounters;    // one uint per cascade
 	std::shared_ptr<ConvolutionCompute> m_convolutionPSO;
 	std::shared_ptr<ConvolutionCompute> m_specularConvolutionPSO;

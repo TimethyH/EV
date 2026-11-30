@@ -16,7 +16,8 @@ OceanCompute::OceanCompute(const std::wstring& computePath, CD3DX12_ROOT_PARAMET
 {
 }
 
-OceanCompute::OceanCompute(std::shared_ptr<Shader> computeShader, CD3DX12_ROOT_PARAMETER1* rootParams, uint32_t numRootParams)
+OceanCompute::OceanCompute(std::shared_ptr<Shader> computeShader, CD3DX12_ROOT_PARAMETER1* rootParams, uint32_t numRootParams,
+    const D3D12_STATIC_SAMPLER_DESC* staticSamplers, uint32_t numStaticSamplers)
 {
     m_computeShader = std::move(computeShader);
     m_pipelineShaders = PipelineShaders({ m_computeShader });
@@ -30,7 +31,7 @@ OceanCompute::OceanCompute(std::shared_ptr<Shader> computeShader, CD3DX12_ROOT_P
 
     
     CD3DX12_VERSIONED_ROOT_SIGNATURE_DESC rootSignatureDescription;
-	rootSignatureDescription.Init_1_1(numRootParams, rootParams, 0, nullptr, computeFlags);
+	rootSignatureDescription.Init_1_1(numRootParams, rootParams, numStaticSamplers, staticSamplers, computeFlags);
 
     m_rootSignature = Application::Get().CreateRootSignature(rootSignatureDescription.Desc_1_1);
 

@@ -162,6 +162,8 @@
     <None Include="header\DX12\descriptor_allocation.h" />
     <!-- Runtime-compiled engine shaders (ShaderLibrary::LoadSource): listed for editing, not built. -->
     <None Include="shaders\raytracing\pt_debug.hlsl" />
+    <None Include="shaders\raytracing\path_tracer.hlsl" />
+    <None Include="shaders\raytracing\pt_common.hlsli" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>

@@ -431,5 +431,11 @@
     <None Include="shaders\raytracing\pt_debug.hlsl">
       <Filter>Resource Files</Filter>
     </None>
+    <None Include="shaders\raytracing\path_tracer.hlsl">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\raytracing\pt_common.hlsli">
+      <Filter>Resource Files</Filter>
+    </None>
   </ItemGroup>
 </Project>
