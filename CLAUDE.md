@@ -35,7 +35,7 @@ EV is a DX12 C++ engine (static lib `EV-Engine`) with apps on top (`OceanRendere
 | All raw research + the original report | `docs/path-tracing/research/` |
 | Older editor/IBL notes | `docs/editor-handoff.md`, `docs/render-graph.md` |
 
-GI-track milestones (RC-0, R0/R1, M8c–M8e, M9b/M9r/M9c, M9x) are in `plan.md` but have **no tutor entry in
+GI-track milestones (RC-0, R0/R1, M8c–M8e, M9b/M9r/M9c, M9c-rc, M9x) are in `plan.md` but have **no tutor entry in
 `knowledge.md` yet** – write one when the milestone comes up.
 
 ## Code map (by function – line numbers drift, search for the name)

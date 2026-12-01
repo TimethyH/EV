@@ -1616,3 +1616,21 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   Difference show the frozen average (the texture is still imported, the View pass binds it as t1). Turning it back on
   restarts the average (`m_referenceFrame = 0`: paints made while it was off aren't in it). `m_clearRequested` is
   still reset every frame. Release builds.
+
+## 2026-12-01 – GI track: surfel radiance cascades researched, milestone M9c-rc added (Claude, asked)
+- Deep research (4 parallel researchers + report): `research/followup_surfel_radiance_cascades.md`, raw notes in
+  `research/research_notes/Surfel radiance cascades/` (primary sources, hierarchical surfel theory, surfel GI
+  fundamentals, comparison + fit). Indexed in `research/README.md`.
+- Findings: no paper exists. The only public surfel RC code is SRC-DGI (Max Coppen, BUAS student project 2025, MIT,
+  Vulkan/Slang, archived 2026-08): six surfel sets, ¼ surfels / 2× radius / 4× directions per cascade, software BVH,
+  one bounce, inverse-distance merge without visibility; Split RC (2026) calls its interpolation artefacts
+  "noticeable". Love and Deepspace (GDC 2026) combines surfels with 3D RC on mobile (secondary sources only). New surfel
+  GI references beyond GIBS: Wicked Engine (2026 overhaul, closest DX12 reference), SurfelPlus, Chalmers 2022 + Lund
+  2023 theses.
+- **Plan**: new optional row **M9c-rc** "Surfel radiance cascades experiment" after M9c, before M9x (order line
+  updated): reuses M9c's surfels + M8d's intervals + M9r's merge, adds a visibility-aware irregular-parent merge and a
+  per-surfel SH projection so it is one toggle apart from M9c; go/no-go criterion included. No tutor entry yet
+  (CLAUDE.md list updated).
+- Patroni (next session, MCP server now set up for this project): Roadmap node **M9c-rc · Surfel radiance cascades
+  (optional)** under M9c (link "optional, after M9c + M9r" → M9x), with the usual 4 sections + a cascade table visual
+  (surfels ÷4, directions ×4 → ≈ 1 M rays per cascade); GI-track board: proposed order, Optional note, research notes.
