@@ -157,7 +157,7 @@ private:
 
     bool m_overlap = false;
     bool m_bilinearFix = false;
-    int  m_t0 = 2;              // 1, 2, 4 or 8 px.
+    int  m_t0 = 1;              // 1, 2, 4 or 8 px. WAS 2 BY DEFAULT
 
     std::shared_ptr<EV::Texture> m_fluence;
 
