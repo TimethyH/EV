@@ -131,6 +131,7 @@ private:
     std::shared_ptr<OceanCompute> m_referencePSO;
 
     View     m_view = View::Canvas;
+    bool     m_runReference = false;    // Off: no reference pass (frozen); restarts when turned back on.
     uint32_t m_referenceFrame = 0;
     int      m_raysPerFrame = 4;
     int      m_lastRaysPerFrame = 4;    // To notice the slider moving.

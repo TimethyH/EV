@@ -1607,3 +1607,12 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   passed: TODO(human) + guide comments removed (short MIS comments kept), DXC compile check exit 0, highlights cleared.
   M3 board: task 4 done (4a–4d), struggle card 4d, MIS compare picture + numbers. EV closed after the test (from now
   on always). Next: step 5 (env importance sampling + sun disk + point lights, NEE + MIS).
+
+## 2026-12-01 – RC-0: "Run reference" toggle (Claude, asked by the developer)
+- Developer found RC-0 slow. Analysis: the brute-force "RC-0 Reference" pass ran every frame in every view (never
+  timed; estimated about as costly as all the cascades), and the cascades grow ~×4 per cascade because 1-px marching
+  costs the interval length (7.1 table: c3 + c4 = 16.5 of 17.7 ms). Not optimised: the 3D RC will trace the BVH.
+- Reference section: checkbox "Run reference" (`m_runReference`, default off). Off = no reference pass; Reference /
+  Difference show the frozen average (the texture is still imported, the View pass binds it as t1). Turning it back on
+  restarts the average (`m_referenceFrame = 0`: paints made while it was off aren't in it). `m_clearRequested` is
+  still reset every frame. Release builds.

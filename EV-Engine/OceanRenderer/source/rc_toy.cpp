@@ -265,26 +265,30 @@ void RcToy::AddPasses(RenderGraph& renderGraph)
     }
 
     // After the paint pass. Constants taken while recording and captured by value (m_referenceFrame moves on).
+    // Still imported when off: the View pass binds it as t1 (Reference / Difference then show the frozen average).
     const RGTexture referenceTexture = renderGraph.Import("RC-0 Reference", m_reference);
-    const ReferenceConstants referenceConstants = NextReferenceConstants();
+    if (m_runReference)
+    {
+        const ReferenceConstants referenceConstants = NextReferenceConstants();
+
+        renderGraph.AddPass("RC-0 Reference")
+            .Read(canvas, EV::RGAccess::NonPixelShaderRead)
+            .Write(referenceTexture)
+            .Execute([this, canvas, referenceTexture, referenceConstants](RGPassContext& context)
+                {
+                    CommandList& commandList = context.GetCommandList();
+                    m_referencePSO->SetPipelineState(commandList);
+
+                    std::shared_ptr<Texture> canvasTexture = context.GetTexture(canvas);
+                    std::shared_ptr<Texture> refTexture = context.GetTexture(referenceTexture);
+
+                    commandList.SetCompute32BitConstants(ReferenceRoot::Constants, sizeof(ReferenceConstants) / sizeof(float), &referenceConstants);
+                    commandList.SetShaderResourceView(ReferenceRoot::CanvasSRV, 0, canvasTexture, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                    commandList.SetUnorderedAccessView(ReferenceRoot::ReferenceUAV, 0, refTexture, 0);
+                    commandList.Dispatch(CanvasSize / 16, CanvasSize / 16, 1);
+                });
+    }
     m_clearRequested = false;
-
-    renderGraph.AddPass("RC-0 Reference")
-        .Read(canvas, EV::RGAccess::NonPixelShaderRead)
-        .Write(referenceTexture)
-        .Execute([this, canvas, referenceTexture, referenceConstants](RGPassContext& context)
-            {
-                CommandList& commandList = context.GetCommandList();
-                m_referencePSO->SetPipelineState(commandList);
-
-                std::shared_ptr<Texture> canvasTexture = context.GetTexture(canvas);
-                std::shared_ptr<Texture> refTexture = context.GetTexture(referenceTexture);
-
-                commandList.SetCompute32BitConstants(ReferenceRoot::Constants, sizeof(ReferenceConstants) / sizeof(float), &referenceConstants);
-				commandList.SetShaderResourceView(ReferenceRoot::CanvasSRV, 0, canvasTexture, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-				commandList.SetUnorderedAccessView(ReferenceRoot::ReferenceUAV, 0, refTexture, 0);
-				commandList.Dispatch(CanvasSize / 16, CanvasSize / 16, 1);
-            });
 
     // The rest only feeds the panel; the Canvas view shows m_canvas directly.
     if (m_view == View::Canvas)
@@ -471,6 +475,16 @@ void RcToy::DrawPanel(Editor& editor)
     ImGui::Checkbox("1:1 pixels (scroll)", &m_pixelPerfect);
 
     ImGui::SeparatorText("Reference");
+    // Paints made while it was off aren't in the average, so turning it back on starts over.
+    if (ImGui::Checkbox("Run reference", &m_runReference) && m_runReference)
+    {
+        m_referenceFrame = 0;
+    }
+    if (!m_runReference)
+    {
+        ImGui::SameLine();
+        ImGui::TextDisabled("(frozen)");
+    }
     ImGui::SetNextItemWidth(SliderWidth);
     ImGui::SliderInt("Rays / frame", &m_raysPerFrame, 1, 64);
     ImGui::Text("%u frames accumulated", m_referenceFrame);
