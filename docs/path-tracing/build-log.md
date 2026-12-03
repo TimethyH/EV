@@ -1634,3 +1634,39 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
 - Patroni (next session, MCP server now set up for this project): Roadmap node **M9c-rc · Surfel radiance cascades
   (optional)** under M9c (link "optional, after M9c + M9r" → M9x), with the usual 4 sections + a cascade table visual
   (surfels ÷4, directions ×4 → ≈ 1 M rays per cascade); GI-track board: proposed order, Optional note, research notes.
+
+## 2026-12-02 – GI overview, two swap slots, PAPER milestone + paper notes (no code, Claude, asked)
+- **Question (developer)**: path tracing already has multiple bounces, so how does GI fit in, what comes first, how
+  fast is it, and can it be noise-free while moving? Answer written down as `knowledge.md` §9.0: a path tracer
+  already is GI, the techniques are reuse shortcuts (terminator vs hybrid); M8b = baseline, M8d SPWI RC = first GI
+  technique, M9 SHaRC = first cache; SPWI explained (probes on depth, intervals, merge, cost 2.36 ms published);
+  "noise-free while moving" = looks noise-free by trading noise for bias (temporal reuse, world caches), never
+  unbiased in real time.
+- **Question (developer)**: will it be easy to swap GI solutions and compare them? Mostly yes by design (shared
+  interface, panel toggle, M8c harness), but SPWI RC and ReSTIR GI aren't queryable caches → `plan.md` Shared
+  groundwork: **two swap slots** (bounce-1 diffuse source + path terminator), combinations allowed, only selected
+  passes recorded, reset + warm-up on switch, denoiser settings part of the harness cell. Marked "proposed, confirm
+  at M8c".
+- **Plan change (developer)**: final milestone **PAPER**: a paper on the findings, what was learned and
+  implementation guides for some systems. `plan.md` row + order line + documents table. New
+  `paper-notes.md`: candidate contributions C1–C7 (★ = nothing published: two-GPU GI comparison, surfel RC), findings
+  so far with numbers and build-log pointers (M0, RC-0, M1, M2, M3), decisions, timeline, lessons, captured figures,
+  open questions. `CLAUDE.md`: rule to update it after every step.
+- **Patroni**: not reachable from this session (the MCP server is configured only for sessions started in
+  `C:\Buas\DX12\EV`) → queued in `CLAUDE.md` "Pending Patroni updates": M8d overview card, GI-track swap-slot note,
+  roadmap node PAPER.
+
+## 2026-12-02 – knowledge.md: symbol legends (no code, Claude, asked)
+- **Ask (developer)**: symbols in `knowledge.md` are often unclear (e.g. §3.4 `w_i = p_i / Σ_k p_k`) → a legend per
+  section.
+- New **§3.0 Notation** (symbols shared by §3–5 and §9) + a **Legend** block at the end of every subsection with
+  formulas: 3.1–3.10, 4.1–4.6, 4.8, §5 (shared legend + 5.1–5.4, 5.6–5.8), 9.0, 9.2, 9.4, 9.6, the §10.1 error metrics
+  and the RC-0, M1b and M3-ref tutor entries. Engineering sections (1, 2, 6–8) have no formulas and got none.
+- Reused letters are flagged where they appear: `β` (throughput / power-heuristic exponent / scattering function /
+  RC transmittance), `n` (normal / IOR), `q` in 3.5 (survival probability in the text, termination probability in the
+  pbrt code), `L` in 9.4 (layer count / loss / hash-grid levels), `σ` in 5.3 (wavenumber), `(u, v)` in 3.8 (texture
+  coordinates, not random numbers). 3.4 got a worked MIS example (p_light 4, p_bsdf 1 → 16/17).
+- Patroni: nothing (reference text only).
+- Follow-up (developer: "the headers used to have an overview, now it's just symbols"): no text was lost (the only
+  removed line was the replaced §3 index row), but the legends sat between heading and overview → all 31 moved to the
+  **end** of their section; the text order is the original again (checked: identical non-blank lines).

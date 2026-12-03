@@ -14,6 +14,37 @@ EV is a DX12 C++ engine (static lib `EV-Engine`) with apps on top (`OceanRendere
   returns, commented-out experiments and scratch files are removed.
 - After every step: `docs/path-tracing/build-log.md` entry, Patroni milestone board (task ticks + a card in the
   "Where I struggled" section under the task list), and `plan.md` / `knowledge.md` if the plan changed.
+- **Paper tracking** (developer's request, 2026-12-02): the work ends in a paper (`plan.md` row PAPER). After every
+  step, add what is paper-worthy to `docs/path-tracing/paper-notes.md` (finding + number + build-log pointer,
+  decision + why, lesson, figure path). When a milestone ends, copy its "Where I struggled" cards in as lessons.
+
+## Patroni boards (MCP server `patroni`)
+Configured for this repo only (`C:\Buas\DX12\EV`, also when started in `EV-Engine\`); sessions started elsewhere
+have no Patroni tools → queue the update below instead. Ids (from `get_outline`, 2026-12-01; `get_outline` is
+~54k characters, so use these or `search`):
+| Board | Id |
+|---|---|
+| path-tracing (top) | `01a204b0-f060-73b7-8333-8c053ab7df68` |
+| Roadmap (one node per milestone, "YOU ARE HERE" note) | `01a204b0-f06b-7519-9915-a13c8f7d188d` |
+| GI techniques track | `01a204b0-f06c-7366-9763-667797e62100` |
+| Decisions · Architecture · Profiling | `01a204b0-f06c-7366-9763-66759efb9202` · `01a204b0-f06b-7519-9915-a13e2dd10ff5` · `01a204b0-f06d-7537-94e8-78c88cbf7508` |
+| M8d · M9x · M10 · M11 milestone boards | `01a204b1-459c-77ee-80dd-a0cf5ca79587` · `01a204b1-45a0-718d-a676-d15b9232c622` · `01a204b1-45a1-73ed-b2ab-76c156231b56` · `01a204b1-45a2-7489-8e8f-2d88d00750e2` |
+| Practice board "Understanding EV's path tracer" | `01a22910-f161-701d-ab6c-2fe2b3a7d0a0` |
+| PAPER · Write-up board | `01a23698-2c5b-7645-b115-2347b5b4a2e1` |
+
+Routine that worked (2026-12-01): `get_guide` once → `get_board` on the target (and on a recent milestone board as
+the layout template, e.g. M9c-rc) → `add_items` (a milestone = a node on the Roadmap with nested sections
+"1 · What we build + why", "2 · Knowledge + reading", visual, "3 · Tasks", "4 · Verify / pitfalls") →
+`look_at_board` until `overlapping` and `cut_off` are empty → `move_items` / `update_items` to fix. Rules from
+`plan.md` "Patroni board": no overlapping items, notes = a title line + bullets, never a text blob.
+
+Layout gotchas (2026-12-02): notes and tasks render taller than the `h` that `add_items` reports, so the check can say
+"no overlap" while they touch → give long notes an explicit `h` and leave ~40 px gaps; a `flow` section with two
+separate link chains mixes them up → place the lanes by hand with `move_items`.
+
+## Pending Patroni updates (do these first; remove each item once it's done)
+- None right now (M8d overview, GI-track "Two swap slots" and the Roadmap PAPER node were built 2026-12-02;
+  PAPER board id `01a23698-2c5b-7645-b115-2347b5b4a2e1`).
 - Commit + push only when the developer asks; never commit `EV-Engine/imgui.ini`. No co-author line.
 
 ## Queued Claude tasks (run only when the developer says they're NOT developing)
@@ -24,7 +55,8 @@ EV is a DX12 C++ engine (static lib `EV-Engine`) with apps on top (`OceanRendere
 ## Where things are (read these instead of searching)
 | What | Where |
 |---|---|
-| Plan, decisions D1–D18 + G1–G6, roadmap M0–M11 + GI track | `docs/path-tracing/plan.md` |
+| Plan, decisions D1–D18 + G1–G6, roadmap M0–M11 + PAPER + GI track | `docs/path-tracing/plan.md` |
+| Material for the final paper (findings, decisions, lessons, figures) | `docs/path-tracing/paper-notes.md` |
 | What happened per step (newest at the end) | `docs/path-tracing/build-log.md` |
 | Tutor reference (~2900 lines – jump by heading, don't read whole) | `docs/path-tracing/knowledge.md` |
 | Per-milestone tutor entry (goal, teach first, files, order, verify, pitfalls, read) | `knowledge.md` §10 "### M0 …", "### M1 …" |

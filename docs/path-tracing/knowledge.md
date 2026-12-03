@@ -61,7 +61,7 @@ re-grep before quoting them.
 |---|---|---|
 | 1 | Hardware & capability matrix | "Does X work on the 9070 XT / 3070 / WARP?", driver floors, VRAM |
 | 2 | EV engine reference | Where to hook in, gaps, ocean specifics, scene files, conventions; 2.9 developer background (BUas / Bikker voxel ray tracer – anchor new concepts to it) |
-| 3 | Path tracing theory | Rendering equation, MC, NEE, MIS, RR, GGX/VNDF, Fresnel, env sampling, samplers |
+| 3 | Path tracing theory | 3.0 notation (symbols used everywhere; every subsection with formulas also ends with its own **Legend**), rendering equation, MC, NEE, MIS, RR, GGX/VNDF, Fresnel, env sampling, samplers |
 | 4 | Spectral rendering | HWSS equations, pbrt constants, Jakob–Hanika lookup, CMF/D65 data, Peters, tests |
 | 5 | Water optics & media | Absorption/scattering/IOR data, phase function, VolPath rules, caustics |
 | 6 | DX12 / DXR practicalities | Agility SDK, DXC, RayQuery, AS flags/barriers, ocean BLAS, tools, TDR, WARP |
@@ -537,6 +537,31 @@ Primary textbook: **pbr-book 4th edition** (free, source matches pbrt-v4)
 ([pbr-book 4ed](https://pbr-book.org/4ed/Radiometry,_Spectra,_and_Color/Representing_Spectral_Distributions)).
 Formulas below are standard **[T]** unless a link is given; cross-check against pbrt-v4 when implementing.
 
+### 3.0 Notation (shared by §3–§5, §9)
+
+Every subsection with formulas ends with a **Legend** of its own symbols (the text comes first). These are the ones
+used everywhere:
+- `x` – a point on a surface (where a ray hit). `x0, x1, …` – the vertices of a path, x0 = camera.
+- `ω` (omega) – a direction (unit vector). Both point **away from x**: `ω_o` = outgoing, back towards the camera or
+  previous vertex (where the light goes); `ω_i` = incoming, towards where the light comes from (the direction you
+  sample and trace next).
+- `n`, `N` – the surface normal (unit vector). `N_s` = shading normal (with normal map), `N_g` = geometric normal (the
+  triangle's own). Careful: in §3.7 and §5.3 `n` also means *index of refraction*.
+- `θ` (theta) – the angle between a direction and the normal, so `cos θ = dot(n, ω)`. `φ` (phi) – the angle *around*
+  the normal (azimuth), 0 … 2π.
+- `L` – radiance: the light travelling along one ray (what a pixel measures). `L_e` emitted, `L_i` incoming, `L_o`
+  outgoing.
+- `f` – the BSDF (BRDF for reflection only): how much of the light arriving from `ω_i` leaves towards `ω_o` (unit 1/sr).
+- `p`, `pdf` – the probability density of the sample you drew. `p(ω)` / `p_ω` = per steradian (solid angle); `p_A` =
+  per m² (area).
+- `u, u1, u2` – uniform random numbers in [0, 1).
+- `β` (beta) – the path throughput (product of all `f·cos/p` so far). **Other meanings**: power-heuristic exponent
+  (3.4), volume scattering function (5.2), transmittance (RC-0 and the RC notes).
+- `ρ` (rho) – albedo / reflectance colour, 0 … 1. `λ` (lambda) – wavelength in nm.
+- `⟨X⟩` – a Monte Carlo *estimate* of X. `∝` – proportional to. `Σ_k` – sum over all k. `∫_Ω … dω` – integral over
+  all directions (Ω = the hemisphere above x). `|a|` – absolute value. `a·b` – multiply (or dot product between two
+  vectors). `sr` – steradian, unit of solid angle (full sphere = 4π sr). `spp` – samples per pixel.
+
 ### 3.1 Rendering equation and Monte Carlo
 
 - Rendering equation: `L_o(x,ω_o) = L_e(x,ω_o) + ∫_Ω f(x,ω_i,ω_o) L_i(x,ω_i) |cos θ_i| dω_i`, with
@@ -558,6 +583,21 @@ Formulas below are standard **[T]** unless a link is given; cross-check against 
 - Shading vs geometric normal: normal maps can make `dot(N_s, ω)` and `dot(N_g, ω)` disagree → light leaks/black
   pixels; reject or flip consistently (pbrt uses N_g for side tests, N_s for BSDF frames) [T].
 
+**Legend**
+- `L_o(x, ω_o)` – radiance leaving x towards `ω_o` (what we want). `L_e(x, ω_o)` – radiance x emits itself (non-zero
+  only on lights). `L_i(x, ω_i)` – radiance arriving at x from direction `ω_i`.
+- `f(x, ω_i, ω_o)` – the BSDF at x. `θ_i` – angle between `ω_i` and the normal; `|cos θ_i|` – light from a grazing
+  angle spreads over more surface, so it counts less.
+- `Ω` – all directions above x (the whole sphere if light can pass through). `dω_i` – a tiny bit of solid angle
+  around `ω_i`. `hit(x, ω_i)` – the first surface point a ray from x along `ω_i` hits; `−ω_i` because the light
+  there travels back towards x.
+- `⟨L⟩` – the one-sample estimate. `p(ω_i)` – pdf of the direction you sampled. `β` – throughput.
+- `N` – number of samples; `MSE` – mean squared error vs the true image; `RMSE = √MSE` (the visible noise level).
+- Camera rays: `px, py` – integer pixel coordinates; `W, H` – image width and height; `x, y` here = NDC coordinates in
+  −1 … 1 (not a surface point); `invProj`, `invView` – inverse projection / view matrices; `w` – the 4th
+  (homogeneous) coordinate you divide by.
+- `ULP` – "unit in the last place", the smallest step a float can take; `TMin` – the ray's start distance.
+
 ### 3.2 Importance sampling, Lambert, cosine sampling
 
 - Choose `p` ≈ integrand shape. Variance → 0 when `p ∝ f·L·cos`.
@@ -565,6 +605,14 @@ Formulas below are standard **[T]** unless a link is given; cross-check against 
   `p(ω) = cos θ/π` → weight `f·cos/p = ρ`. Reference: `r = √u1, φ = 2π u2, ω = (r cos φ, r sin φ, √(1−u1))` in the
   local frame of N.
 - Orthonormal basis from N: branchless Duff et al. 2017 "Building an Orthonormal Basis, Revisited" (JCGT) [T][U URL].
+
+**Legend**
+- `p` – the pdf you sample with; `f·L·cos` – the integrand of 3.1 (BSDF × incoming light × cosine).
+- `ρ` – albedo of the Lambert surface (fraction reflected, per colour channel); `f = ρ/π` – the Lambert BRDF (the π
+  makes the total reflected energy exactly ρ).
+- `u1, u2` – uniform random numbers; `r` – radius of a point on the unit disk; `φ` – its angle; `θ` – angle to N.
+- `ω = (r cos φ, r sin φ, √(1−u1))` – the sampled direction in the *local frame* where N = +z (the z part is cos θ).
+- `f·cos/p` – the factor `β` gets multiplied by after this bounce (here it simplifies to ρ).
 
 ### 3.3 Next-event estimation (NEE)
 
@@ -584,6 +632,20 @@ At every non-specular vertex, sample a light, trace a shadow ray, add
 - Shadow ray: `RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_FORCE_OPAQUE` (template flags), `TMax` = distance −
   ε (or large for directional/sun/env).
 
+**Legend**
+- `ω_l` – direction from x towards the sampled point on the light. `θ` – angle at x between N and `ω_l`.
+  `θ_light` – angle *at the light* between the light's normal and the direction back to x.
+- `L_e` – radiance the light emits. `p_light(ω_l)` – pdf of having picked that direction (including the probability
+  of picking that light).
+- `p_A` – pdf per m² on the light (1/area when uniform on one triangle); `p_ω` – the same pdf per steradian; `d` –
+  distance from x to the light point. `d² / |cos θ_light|` converts "per area" into "per solid angle".
+- `I` – intensity of a point light (W/sr); `I / d²` – inverse-square falloff. `E` – irradiance (W/m²) of a
+  directional light or the sun.
+- Sun: `θ_max` – angular radius of the sun disk; `Ω` **here** = solid angle of the sun disk in sr (not the hemisphere
+  of 3.1); `u1, u2`, `φ` – random numbers and azimuth for cone sampling.
+- *Delta light* – a light with zero size (point, directional): only NEE can reach it, a BSDF ray never hits it.
+- `ε` – a small epsilon; `TMax` – the ray's end distance.
+
 ### 3.4 Multiple importance sampling (MIS)
 
 - Balance heuristic: `w_i = p_i / Σ_k p_k`; power heuristic (β = 2): `w_i = p_i² / Σ_k p_k²` (Veach 1997 thesis
@@ -597,6 +659,21 @@ At every non-specular vertex, sample a light, trace a shadow ray, add
   the BSDF-side weight when the next ray misses (env/sun) or hits an emitter.
 - Spectral version (HWSS): MIS over wavelengths is folded into `r_u`/`r_l` (section 4.1).
 
+**Legend**
+- *Strategy* (technique) – one way of producing a sample direction, e.g. "NEE" (sample a light) or "BSDF" (sample
+  the material).
+- `i` – the strategy that actually produced *this* sample. `k` – a loop index over **all** strategies; `Σ_k` = add
+  the term up for every strategy.
+- `p_i` – the pdf strategy i gave this direction. `p_k` – the pdf *each* strategy would have given the **same**
+  direction (so for `Σ_k p_k` with two strategies: `p_light + p_bsdf`).
+- `w_i` – the MIS weight you multiply onto a sample from strategy i. For any one direction the weights of all
+  strategies add up to 1, so nothing is counted twice.
+- `β` **here** = the exponent of the power heuristic (β = 2 squares the pdfs), not the path throughput.
+- `p_light`, `p_bsdf` – the two pdfs of the same direction, both per steradian.
+- Example: NEE picks a direction with `p_light = 4`, and the BSDF would have given it `p_bsdf = 1` →
+  `w = 4² / (4² + 1²) = 16/17 ≈ 0.94`. If a BSDF ray finds the lamp in that same direction, it gets `1/17`.
+- `r_u`, `r_l` – spectral pdf ratios, see 4.1.
+
 ### 3.5 Russian roulette (RR)
 
 Terminate with probability `1 − q`, divide survivors by `q`. Unbiased. Typical: start after 2–3 bounces,
@@ -605,6 +682,15 @@ kill paths inside water). pbrt-v4 logic: `rrBeta = beta*etaScale/r_u.Average(); 
 depth > 1) { q = max(0, 1 − rrBeta.MaxComponentValue()); if (u < q) break; beta /= 1 − q; }`
 ([pbrt-v4 integrators.cpp](https://raw.githubusercontent.com/mmp/pbrt-v4/master/src/pbrt/cpu/integrators.cpp)).
 Keep a hard bounce cap too (TDR budget, section 6.8).
+
+**Legend**
+- `q` – **careful, two meanings**: in the first sentence and the `min(1, …)` formula q = the *survival*
+  probability (keep going with q, divide by q); in the pbrt code below q = the *termination* probability (stop with q,
+  divide survivors by `1 − q`). Same idea, mirrored.
+- `β` – path throughput; `max_component` / `MaxComponentValue()` – the largest of its r, g, b.
+- `η` (eta) – index of refraction; `etaScale` – running product of the η² factors from refractions, so RR isn't
+  fooled by the radiance scaling inside water. `rrBeta` – the throughput used for the RR decision.
+- `r_u.Average()` – spectral pdf ratio (see 4.1), 1 in RGB mode. `u` – a random number; `depth` – bounce number.
 
 ### 3.6 Microfacet GGX + VNDF sampling, metal-roughness
 
@@ -631,6 +717,22 @@ Keep a hard bounce cap too (TDR budget, section 6.8).
 - Multiple scattering energy loss of single-scatter GGX (dark rough metals) is expected; white-furnace tests on rough
   conductors therefore lose energy (Kulla & Conty 2017 compensation, optional) [T].
 
+**Legend**
+- *Microfacets* – the surface modelled as many tiny mirrors. `n` – the macro (average) normal. `h` – the half vector
+  `normalize(ω_i + ω_o)`: the normal a microfacet must have to mirror `ω_o` into `ω_i`.
+- `α` (alpha) – GGX roughness parameter = `roughness²` (roughness = the material's 0 … 1 slider).
+- `D(h)` – normal distribution: how many microfacets point along h. `θ` – angle between a direction and n.
+- `Λ(ω)` (capital lambda) – Smith helper function. `G1(ω)` – masking: fraction of microfacets visible from ω.
+  `G2(ω_o, ω_i)` – masking-shadowing: fraction visible from both directions.
+- `F` – Fresnel: fraction reflected (0 … 1 per channel); `F0` – F at normal incidence; `baseColor`, `metallic` –
+  glTF material parameters; `lerp(a, b, t) = a + t(b − a)`. `ω·h` – dot product.
+- `f_spec`, `f_diff`, `f_total` – the specular lobe, the diffuse lobe, their sum.
+- VNDF = distribution of *visible* normals (D weighted by what ω_o can see). In the algorithm: `V` = ω_o in the local
+  frame (n = +z); `V_h` – V "stretched" by α, so the rough surface becomes a hemisphere; `T1, T2` – two tangents
+  perpendicular to `V_h`; `r, φ, t1, t2` – a disk sample; `s` – blend that squeezes the disk onto the visible half;
+  `N_h` – the normal sampled on the stretched hemisphere; unstretching it gives h.
+- `p_s` – probability of choosing the specular lobe; `p_spec`, `p_diff` – the pdfs of the two lobes.
+
 ### 3.7 Dielectric Fresnel, refraction, TIR (water)
 
 - Exact unpolarized Fresnel with `η_i`, `η_t`, `cos θ_i`:
@@ -651,6 +753,19 @@ Keep a hard bounce cap too (TDR budget, section 6.8).
   `dω_h/dω_o = η_o² |ω_o·h| / (η_i (ω_i·h) + η_o (ω_o·h))²`. Sample h with VNDF, then choose reflect/refract by
   F(ω·h). Verify against pbrt-v4 `DielectricBxDF` before implementing [U].
 
+**Legend**
+- `η_i`, `η_t` (eta) – index of refraction on the incident side / the transmitted side (air 1.0, water ≈ 1.333).
+  `η_o` – the IOR on the `ω_o` side (rough-dielectric formulas).
+- `θ_i` – angle of incidence, `θ_t` – angle of the refracted ray (both to the normal).
+- `r_s`, `r_p` – Fresnel amplitudes for the two polarizations (s and p); `F` – fraction reflected, `1 − F` – fraction
+  transmitted. `TIR` – total internal reflection (F = 1); `θ_c` – critical angle where TIR starts.
+- `n` – **in the F0 and critical-angle bullets, the IOR**; in the Snell bullet, the normal. `F0` – F at normal
+  incidence.
+- `ω_t` – the refracted direction. `h_t` – the generalized half vector for refraction. `G`, `D` – as in 3.6.
+  `f_t` – the BTDF (BSDF for transmission). `dω_h/dω_o` – Jacobian: how a bit of solid angle around h maps to solid
+  angle around ω_o (needed to turn "pdf of h" into "pdf of the direction").
+- `etaScale` – see 3.5.
+
 ### 3.8 Environment-map importance sampling (D17)
 
 - EV's sky is an equirectangular HDR (`assets/sky4k.hdr`) converted to a cubemap. Sampling the **panorama** directly
@@ -663,6 +778,19 @@ Keep a hard bounce cap too (TDR budget, section 6.8).
 - Raster comparison: EV scales IBL by `IBLIntensity` (ocean 0.4) / `Camera.IBLIntensity` (objects); use the same
   factor in the PT env lookup.
 - Env sampling and BSDF sampling are combined with MIS (3.4).
+
+**Legend**
+- `(u, v)` – **texture coordinates** in the panorama, 0 … 1 (u across = azimuth, v down = from the top pole). Not
+  random numbers here.
+- `L(u, v)` – radiance of that texel; `lum()` – its luminance (brightness as one number). `w(u, v)` – the weight you
+  build the sampling tables from.
+- `θ = π v` – polar angle measured from the top pole; `φ = 2π u` – azimuth. `sin θ` – how wide a row really is on the
+  sphere (rows near the poles cover almost no solid angle).
+- *CDF* – cumulative distribution (running sum, normalized to 1). *Marginal* CDF – over rows (pick a row);
+  *conditional* CDF – within the chosen row (pick a column).
+- `p_uv` – pdf per unit of (u, v) area; `p_ω` – pdf per steradian. `2π²` = 2π (u → φ) × π (v → θ), and `sin θ` turns
+  dθ dφ into solid angle.
+- `IBLIntensity` – EV's sky brightness factor.
 
 ### 3.9 Samplers and random numbers
 
@@ -686,6 +814,16 @@ Keep a hard bounce cap too (TDR budget, section 6.8).
 - Seed from `(pixel.xy, frameIndex/sampleIndex)` – **needs the frame counter** (M0) and a fixed scene seed for
   reproducible shots. Correlation bugs show as structured noise; test with a constant-colour scene.
 
+**Legend**
+- *Dimension* – one random-number slot in a path (e.g. "bounce 2, direction, first coordinate"). Each slot needs its
+  own value, or two decisions become correlated.
+- `v` – **in pcg3d**, the hash state, a `uint3` (not a texture coordinate). `>>` – bit shift right; `^` – XOR.
+  `v >> 8` keeps the top 24 bits; `× 1/16777216` (= 1/2²⁴) turns them into a float in [0, 1).
+- `frac(x)` – the fractional part (x − floor(x)). `frame` – frame index; `0.61803399` – the golden-ratio conjugate
+  (adding it each frame gives an evenly spread sequence).
+- *Sobol* – a low-discrepancy sequence (points that fill space more evenly than random); *Owen scrambling* –
+  randomizing it per pixel without losing that evenness; *blue noise* – noise with no low-frequency clumps.
+
 ### 3.10 Progressive accumulation
 
 - Store **sum + count** (RGBA32F; A = sample count) or a running mean `m_n = m_{n−1} + (x_n − m_{n−1})/n`. The output
@@ -693,6 +831,10 @@ Keep a hard bounce cap too (TDR budget, section 6.8).
 - Reset (scene-version change, camera matrix change, resize, play edges, shader reload) = write count 0 (or overwrite
   with the new sample when `frame == 0`). Imported texture (render graph has no temporal resources).
 - Optional: Welford variance per pixel → convergence readout and adaptive "stop at target spp".
+
+**Legend**
+- `n` – number of samples so far; `x_n` – the n-th sample's colour; `m_n` – the running mean after n samples.
+- `A` – the alpha channel, used here to store the sample count. *Welford* – a numerically stable running variance.
 
 ### 3.11 Fireflies
 
@@ -744,6 +886,29 @@ spectral `float4`). Per vertex: `beta *= f/pdf_hero` and `r_u *= pdf_k/pdf_hero`
 `beta·Le / avg(r_u)`, or `/ avg(r_u + r_l)` with NEE MIS. Without dispersion, spectral media or per-λ light sampling,
 all `pdf_k == pdf_hero` → `r_u ≡ 1`: implement the plumbing in M4 and **verify it is a no-op** before M5 needs it.
 
+**Legend**
+- `⟨I⟩` – the estimate of a pixel value I. `N` – number of paths; `i` – path index; `Xᵢ` – path i (its list of
+  vertices).
+- `λᵢ` – the wavelength path i carries. `f(X, λ)` – what path X contributes at wavelength λ. `p(X, λ)` – the pdf of
+  generating path X *and* wavelength λ.
+- `C` – wavelengths per path (4 in EV). `j` – index of a wavelength in the bundle (1 … C); `λʲᵢ` – the j-th
+  wavelength of path i.
+- `λ_h` – the **hero wavelength**: the one whose material/IOR decides the path's directions. `rⱼ(λ_h)` – the j-th
+  wavelength made by rotating the hero (evenly spaced, wrapping around). `λ_min`, `λ_max` – the range (360, 830 nm);
+  `λ̄` – its width (470 nm). `mod` – remainder (the wrap-around).
+- `p(λ)` – pdf of a wavelength; `p(X | λ)` – pdf of the path *given* that wavelength ("|" = "given").
+- `k` – sum index over all C wavelengths ("any of them could have been the hero"). `s` – a *shifted technique*
+  (= which wavelength played hero); `w_s`, `p_s` – its MIS weight and pdf (same idea as 3.4).
+- Eq. 12: `t` – a path technique (BSDF hit or NEE); `T` – the set of all techniques; `t′` – the one that made this
+  path.
+- pbrt mapping: `p_vis` – pbrt's visible-wavelength pdf (4.2); `r_u` – per lane, "pdf this path would have had if
+  this lane were the hero" ÷ "the hero's pdf" (unidirectional = BSDF sampling); `r_l` – the same ratio for the
+  light-sampling (NEE) pdf. When all lanes behave the same, both are 1.
+- HLSL: `lambda` – the 4 wavelengths; `pdfLambda` – their pdfs; `beta` – per-lane throughput; `pdf_k` – pdf lane k
+  would give this direction; `pdf_hero` – the hero's; `avg()` – mean over the 4 lanes; `Le` – emitted radiance.
+- *Dirac interface* – a perfectly smooth surface (mirror, smooth glass/water); *SSS* – subsurface scattering;
+  *dispersion* – IOR depends on λ (rainbows).
+
 ### 4.2 pbrt-v4 `SampledWavelengths` (exact constants)
 
 - Range `Lambda_min = 360`, `Lambda_max = 830` nm, `NSpectrumSamples = 4`
@@ -766,6 +931,16 @@ all `pdf_k == pdf_hero` → `r_u ≡ 1`: implement the plumbing in M4 and **veri
   106.7502594** (95-sample 5 nm table) → ~0.1 % luminance offset in Mitsuba comparisons unless rescaled.
 - RR on spectral throughput uses a scalar (`MaxComponentValue()` / `Average()`; pbrt divides by `r_u.Average()`).
 - Wavelengths need their **own sample dimension**, drawn once per camera ray (new hero per camera ray, D9).
+
+**Legend**
+- `u` – a random number; `λ0 … λ3` / `λi` – the four wavelengths (lane 0 = hero); `Δ` – spacing between them;
+  `up` – u shifted by i/4 (wrapped into [0, 1)); `pdf_i` – pdf of lane i.
+- `atanh` – inverse hyperbolic tangent; `cosh` – hyperbolic cosine (these give a bell-shaped pdf peaking at 538 nm,
+  where the eye is most sensitive).
+- `X̄, Ȳ, Z̄` (x̄ ȳ z̄) – the CIE colour-matching functions evaluated at the 4 wavelengths (how much each λ adds to X, Y,
+  Z). `L` – spectral radiance per lane. `.Average()` – mean over the 4 lanes.
+- `CIE_Y_integral` – `∫ȳ(λ) dλ`; dividing by it makes a spectrum of constant 1 come out as Y = 1.
+- `SafeDiv(a, b)` – a/b, but 0 when b = 0 (terminated lanes have pdf 0).
 
 ### 4.3 Jakob–Hanika RGB → spectrum (rgb2spec), step by step
 
@@ -814,6 +989,20 @@ zero round-trip error over sRGB), code [mitsuba-renderer/rgb2spec](https://githu
   `uint32 res`, `float scale[res]`, `float data[res³·9]`; current master appends `uint32 nfine` + `float fwd[4·nfine+12]`
   and the new loader rejects files without it ([rgb2spec.c](https://raw.githubusercontent.com/mitsuba-renderer/rgb2spec/master/rgb2spec.c)).
 
+**Legend**
+- `S(λ)` – the reflectance spectrum (0 … 1) at wavelength λ in nm.
+- `c0, c1, c2` – the three polynomial coefficients stored per colour. **Exception**: in the "Units" bullet, `c0 = 360`
+  and `c1 = 1/470` are two *constants* from `rgb2spec_opt`'s code, not coefficients.
+- `s(x)` – a sigmoid that squashes any number into (0, 1); `x` – its input (the polynomial value).
+- `t = (λ−360)/470` – the wavelength rescaled to 0 … 1. `A, B, C` – coefficients in that rescaled domain;
+  `a2, a1, a0` – the same coefficients in the nm domain (in the "Per-texel" bullet). `out0 … out2` – what gets
+  written into the table.
+- Table lookup: `maxc` – which channel is largest (0 = r, 1 = g, 2 = b); `z` – that channel's value; `x, y` – the
+  other two channels divided by z, scaled to 0 … res−1; `res` = 64; `i, j, k, l` – integer indices for x, y, z,
+  maxc; `coef` – coefficient 0 … 2; `zNodes` – the 64 (non-evenly spaced) z positions; `xi, yi, zi` – the cell's
+  integer corner; `dx, dy, dz` – position inside the cell (0 … 1) for trilinear interpolation.
+- `smoothstep(x) = x²(3 − 2x)`; `S⁻¹` – its inverse; `rsqrt(x) = 1/√x`; `FindInterval` – binary search.
+
 ### 4.4 The three spectrum kinds (pbrt-v4, [pbr-book 4.6](https://pbr-book.org/4ed/Radiometry,_Spectra,_and_Color/Color))
 
 | Kind | Use in EV | Evaluation |
@@ -823,6 +1012,9 @@ zero round-trip error over sRGB), code [mitsuba-renderer/rgb2spec](https://githu
 | `RGBIlluminantSpectrum` | RGB lights, env map texels, sun colour | `scale·s(λ)·D65(λ)` (colour space white point) → "white" stays white |
 
 D65 used here is normalized to Y = 1: pbrt scales named spectra by `CIE_Y_integral / ∫(spec·ȳ)`.
+
+**Legend**: `s(λ)` – the sigmoid spectrum from 4.3; `scale` – a brightness factor so values above 1 fit; `D65(λ)` – the
+standard daylight spectrum (the sRGB white point); `ȳ` – the luminance colour-matching function; `Y` – luminance.
 
 ### 4.5 Data: CMFs, D65, XYZ → sRGB, Planck
 
@@ -851,6 +1043,14 @@ D65 used here is normalized to Y = 1: pbrt scales named spectra by `CIE_Y_integr
   `λ_max = 2.8977721e-3/T` (m). Useful for a sun spectrum (~5778 K) or lamp colours [T for the sun value].
 - Film: accumulate XYZ (or fold XYZ→Rec.709 into the CMFs, Peters style) → linear Rec.709 RGB → existing `Tonemap`.
   **The film never stores spectra.**
+
+**Legend**
+- *CMF* – colour-matching function: `x̄(λ), ȳ(λ), z̄(λ)` say how much light at λ adds to the X, Y, Z values (Y =
+  luminance). `X, Y, Z` – the resulting tristimulus colour.
+- Wyman fit: each lobe is `(α, β, γ, δ)` – `α` height, `β` centre in nm, `γ` / `δ` – inverse width left / right of
+  the centre; `t` – scaled distance from the centre.
+- Planck: `c` – speed of light (m/s); `h` – Planck's constant; `kb` – Boltzmann's constant; `l` – wavelength in
+  metres; `T` – temperature in kelvin; `Le` – emitted spectral radiance; `λ_max` – the peak wavelength (Wien).
 
 ### 4.6 Peters' method (M5b A/B option)
 
@@ -896,6 +1096,14 @@ Keep the wavelength sampler a **separate switch** from the upsampler (measure ea
 folds CMF and 1/p into its weight → make the accumulator take a ready per-lane `float3 rgbWeight` so both fit. Convert
 the same source sRGB texture to both representations.
 
+**Legend**
+- `φ = warp(λ)` – the wavelength mapped to a phase angle in [−π, 0] (the Fourier series is written in φ, not λ).
+- *Moments* / Fourier coefficients – numbers that summarise the spectrum's shape; `m0` – the zeroth (≈ average
+  reflectance).
+- `L0, L1, L2` – the three Lagrange multipliers computed per hit; `a` – the reflectance at the lane's φ.
+- `r̄, ḡ, b̄` – the RGB matching functions (like x̄ȳz̄ but for sRGB); `i(λ)` – the illuminant spectrum; `p(λ)` – the
+  wavelength pdf; `u_k = (u+k)/4` – four evenly spread random numbers, one per lane k.
+
 ### 4.7 What stays RGB
 
 Denoiser inputs (OIDN/OptiX are RGB-trained), albedo guides (use the **RGB** albedo, not one wavelength's reflectance,
@@ -927,6 +1135,11 @@ scene units" (m⁻¹ if 1 unit = 1 m), `scale`, nested `phase`; phase plugins `i
 blendphase` ([Mitsuba docs](https://mitsuba.readthedocs.io/en/stable/src/generated/plugins_media.html)); pip variants
 include `scalar_spectral`, `llvm_ad_spectral`, `cuda_ad_spectral` ([variants](https://mitsuba.readthedocs.io/en/stable/src/key_topics/variants.html)).
 
+**Legend**: `ȳ(λ)/pdf(λ)` – one MC sample of the luminance integral; `c`, `s` – rgb2spec coefficients and sigmoid
+(4.3); `σ_a(λ)` – absorption coefficient of water (m⁻¹, 5.1); `d` – distance through water (m);
+`e^{−σ_a(λ)d}` – the fraction of light that survives d metres; `μ` – cos of the scattering angle (5.2); `n(λ)` –
+index of refraction per wavelength (5.3).
+
 ---
 
 ## 5. Water optics and participating media (D11, M5)
@@ -934,6 +1147,11 @@ include `scalar_spectral`, `llvm_ad_spectral`, `cuda_ad_spectral` ([variants](ht
 Model: a smooth or GGX-rough **dielectric interface** (air ↔ water, n(λ)) above a **homogeneous absorbing, weakly
 scattering medium**, plus a stochastic **foam** layer; optional seafloor plane (`OCEAN_DEPTH 20`, unused today).
 Scene units are metres (2 m grid spacing) → σ in m⁻¹ directly.
+
+**Shared legend for §5**: a coefficient `σ` (sigma) in m⁻¹ is "chance per metre" that something happens to the light:
+`σ_a` absorption, `σ_s` scattering, `σ_t = σ_a + σ_s` extinction (either). Light that travels d metres survives with
+`T = e^{−σ_t·d}` (*transmittance*, Beer–Lambert). *Albedo* of a medium = `σ_s / σ_t` (the fraction of collisions that
+scatter instead of absorb). `‰` – per mille (salinity in g/kg).
 
 ### 5.1 Absorption σ_a(λ): Pope & Fry 1997 + extension
 
@@ -962,6 +1180,9 @@ Scene units are metres (2 m grid spacing) → σ in m⁻¹ directly.
 - Optional Case-1 chlorophyll/CDOM terms ("one artist knob" from blue ocean to green coast):
   [Ocean Optics Book Case 1](https://oceanopticsbook.info/view/optical-constituents-of-the-ocean/level-2/classic-iop-model-case-1-water/pdf).
 
+**Legend**: `a_w` = `σ_a(λ)` of pure water in m⁻¹ (the tables); `nm` – wavelength. Example: 0.0565 m⁻¹ at 550 nm →
+after 10 m, `e^{−0.565} ≈ 57 %` of the green light is left.
+
 ### 5.2 Scattering σ_s(λ) and phase function (Morel)
 
 - Pure seawater (Morel 1974, δ = 0.09, 20 °C, S = 35–39 ‰): `b_w(λ) = 0.00288·(λ/500)^−4.32 m⁻¹` → 400: 0.00755,
@@ -979,6 +1200,16 @@ Scene units are metres (2 m grid spacing) → σ in m⁻¹ directly.
   `μ = cbrt(−q/2 + √(q²/4 + p³/27)) + cbrt(−q/2 − √(q²/4 + p³/27))`; check f = 1: u = 1 → μ = 1, u = 0.5 → μ = 0.
   Alternative: uniform sphere sampling with weight `p/pdf ∈ [0.78, 1.43]` (nearly isotropic).
 - Particles (optional): strongly forward HG or Fournier–Forand term [T].
+
+**Legend**
+- `b_w(λ)` = `σ_s(λ)` of pure seawater in m⁻¹. `δ` (delta) – the depolarization ratio (a property of water molecules
+  that sets the phase-function shape). `S` – salinity in ‰.
+- `θ` – the scattering angle between the old and the new direction; `μ = cos θ` (1 = straight on, −1 = straight back).
+- `β(θ)` **here** – the volume scattering function (not throughput). `p(μ)` – the *phase function*: the pdf of the new
+  direction, normalized to integrate to 1 over the sphere. `f = (1−δ)/(1+δ)` – its shape factor.
+- `g` – mean cosine (0 = scatters forward and backward equally). `F(μ)` – the CDF of μ.
+- `p, q` – **coefficients of the cubic equation** (not a pdf); `cbrt` – cube root.
+- *HG* – Henyey–Greenstein phase function; *Fournier–Forand* – a phase function for particles.
 
 ### 5.3 Index of refraction n(λ, T, S): Quan & Fry 1995
 
@@ -1000,6 +1231,10 @@ Appl. Opt. 34, 3477–3480, DOI 10.1364/AO.34.003477; coefficients from
   Options: constant n at the hero λ for the bulk surface (no termination), dispersion only as an option →
   `TerminateSecondary` at every dispersive refraction (D11).
 
+**Legend**: `n` – index of refraction (IOR); `n0 … n9` – the fitted coefficients in the table; `T` – water
+temperature in °C (not transmittance); `S` – salinity in ‰; `λ` – wavelength in nm. In the vacuum bullet, `σ` **is the
+wavenumber** `1/λ` in µm⁻¹ (not a coefficient); `n_air` – IOR of air. `Δn` – how much n changes over 400–700 nm.
+
 ### 5.4 Surface BSDF, sub-pixel roughness, foam
 
 - Interface: exact dielectric Fresnel (3.7) – TIR comes for free inside the water; smooth or Walter 2007 rough GGX
@@ -1018,6 +1253,10 @@ Appl. Opt. 34, 3477–3480, DOI 10.1364/AO.34.003477; coefficients from
   from the Jacobian of the choppy displacement (Tessendorf) – EV's permute pass already computes it.
 - Raster comparison (calibration of the fake, 5.8) needs matching foam: raster uses `roughness 0.2 + foam*0.8` and
   `lerp(color, white, foam)`.
+
+**Legend**: `F` – Fresnel (3.7); `α` – GGX roughness (3.6); `σ²` **here** – the *slope variance* of the waves too small
+for the mesh (how steep the unresolved ripples are on average); `foam` – foam amount 0 … 1 from the foam map, used as
+a probability; `xz` – horizontal grid position; `patchSize` – the size of an ocean tile in metres.
 
 ### 5.5 Medium bookkeeping (inside/outside)
 
@@ -1057,6 +1296,16 @@ RR on rrBeta = beta*etaScale/r_u.Average()
 ([media.h](https://raw.githubusercontent.com/mmp/pbrt-v4/master/src/pbrt/media.h)). Theory: Miller, Georgiev, Jarosz
 2019 null-scattering path integral [U URL https://cs.dartmouth.edu/~wjarosz/publications/miller19null.html].
 
+**Legend**
+- `σ_maj` – the *majorant*: an upper bound on `σ_t`, so distances can be sampled even where the medium varies.
+  `σ_n = σ_maj − σ_a − σ_s` – the *null* coefficient: fake collisions that change nothing (fill-up to the majorant).
+- `T_maj` – transmittance of the majorant over the sampled segment, `e^{−σ_maj·t}`. `[0]` – lane 0, the hero.
+- `pAbsorb, pScatter, pNull` – probabilities of treating a tentative collision as absorption / scattering / null.
+- `p_u`, `p_l` – the path pdf if it was made by unidirectional (BSDF/phase) sampling / by light sampling;
+  `p_path` – the pdf actually used. `r_u`, `r_l` – those ratios per lane (4.1).
+- `Le` – emission; `p_light` – light-sampling pdf; `T_ray` – the shadow ray's transmittance; `etaScale` – see 3.5.
+- *Ratio tracking* – estimating transmittance by multiplying `σ_n/σ_maj` at each fake collision.
+
 ### 5.7 The simpler homogeneous-water scheme (recommended for M5) [I]
 
 pbrt's algorithm specialised to σ_maj = σ_t, σ_n = 0, albedo weighting instead of absorb/scatter choice (`float4`
@@ -1081,6 +1330,11 @@ dielectrics as occluders for shadow rays) → underwater direct sun only through
 approximate the refracted sun direction with the flat-interface Snell direction and accept missing caustics (what most
 offline renderers do) [I].
 
+**Legend**: `t` – the sampled travel distance before a collision; `tSurface` – distance along the ray to the ocean
+surface (or the next hit); `σt.x` – the hero lane's σ_t (`.x` = lane 0); `P` – probability of reaching the surface
+without a collision; `d` – shadow-ray length in water; `T` – transmittance; `σ_b`, `σ_r` – σ_t of a blue / red lane;
+`p`, `pdf_phase` – phase-function value and its pdf (5.2).
+
 ### 5.8 Caustics and why spectral matters
 
 - **Caustics** on the seafloor/submerged objects are L-S-D-S-E paths: unidirectional NEE cannot connect through the
@@ -1095,6 +1349,11 @@ offline renderers do) [I].
   11 % with 1 %; exp(average) ≠ average(exp) → RGB Beer–Lambert gets the hue wrong with depth (derived, not from a
   water-specific paper). This is the M5 RGB-vs-spectral A/B.
 - Sun glints are sub-pixel and high-energy → fireflies; roughen at distance (Bruneton) or clamp in real-time mode.
+
+**Legend**: path notation `L-S-D-S-E` – the vertices from the light to the eye: `L` light, `S` specular (mirror-like)
+bounce, `D` diffuse bounce, `E` eye (camera). `T = e^{−a·d}` – transmittance with `a` = the absorption coefficient
+(= σ_a) and `d` = distance in metres. *MNEE* – manifold next-event estimation; *BDPT* – bidirectional path tracing;
+*MLT* – Metropolis light transport.
 
 ### 5.9 Calibrating the raster SSS fake
 
@@ -1670,6 +1929,43 @@ code. HIP RT is AMD's separate ray-tracing library – irrelevant to the DXR tra
 
 ## 9. Radiance caches and NRC (D15, M9, M10)
 
+### 9.0 How GI techniques fit into a path tracer (overview, 2026-12-02)
+
+Written for the developer's question "path tracing already has multiple bounces, so how does GI fit in?". Patroni
+card: M8d board, "GI and the path tracer: overview".
+
+**Legend**: `c0`, `c_i` – cascade 0 / cascade i (`i` = cascade index); a *probe* – a point that stores incoming light
+per direction; an *interval* – the distance range one cascade's rays cover; `T` in `near + T·far` – transmittance
+(1 = the near interval hit nothing, so the far light shows through; 0 = it hit something); `px` – pixels;
+`tSMAPE` – flicker metric; `lag90` – frames until 90 % of a lighting change shows; `FLIP`, `relMSE` – image error
+metrics vs the reference.
+- **A path tracer already is GI.** The problem is cost and noise: every bounce = one ray + shading, and one random
+  direction per bounce → at 1 spp the indirect light is mostly noise. The GI techniques are **reuse shortcuts**
+  (across pixels, space and frames), not "adding GI".
+- **Two ways they plug in** (plan.md "Shared groundwork"): **terminator** = paths trace 1–2 bounces, then read the
+  cache, which holds the rest (each update also reads the cache → infinite bounces over frames; Indiana Jones:
+  `SharcUpdate` ≤ 4 bounces, `TraceMain` 2 + cache); **hybrid** = the first diffuse bounce comes from the technique,
+  specular stays traced.
+- **Order in the plan**: M8b = baseline (raster G-buffer primaries, NEE + temporal ReSTIR DI, 1–2 bounces at 1 spp,
+  temporal denoiser, firefly clamp) → **M8d SPWI RC = first GI technique** (hybrid) → M9 SHaRC = first cache
+  (terminator).
+- **SPWI RC in one paragraph**: c0 probes every 4 px on the depth buffer (≈ 130k at 1080p), 16 octahedral
+  directions; each higher cascade = spacing ×2, directions ×4, interval `0.016·4^i` m further out (penumbra
+  hypothesis → ~constant rays per cascade); each direction traces only its interval (RayQuery TMin/TMax), hits =
+  emission + the path tracer's NEE, miss = transmittance 1; top-down merge `near + T·far` with depth-aware weights over
+  4 parents (leaks otherwise); c0 → cosine-integrated irradiance → upsample → × albedo = diffuse indirect. One bounce
+  in its basic form (more via a cache behind it); no sharp specular.
+- **Cost**: 2.36 ms at 1080p, 4 px, 16 rays, ~34 MB (RTX 3080, DX12 HW RT, Sponza); 8.66 ms at 2 px. Cheap because
+  intervals are short, ray count per cascade is fixed, directions are fixed (no MC noise) and hit shading is reused.
+  No 9070 XT / 3070 numbers exist (`research/followup_radiance_cascades.md` §8).
+- **Noise-free while moving?** Fully noise-free AND unbiased in real time: no (only reference mode, which resets on
+  camera moves, D7). *Looking* noise-free: yes, by trading noise for bias (blur, lag, ghosting): (1) structured
+  samples (RC: blur + flicker under motion instead of noise → temporal blend via the M8b reprojection texture);
+  (2) temporal reuse via motion vectors (static surfaces keep converging while moving; disocclusions noisy for a few
+  frames → SVGF/NRD blur them spatially); (3) spatial reuse (ReSTIR DI/GI); (4) world-space caches (SHaRC, DDGI,
+  surfels, Split RC, NRC) are already converged when the camera moves – the strongest tool for stability; cost =
+  bias + lag after light changes. M8c measures exactly this: tSMAPE (flicker), lag90, FLIP/relMSE at equal time.
+
 ### 9.1 SHaRC (M9, both PCs)
 
 ([SHaRC guide](https://raw.githubusercontent.com/NVIDIA-RTX/RTXGI/main/Docs/SharcGuide.md),
@@ -1693,6 +1989,22 @@ code. HIP RT is AMD's separate ray-tracing library – irrelevant to the DXR tra
 ### 9.2 The NRC paper (Müller, Rousselle, Novák, Keller, SIGGRAPH 2021) – all numbers
 
 ([arXiv HTML v2](https://arxiv.org/html/2106.12372v2), [abstract](https://arxiv.org/abs/2106.12372))
+
+**Legend**
+- `x0` – the camera; `x1` – the primary hit; `x_i` – the i-th path vertex; `n` – the number of vertices so far.
+- `ω_i` – the direction sampled at `x_{i−1}` (towards `x_i`); `p(ω_i | x_{i−1}, ω)` – its pdf, given the vertex and
+  the incoming direction ω; `θ_i` – the angle at `x_i` between the normal and the ray.
+- `a(x1…xn)` – the *path spread*: roughly how large an area the path's footprint has grown to (a blurry, low-pdf path
+  spreads fast). `a0` – the spread of the primary hit as seen from the camera. `c` – the threshold: stop and query
+  the cache when `a > c·a0`.
+- *Suffix* – the extra vertices a training path traces beyond the normal path. `u` – the fraction of suffixes that
+  end only by Russian roulette.
+- `α` – the EMA factor (how slowly the averaged weights follow the trained ones). *EMA* – exponential moving average;
+  *Adam* – the optimizer (9.4). `ŷ` – the network's output; `sg(·)` – stop-gradient (treated as a constant in
+  backprop); `ε` – a small constant that avoids dividing by 0.
+- Inputs: `d` – frequency index of the position encoding (`2^d`); *one-blob* – a value encoded as soft bumps over k
+  bins; `r` – roughness. *FC layer* – fully connected layer; *ReLU* – `max(0, x)`.
+- *MRSE* – mean relative squared error.
 - **Rendering paths** terminate into the cache once the area spread is large: with x0 camera, x1 primary vertex,
   `a(x1…xn) = (Σ_{i=2..n} √(‖x_{i−1} − x_i‖² / (p(ω_i | x_{i−1}, ω) · |cos θ_i|)))²`,
   `a0 = ‖x0 − x1‖² / (4π cos θ1)`; terminate when `a > c·a0`, **c = 0.01** (trades variance for bias/speed).
@@ -1778,6 +2090,23 @@ Prerequisites (plan.md): persistent bindless heap (M8a), `.External()` (M6), per
   16.2 MB (48 B each); total ~192 MB. Store **raw** inputs and encode inside the kernel (encoded 64 × fp16 = 128 B per
   record would double the memory) [I].
 
+**Legend**
+- Network: `x` – the input vector (encoded features); `W_l` – weight matrix of layer l; `z_l` – a layer's values
+  *before* ReLU; `a_l` – *after* ReLU; `ŷ` – the output; `y` – the target (the radiance we want). `L` –
+  **two meanings**: the number of layers in "W_L", the *loss* in "∂L/∂…" (and in the hash grid, the number of levels).
+- Backprop: `δ_l` – the error signal at layer l (`∂Loss/∂z_l`); `ᵀ` – transpose; `⊙` – multiply element by element;
+  `ReLU'` – ReLU's derivative (1 or 0); `N` – batch size; `∂L/∂W_l` – how the loss changes per weight.
+- Loss: `sg(·)` – stop-gradient; `ε` – small constant; `lum()` – luminance.
+- Adam: `g` – the gradient; `m` – running average of g (*first moment*); `v` – running average of g² (*second
+  moment*); `β1`, `β2` – their decay rates; `m̂`, `v̂` – bias-corrected versions; `t` – step count; `lr` – learning
+  rate; `w` – a weight. EMA: `w_ema` – the smoothed weights; `α` – the EMA factor.
+- Hash grid: `L` – levels; `F` – features per level; `T` – table entries per level; `N_l` – grid resolution of level
+  l (`N_min` … `N_max`); `b` – growth factor between levels; `c` – an integer voxel corner `(c_x, c_y, c_z)`;
+  `⊕` – XOR; `h(c)` – its hash (an index into the table); `⌊·⌋` – round down; `w_corner` – trilinear weight.
+- Self-training: `y_i` – training target of vertex i; `L_partial_i` – radiance collected *after* vertex i;
+  `T_i` – throughput from vertex i to the suffix end; `x_end` – the suffix's last vertex; `cache(·)` – the network's
+  prediction there.
+
 ### 9.5 References on the RTX 3070
 
 - **NVIDIA NRC SDK** (RTXGI 2.9.0 / NRC v0.16.0, experimental;
@@ -1818,6 +2147,9 @@ Prerequisites (plan.md): persistent bindless heap (M8a), `.External()` (M6), per
   output coefficients. The reflectance factorization carries over (spectral albedo at the query λ).
 - Follow-ups worth knowing: prefiltered-radiance NRC for specular (Klepikov & Frolov, arXiv 2610.11702), reliability-
   weighted EMA (WSCG 2026), GSCache for volumes (arXiv 2507.19718), Neural Parametric Mixtures path guiding.
+
+**Legend**: `λ_i` – the path's wavelengths; `L(λ_i)` – radiance at each; `c(λ_i)` – the colour-matching weights that
+turn it into RGB/XYZ (4.5); `p(λ_i)` – the wavelength pdfs; `Σ` – sum over the lanes; `Y` – luminance.
 
 ---
 
@@ -1899,6 +2231,9 @@ compute, overlapping scopes no longer sum to the frame time; divide ticks by fre
 | Divergence | RGP 2.7 **Average active lanes** (Instruction timing; needs shader instrumentation in RDP; RX 9000+) / Nsight warp-state stats | same |
 | Traversal cost | RRA traversal-counter heatmap + histogram (box/triangle tests per pixel; > ~2000 "a likely framerate risk") | screenshots |
 | **Quality per time** | equal-time EXR → relMSE, MSE, HDR-FLIP mean vs reference; log-log error-vs-time curve | `performance.md` |
+
+**Legend** (error metrics below): `x` – a pixel of the image under test, `ref` – the same pixel in the reference,
+`ε` – a small constant so dark pixels don't divide by ~0, `mean` – average over all pixels and channels.
 
 Error metrics [T]: MSE; **relMSE** = mean((x − ref)² / (ref² + ε)), ε ≈ 1e-2 (stable on bright pixels); HDR-FLIP mean
 (perceptual); MC efficiency = 1 / (variance × time). For an unbiased tracer log(MSE) vs log(time) has slope −1; a flat
@@ -2127,6 +2462,12 @@ kept. "Measure" names the main metric; quality-affecting rows also need the equa
   - Step 6: GM Shaders 2 "Optimization #1: Pre-Averaging" and "Probe/Ray Memory Layout & Abstraction" (the overlap
     line); research note §2 "Ringing and the bilinear fix"; jason.today "Generalizing to Many Cascades" (ringing remains).
 
+**Legend**: `c_k` – cascade k (`k` = 0 … 5); `t0` – the length of c0's interval in pixels; `β` **here** –
+transmittance of an interval (1 = nothing hit, 0 = hit; not the path throughput); `L_near`, `β_near` – this
+interval's radiance and transmittance; `L_far`, `β_far` – the already-merged values of the cascade above;
+`N` – directions per probe; `n` – direction index; `4^k` – 4 to the power k (interval growth); `K` – reference rays
+per pixel per frame.
+
 ### M1 – Acceleration structures
 
 - **Goal**: BLAS per `Mesh` (cached), TLAS per frame from a visitor, AS build pass in the render graph with timing.
@@ -2257,6 +2598,12 @@ measurement tool, not a second traversal path.
   [Advanced](https://jacco.ompf2.com/2025/01/25/tinybvh-manual-advanced/) manuals,
   [pbr-book 4ed BVHs](https://pbr-book.org/4ed/Primitives_and_Intersection_Acceleration/Bounding_Volume_Hierarchies) [U URL],
   Bikker's OPT#1 profiling post for timing discipline ([OPT#1](https://jacco.ompf2.com/2020/03/18/opt1profiling/)).
+
+**Legend**: `n` – triangle count (in O(n)); `O(·)` – how the cost grows with n; `t` – the closest hit distance so
+far; `C_trav` – cost of one box step; `C_tri` – cost of one triangle test; `A_L, A_R, A_P` – surface area of the
+left child / right child / parent box; `N_L, N_R` – triangles in each child; `N` – triangles in the node;
+`SAH(refit_k) / SAH(rebuild_k)` – tree cost after k refits divided by the cost of a fresh build at frame k
+(1 = refit is as good as a rebuild); `K` – number of frames in the ocean experiment.
 
 ### M2 – RayQuery debug views + ocean BLAS
 
@@ -2429,6 +2776,14 @@ Starts once M3 step (3) (Lambert + white furnace) exists; grows with M4 (spectra
   [pbr-book 4ed](https://pbr-book.org/4ed/) chapters on Monte Carlo and reflection models; Mitsuba 3 BSDF χ² tests and
   pbrt-v4's BSDF tests in its source tree [U paths]; [TinyBVH README](https://raw.githubusercontent.com/jbikker/tinybvh/main/README.md),
   [Basic Use](https://jacco.ompf2.com/2025/01/24/tinybvh-manual-basic-use/) and `examples/tiny_bvh_pt.cpp`.
+
+**Legend**: `f(ω_o, ω_i)` – the BSDF; `ω_o`, `ω_i` – outgoing / incoming direction (both away from the surface, §3.0);
+`θ_i` – angle between ω_i and the normal; `ρ(ω_o)` – *directional albedo*: the fraction of light reflected for one
+viewing direction (white Lambert → 1); `θ/φ cells` – a grid over the sphere by polar angle θ and azimuth φ; `N` –
+number of samples; `χ²` (chi-square) – a statistic that says whether two histograms differ more than chance allows;
+*significance level* – how unlikely a fail must be before it counts; `R`, `T` – reflected / transmitted fraction;
+`η` – index of refraction; `F` – Fresnel; *Dirac lobe* – a perfect mirror or refraction (one exact direction);
+`relMSE` – relative mean squared error (§10.1); `n` – IOR in `asin(1/n)`.
 
 ### M4 – Spectral (HWSS)
 

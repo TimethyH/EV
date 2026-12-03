@@ -1,0 +1,128 @@
+# Paper notes – material for the final write-up (PAPER milestone)
+
+Started 2026-12-02. The developer's goal: at the end, write **a proper paper** about the findings, what was learned,
+and how to implement some of the systems (`plan.md`, row PAPER). This file collects the material **as we go**, so that
+at writing time Claude can help recall events, findings and decisions without digging through 1,600+ lines of build
+log.
+
+**How this file is kept (rule for Claude, also in `CLAUDE.md`)**
+- After every step with something paper-worthy, add a line under the right milestone in "Findings" (number + one-line
+  meaning + a pointer: build-log date and heading), and add to "Decisions", "Lessons" or "Figures" if they apply.
+- Keep entries short: this is an index into `build-log.md`, `performance.md` and the Patroni boards, not a copy.
+- Mark what the paper could claim as new with ★ (no published equivalent found).
+- The developer's own words (predictions, surprises, opinions) are worth keeping: quote them.
+- The Patroni "Where I struggled" cards per milestone are the main source for "Lessons": pull them in when a milestone
+  ends.
+
+---
+
+## 1. Candidate contributions (decide in PAPER step 1)
+
+| # | Candidate | Why it could matter | Depends on |
+|---|---|---|---|
+| C1 ★ | Fair equal-time comparison of several real-time GI techniques in **one engine, one harness**, on an **AMD RDNA 4 (RX 9070 XT)** and an **NVIDIA Ampere laptop (RTX 3070 Ti Laptop)** | No published numbers for any of these techniques exist on either GPU (`plan.md` GI track, "Expectations") | M8c, M9x |
+| C2 | GI caches in a **spectral (hero wavelength) path tracer**: storing RGB/XYZ at the cache boundary, and the bias that causes | Most caches are described for RGB renderers only | M4, M9, M9x |
+| C3 ★ | **Surfel radiance cascades** experiment | No paper exists; the only public code is a 2025 student project (SRC-DGI) | M9c-rc (optional) |
+| C4 | Software material sorting (wavefront) vs megakernel on GPUs where **SER doesn't reorder** (RDNA 4, RTX 30) | Practical answer for hardware without SER reordering | M5c (+ M11) |
+| C5 | An **own NRC** written once for HIP and CUDA, compared with tiny-cuda-nn / NRC SDK and with the classic caches | Few vendor-neutral NRC implementations; AMD WMMA path | M6, M10 |
+| C6 | **Implementation guides** for selected systems (e.g. 3D radiance cascades, SHaRC integration, D3D12 ↔ HIP interop, the comparison harness) | The developer's explicit wish: "how to implement some of the systems" | as built |
+| C7 | The learning path itself: building a path tracer step by step with tests (white furnace, NEE/MIS A/B, depth check) | Could be a section rather than the main claim | everything |
+
+Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). Ask the developer in PAPER step 1.
+
+## 2. Findings (per milestone, with numbers)
+
+### M0 – capabilities and plumbing
+- Laptop Debug crash: `dxgi.dll` itself calls the deprecated `CheckFeatureSupport` during swapchain creation → warning
+  #989 → break-on-warning crash. Fix: deny `D3D12_MESSAGE_ID_DEPRECATED_API` (`SetBreakOnID(989, FALSE)` isn't enough
+  because the break fires on category OR severity OR ID). (build log 2026-11-23, "Laptop Debug crash fixed")
+- Inbox WARP on the main PC reports RT tier 1.1 / SM 6.8, so it counts as "supported" (plan D16); the WARP NuGet
+  package (1.0.8+) supports DXR 1.1 → a CI path tracer smoke test is possible.
+- Raster baseline: GPU 0.35 ms (9070 XT) vs 0.9 ms (laptop) ≈ 2.6×, FFT passes ≈ 3.5×; the main PC is CPU-bound at
+  this point. (2026-11-23, "M0 task 13, round 2")
+
+### RC-0 – 2D radiance cascades toy (main PC)
+- RC's cost **does not grow with the number of lights; it drops** (17.7 ms at 2 lights → 9.4 ms at 1,000), because
+  rays stop at the first hit and marching costs the marched length. (2026-11-26, "RC-0 step 7.1")
+- The bilinear fix costs **≈ 4× per cascade, independent of the scene** (4 marches per texel). (2026-11-26, "step 7.4")
+- t0 rule: leaks appear exactly on the interval rings when t0 is too big; cause = angular undersampling (ray gap at an
+  interval end ≈ tEnd · 2π / N, the same in every cascade). **Rule: t0 ≈ half the smallest feature.** The developer's
+  intuition ("the cascade jumps get bigger") was right where Claude's first answer was incomplete. (2026-11-26,
+  "step 6 round 6.3")
+- Bias near walls: lit side 2 px (= c0 spacing), far side 4–5 px (= c1 spacing), caused by **probes inside geometry**
+  blended into open pixels; same with the fix on or off. The 3D answer is probe relocation / zero weights (as DDGI).
+  Screenshots `rc0_bias_fix_off.png` / `rc0_bias_fix_on.png`. (2026-11-26, "step 7.3")
+- The last cascade is nearly free (starts outside the canvas) → fewer cascades would do; knowledge.md's "c5 costs
+  most" prediction was wrong and was corrected.
+
+### M1 – acceleration structures (main PC)
+- TLAS build 0.023 ms for the normal scene, 0.35 ms for 40,000 instances; helmet BLAS 1.72 MB for 15,452 triangles
+  ≈ 117 B per triangle. (2026-11-29, "M1 tasks 7–9 done")
+- Radeon Raytracing Analyzer only dumps TLASes that rays actually traverse (capture empty until the first RayQuery);
+  RRA 1.10 hangs on captures from a newer driver → use the matching suite. (2026-11-30, "M2 round 2c")
+
+### M2 – RayQuery debug views
+- Traced depth − raster depth < 1 mm over the whole helmet, including image edges. (2026-11-30, "M2 round 2c")
+
+### M3 – RGB reference path tracer (Cornell box)
+- White furnace: with a bounce cap, concave creases go dark (paths still bouncing add 0); at 1 bounce the furnace
+  image is ambient occlusion; at 256 bounces the helmet is essentially invisible. (2026-11-30, "M3 round 3c")
+- NEE vs BSDF-only: same image (region means within 0.34 %), **4–10× lower noise** (std 4.7–9.0 vs 22.7–47.6 at ~70
+  spp). One-sided emitters remove the firefly halo, room 2–4 % darker. (2026-11-30, "Checkpoint 4c+")
+- MIS (power heuristic) vs BSDF-only: means within 0.4 % at 24k/30k spp; noise std 4–10 vs 32–51 at ~85 spp.
+  Screenshots `PathTracing/Cornell/cornell_mis_compare.png` etc. (2026-11-30, "M3 round 4d: pieces 2 + 3")
+
+### GI track research
+- Surfel radiance cascades: no paper exists; only SRC-DGI (BUAS student project 2025, Vulkan/Slang) → candidate C3.
+  (2026-12-01, "GI track: surfel radiance cascades researched")
+- No published RC, DDGI, surfel, ReSTIR or NRC numbers on an RX 9070 XT or RTX 3070 → candidate C1.
+
+## 3. Decisions worth explaining in the paper (with the reason)
+
+| When | Decision | Why |
+|---|---|---|
+| 2026-11-18 | D2: inline RayQuery in compute first, DXR pipeline later | Simpler to learn; shared `.hlsli` code keeps a later DXR/SER port open |
+| 2026-11-18 | D9/D10: hero wavelength sampling, 4 wavelengths in a float4; Jakob–Hanika RGB → spectrum | Spectral water (dispersion, absorption) is the original motivation |
+| 2026-11-18 | D14: one CUDA-style source built as HIP (AMD) and CUDA (NVIDIA) DLLs | Main dev PC is AMD; vendor-only SDKs stay optional |
+| 2026-11-18 | D15: SHaRC first, then an own NRC | Learn the update/resolve/query shape on a simple cache before the neural one |
+| 2026-11-22 | Scope change: from "ocean renderer" to "learn + fairly compare real-time GI" | The developer's new goal; ocean items kept but off the critical path |
+| 2026-11-22 | G5: counter-based, replayable RNG from M3 | Reproducible runs; ReSTIR PT random replay needs it |
+| 2026-11-22 | Reprojection texture shared by all temporal passes | Same history decisions for every technique → fair comparison |
+| 2026-11-30 | Ocean postponed until before M5; test scenes (Cornell, Sponza) first | The developer wanted rendered, checkable output first |
+| 2026-12-02 | Two GI swap slots (bounce-1 source + path terminator), proposed | Screen-space RC and ReSTIR GI aren't queryable caches |
+
+## 4. Events and timeline (short)
+
+- 2026-11-18 research report + 18 decisions; branch `path-tracing`.
+- 2026-11-19 → 11-23 M0 done (Agility SDK, RenderCaps, panel, baselines).
+- 2026-11-23 → 11-26 RC-0 (2D cascades) built and measured.
+- 2026-11-26 → 11-29 M1 done (BLAS cache, TLAS per frame, AS in the render graph).
+- 2026-11-29 → 11-30 M2 tasks 1–2 (runtime DXC, RayQuery debug views); ocean tasks postponed.
+- 2026-11-30 M3 steps 1–4 (accumulation, bounces, white furnace, Cornell box, NEE, MIS).
+- 2026-12-01 surfel RC researched, M9c-rc added. 2026-12-02 PAPER milestone + this file added.
+
+## 5. Lessons learned (the developer's struggles and insights)
+
+- HLSL is case-sensitive: `Albedo` (constant 0.7) vs `albedo` made the white furnace fail. The furnace caught it at
+  once, which is why closed-form tests are worth writing. (M3 3c)
+- MIS: swapping the two pdfs in `PowerHeuristic` gave ≈ 2× direct light; using `bsdfPdf == 1.0` as a "camera ray"
+  marker was fragile; a NaN guard that returns 0 when EITHER pdf is 0 breaks the (1, 0) case. (M3 4d)
+- RC-0 t0 experiment: predict first, then look; the prediction ("bigger jumps") pointed to angular undersampling.
+- To add when each milestone ends: the Patroni "Where I struggled" cards.
+
+## 6. Figures already captured
+
+| File | Shows | Milestone |
+|---|---|---|
+| `T:\Projects\DX12\Resources\Screenshots\rc0_bias_fix_off.png`, `rc0_bias_fix_on.png` | RC-0 bias vs reference, with and without the bilinear fix | RC-0 |
+| `Resources/Screenshots/cornell_onesided_compare.png`, `cornell_ceiling_before_after.png` | NEE vs BSDF-only; one-sided vs two-sided emitters | M3 4c+ |
+| `T:\Projects\DX12\Resources\Screenshots\PathTracing\Cornell\cornell_mis_compare.png` (+ `_85spp`, `_24kspp`, `_sky`) | MIS vs BSDF-only at low and high spp | M3 4d |
+
+Tip for later figures: save the `.evscene` + seed next to each screenshot (or the EXR dump from M7 on), so the
+final figures can be re-rendered at paper quality.
+
+## 7. Open questions to answer before writing
+
+- Format / venue and length (PAPER step 1).
+- Which systems get a full implementation guide (C6).
+- Laptop rows still missing for RC-0 and M1 (needed for C1's two-GPU story).

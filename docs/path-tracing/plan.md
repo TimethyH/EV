@@ -53,6 +53,7 @@ tasks, and marks architecture parts as built, along with `build-log.md`.
 | `knowledge.md` | Tutor reference: theory, formulas, APIs, EV specifics, pitfalls, per-milestone guidance, sources |
 | `build-log.md` | What was done in each step, with results and measurements |
 | `performance.md` | Performance log: milestone baselines on both GPUs and before/after tables for every optimization |
+| `paper-notes.md` | Material for the final paper (PAPER milestone): candidate contributions, findings with numbers, decisions + why, events, lessons learned, figures captured. Updated after every step |
 | `research/00_report_2026-11-18.md` | The full research report (industry survey, theory primer, options per decision) |
 | `research/*.md` | Raw research notes with sources (see `research/README.md`) |
 
@@ -129,6 +130,7 @@ Every milestone ends in something visible and checkable. M0–M5 need no HIP/CUD
 | **M10** Own NRC | (a) CPU MLP fitting an image (backprop + Adam by hand); (b) same in HIP/CUDA; (c) offline fit of radiance records dumped from the tracer; (d) online NRC in EV via `.External()` (query + self-training records); (e) speed: fp16, fused layers, WMMA (RDNA 4) / Tensor Cores (3070); (f) compare against NVIDIA NRC SDK + tiny-cuda-nn on the 3070; (g) optional `dx::linalg` port | Loss curves; cache converges in ~8 frames; query+train ms; M8c row set vs every M9x technique and plain path tracing |
 | **O2** Optimize the real-time renderer | Second optimization phase over real-time mode, SHaRC and NRC: frame budget per pass (e.g. 16.6 ms / 33 ms targets at 1080p per GPU), async compute for the BLAS refit / NRC training, resolution and spp scaling, denoiser cost, NRC kernel speed | Frame-time budget table per GPU in `performance.md`; before/after per change |
 | M11 (optional) | DXR pipeline (+ SER via `HitObject::FromRayQuery` + `MaybeReorderThread` in raygen, only reorders on RTX 40+; compare with M5c's software sorting); ReSTIR PT (R4/R5, GI track); spectral sky; cluster-template ocean; caustics (photon pass / MNEE) | Speed-up per GPU; no regression |
+| **PAPER** (final step, added 2026-12-02) Write-up of the findings | A proper paper about the work: what was built, the GI comparison results (M9x report + M10 vs M9x), what was learned, and implementation guides for selected systems (which ones: decided at the time). Material is collected **from now on** in `paper-notes.md` (findings, decisions, events, lessons, figures), so nothing has to be remembered at the end. Steps: (1) pick the format/venue and the research question(s) from the candidate contributions in `paper-notes.md`; (2) outline; (3) re-run the final measurement matrix (`run_matrix.py`, both PCs, pinned drivers) so every number in the paper comes from one run; (4) figures from `.evscene` shots + EXR dumps (reproducible); (5) write the background, system, results, implementation-guide, lessons and limitations sections; (6) review pass + references | Every number traces to `performance.md` / a harness run; every figure can be regenerated from a saved scene + seed; each implementation guide is complete enough that a reader could rebuild that system; limitations and bias are stated honestly |
 
 ## GI techniques track (added 2026-11-22)
 
@@ -158,6 +160,18 @@ proposed default and can be changed.
 - **One HLSL interface** for caches: `RadianceCache_Query(x, n, ω, λ4)` + `RadianceCache_Update(...)`, and a panel toggle
   `None / SHaRC / DDGI / Surfels / Split RC / NRC`. Every place a path ends calls the same function, so techniques swap
   without touching the path loop.
+- **Two swap slots, not one** (proposed 2026-12-02, confirm at M8c): not every technique is a cache you can query at
+  any point, so the panel has two independent selectors.
+  1. **Bounce-1 diffuse source** (hybrid mode, a set of render-graph passes that writes one "diffuse indirect"
+     texture at the primary hits): `PT 1-bounce + denoiser` / `SPWI RC` (M8d, screen-space, no point query) /
+     `ReSTIR GI` (M8e, a sampling technique, not a cache) / `cache query` (any world cache below).
+  2. **Path terminator** (`RadianceCache_Query`, any vertex in world space): `None / SHaRC / DDGI / Surfels /
+     Split RC / NRC`.
+  Combinations are allowed (e.g. ReSTIR GI + SHaRC terminator, the M8e plan). Each technique registers its passes and
+  persistent textures (needs the persistent render-graph textures task + M8a bindless), and only the selected ones
+  are recorded, so an inactive technique costs no GPU time. Switching resets accumulation (scene version) and the
+  harness runs warm-up frames, because caches need time to converge. Per-technique denoiser settings are part of the
+  harness cell, so "RC + light denoise" vs "PT + full denoise" is compared at equal time.
 - **Two usage modes, measured separately**:
   1. **Terminator** (reference mode): paths stop after N = 1 or 2 bounces and read the cache. Metric: error vs the
      high-spp reference at equal time.
@@ -199,7 +213,7 @@ proposed default and can be changed.
 | R4/R5 (optional, M11) ReSTIR PT | Whole-path reservoirs, reconnection shift → hybrid shift (random replay, needs G5), pairwise MIS, ReSTIR PT Enhanced tricks | Glossy/refractive scenes vs R3; replay the Enhanced paper's per-step ablation on both GPUs |
 
 Proposed order: RC-0 after M0, before M1 (decided 2026-11-23) · R0/R1 next to M3/M4 · M7 (+ harness 1–3) · M8a · M8b (+ R2) · **M8c** · M8d · M8e ·
-M9 · M9b · M9r · M9c · (optional M9c-rc, M9r-b, M9d, M9e) · **M9x** · M10 · O2 · M11 (+ R4/R5).
+M9 · M9b · M9r · M9c · (optional M9c-rc, M9r-b, M9d, M9e) · **M9x** · M10 · O2 · M11 (+ R4/R5) · **PAPER**.
 
 Expectations from the research (published numbers, other GPUs; EV's numbers will be new — no RX 9070 XT or RTX 3070
 results exist for any of these):
