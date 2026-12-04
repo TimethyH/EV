@@ -18,8 +18,8 @@ static const uint ViewBarycentrics    = 5;
 static const uint ViewDepthDifference = 6;
 static const uint ViewNormal          = 7;
 static const uint ViewSky             = 8;
-static const uint ViewEnvWarp         = 9;  // M3 5b: the sky as SampleEnvironment sees it
-static const uint ViewEnvPdfCheck     = 10; // M3 5b: does the pdf match the map?
+static const uint ViewEnvWarp         = 9;
+static const uint ViewEnvPdfCheck     = 10;
 
 // Round 2c: both depths as VIEW depth = distance along the camera's forward axis (view-space z), in world units,
 // so the traced hit and the raster pixel can be subtracted.
@@ -68,26 +68,21 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
     }
     else if (ViewMode == ViewEnvWarp || ViewMode == ViewEnvPdfCheck)
     {
-        // M3 5b checks, no camera and no trace: the pixel's uv IS the pair of random numbers (ξ1, ξ2), so the screen
-        // shows what SampleEnvironment does to every possible pair.
+        // The pixel's uv is used as the random pair xi: no camera, no trace.
         const EnvSample envSample = SampleEnvironment(uv);
         if (envSample.pdf <= 0.0)
         {
-            color = float3(0.3, 0.0, 0.3); // dark purple = pdf 0 (not written yet, or an all-black sky)
+            color = float3(0.3, 0.0, 0.3); // dark purple = pdf 0
         }
         else if (ViewMode == ViewEnvWarp)
         {
-            // The sky at the picked direction. A good sampler hands bright parts (the sun) screen area in proportion
-            // to their weight, so the sun grows from a dot into a big patch and the dark ground shrinks.
+            // Bright parts get screen area ∝ their weight.
             color = SkyRadiance(envSample.direction);
         }
         else
         {
-            // Luminance / pdf is the one-sample estimate of ∫ Y dω, and that integral is exactly 2π²·w̄ (the map's
-            // Jacobian). The map stores Y·sin θ, so with the right pdf the ratio is ≈ 1 for EVERY sample.
-            // Read the sky at the map's own cube mip (1, ImportanceCubeMip in env_importance.hlsl).
-            // green = within 10 %, red = pdf too small (ratio > 1), blue = pdf too big (ratio < 1). A few red/blue
-            // pixels at the sun's rim are fine: the map is a texel average, the sky inside a texel is not.
+            // Y / pdf estimates ∫ Y dω = 2π²·w̄, so the ratio is ≈ 1 for every sample (cube mip 1 = the map's own).
+            // green = within 10 %, red = pdf too small, blue = pdf too big (a few at the sun's rim are fine).
             const float averageWeight = EnvImportance.Load(int3(0, 0, EnvImportanceTopMip));
             const float luminance = Luminance(Environment.SampleLevel(LinearClampSampler, envSample.direction, 1.0).rgb);
             const float ratio = luminance / (envSample.pdf * 2.0 * Pi * Pi * averageWeight);

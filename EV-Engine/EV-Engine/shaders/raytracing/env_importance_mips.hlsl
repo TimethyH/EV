@@ -1,10 +1,7 @@
-// M3 step 5a: one mip level of the environment's importance map from the level above it. The "Env Importance" pass
-// runs it once per level (512 → 256 → … → 1). Each texel = the average of its 4 children, so every level keeps the
-// same ratios as mip 0 and the last 1 × 1 level holds the average weight of the whole map.
-// Step 5b walks these levels from the top down to pick a texel (each step: one of 4 children, ∝ their weights).
+// One mip of the sky's importance map: each texel = the average of its 4 children, so the 1 × 1 mip = the average w̄.
 
 RWTexture2D<float> Destination : register(u0); // mip k
-RWTexture2D<float> Source      : register(u1); // mip k − 1 (twice as wide and high)
+RWTexture2D<float> Source      : register(u1); // mip k − 1
 
 [numthreads(8, 8, 1)]
 void main(uint3 dispatchThreadID : SV_DispatchThreadID)

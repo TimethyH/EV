@@ -1763,3 +1763,15 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   attributions, the `TODO(human)` of 5b (still open) and its guide comments until 5b passes review.
 - Laptop note: the developer moves the laptop's projects to `C:\Projects` (so EV at `C:\Projects\DX12\EV`). The
   Patroni MCP server there was configured for `C:\Buas\DX12\EV` only, so it needs adding again for the new path.
+
+## 2026-12-04 – M3 round 5b done (SampleEnvironment) + the owed comment cleanup
+- **5b (developer, reviewed):** `SampleEnvironment` in `pt_common.hlsli`: w̄ from mip 9 (≈ 0 → pdf 0), mip walk from
+  mip 8 down to 0 (column ∝ (wA + wC) with xi.x, row inside it with xi.y, both rescaled to [0, 1)), what is left of xi
+  = a uniform point inside the texel → uv → `EquirectDirection`, `pdf = w_i / (w̄ · 2π² · sin θ)` (sin θ ≈ 0 → pdf 0).
+- **Cleanup (Claude), the one owed since the WIP push:** `TODO(human)` + guide comments removed; comments of 5a + 5b
+  cut to one-liners in `pt_common.hlsli`, `pt_debug.hlsl`, `env_importance.hlsl`, `env_importance_mips.hlsl`,
+  `ocean_scene.h/.cpp`; PT Debug view names now "Env warp" / "Env pdf check". Source lines added at
+  `SampleEnvironment` (Clarberg et al. 2005 hierarchical sample warping; pbr-book 4ed "Image Infinite Lights" for the
+  pdf), both listed on the Resources board ("Sources used in EV's code"). All four PT shaders DXC-clean (cs_6_6);
+  C++ not built by Claude.
+- Still owed: the 5a image checkpoint; S9 / M3 boards for 5b. Next: 5c env NEE + MIS (`SkyOff` → false).

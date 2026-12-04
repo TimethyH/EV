@@ -47,13 +47,12 @@ namespace
             EmissiveLights, EnvImportance, Count };
     }
 
-    // M3 step 5a: the "Env Importance" pass (env_importance.hlsl + env_importance_mips.hlsl, one root signature).
+    // The "Env Importance" pass (env_importance.hlsl + env_importance_mips.hlsl share it).
     namespace EnvImportanceRoot
     {
         enum { Destination, Source, Environment, Count }; // u0 = mip being written, u1 = mip above it, t3 = sky cube
     }
-    // 512 × 512 equirectangular texels: about the sun's size (0.5°) per texel in θ, double that in φ. Must match the
-    // comment at EnvImportance in pt_common.hlsli. 10 mips = 512 … 1.
+    // ≈ the sun's size (0.5°) per texel in θ. Must match EnvImportanceSize in pt_common.hlsli.
     constexpr uint32_t g_envImportanceSize = 512;
     constexpr uint32_t g_envImportanceMips = 10;
 
@@ -117,7 +116,7 @@ namespace
 
     // ViewMode values, in pt_debug.hlsl's order.
     constexpr const char* g_ptDebugViews[] = { "UV", "Ray direction", "Hit / miss", "Depth", "Instance", "Barycentrics",
-        "Depth difference", "Normal", "Sky (M3 step 1)", "Env warp (M3 5b)", "Env pdf check (M3 5b)" };
+        "Depth difference", "Normal", "Sky (M3 step 1)", "Env warp", "Env pdf check" };
 }
 
 namespace
@@ -647,7 +646,7 @@ void Ocean::SetEnvironment(const std::shared_ptr<Texture>& panorama)
     m_specularIrradianceMap = specularIrradianceMap;
     m_diffuseCubemapSRV = diffuseCubemapSRV;
     m_specularCubemapSRV = specularCubemapSRV;
-    m_envImportanceDirty = true; // M3 5a: the path tracer's importance map follows the new sky
+    m_envImportanceDirty = true;
 
     m_unlitPSO->SetIBLTextures(m_diffuseCubemapSRV, m_specularCubemapSRV, m_brdfLUTSRV);
     m_displacementPSO->SetIBLTextures(m_diffuseCubemapSRV, m_specularCubemapSRV, m_brdfLUTSRV);
@@ -904,7 +903,7 @@ bool Ocean::LoadContent()
     m_pathTracerPSO = std::make_shared<OceanCompute>(app.GetShaderLibrary().LoadSource("path_tracer", L"cs_6_6"),
         ptDebugRootParameters, _countof(ptDebugRootParameters), &ptLinearClamp, 1);
 
-    // M3 step 5a: the importance map's two shaders share one root signature (u0, u1, t3 + the same sampler at s0).
+    // The importance map's two shaders share one root signature (u0, u1, t3 + the same sampler at s0).
     CD3DX12_DESCRIPTOR_RANGE1 envDestinationRange(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0); // u0
     CD3DX12_DESCRIPTOR_RANGE1 envSourceRange(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 1);      // u1
     CD3DX12_DESCRIPTOR_RANGE1 envCubeRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 3);        // t3, as in pt_common.hlsli
@@ -978,7 +977,6 @@ bool Ocean::LoadContent()
         D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     m_ptAccumulation = Application::Get().CreateTexture(accumulationDesc);
     m_ptAccumulation->SetName(L"PT Accumulation");
-    // M3 step 5a: the environment's importance map (built by the "Env Importance" pass, see RecordRenderGraph).
     auto envImportanceDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R32_FLOAT, g_envImportanceSize,
         g_envImportanceSize, 1, g_envImportanceMips, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     m_envImportance = Application::Get().CreateTexture(envImportanceDesc);
@@ -1241,7 +1239,7 @@ void Ocean::BindPathTracingResources(CommandList& commandList, const std::shared
     // The skybox's own cube view (TextureCube, all mips), the same one the raster Skybox pass samples.
     commandList.SetShaderResourceView(PtDebugRoot::Environment, 0, m_skyboxCubemapSRV,
         D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-    // M3 5: the importance map, all mips (its default SRV).
+    // The importance map, all mips.
     commandList.SetShaderResourceView(PtDebugRoot::EnvImportance, 0, m_envImportance,
         D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
 
@@ -1463,9 +1461,8 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
     const RGTexture specularIrradiance = rg.Import("Specular Irradiance", m_specularIrradianceMap);
     const RGTexture brdfLUT = rg.Import("BRDF LUT", m_brdfLUT);
 
-    // M3 step 5a: the path tracer's importance map of the sky. Built again only when the sky changed (SetEnvironment)
-    // or env_importance.hlsl was saved; every other frame the passes below just read it. Mip 0 from the cubemap, then
-    // each mip from the one above it (UAV barrier in between: mip k reads what the previous dispatch wrote).
+    // The sky's importance map: rebuilt only when the sky changed or env_importance.hlsl was saved. Mip 0 from the
+    // cubemap, then each mip from the one above it (UAV barrier in between).
     const RGTexture envImportance = rg.Import("Env Importance", m_envImportance);
     const uint64_t envShaderSerial = m_envImportanceShader->GetReloadSerial();
     if (m_envImportanceDirty || envShaderSerial != m_envImportanceShaderSerial)
@@ -1593,7 +1590,7 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
             .Read(tlas, RGAccess::AccelerationStructureRead) // UAV barrier after "Build TLAS"
             .Read(depth, RGAccess::NonPixelShaderRead)
             .Read(skyboxCubemap, RGAccess::NonPixelShaderRead) // miss = sky (M3 step 1)
-            .Read(envImportance, RGAccess::NonPixelShaderRead) // shared root signature has t5 (M3 5)
+            .Read(envImportance, RGAccess::NonPixelShaderRead) // shared root signature has t5
             .Write(ptDebug)
             .SideEffects()
             .Execute([this, ptDebug, depth](RGPassContext& context)
@@ -1626,7 +1623,7 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
             .Read(tlas, RGAccess::AccelerationStructureRead)
             .Read(depth, RGAccess::NonPixelShaderRead) // only because the shared root signature has t1
             .Read(skyboxCubemap, RGAccess::NonPixelShaderRead)
-            .Read(envImportance, RGAccess::NonPixelShaderRead) // env NEE picks sky directions with it (M3 5)
+            .Read(envImportance, RGAccess::NonPixelShaderRead)
             .Write(ptAccumulation) // read-modify-write: UAV
             .SideEffects()
             .Execute([this, ptAccumulation, depth, sampleCount](RGPassContext& context)
@@ -2138,7 +2135,7 @@ void Ocean::DrawPathTracingPanel()
     ImGui::Text("Samples per pixel: %u", m_ptSampleCount);
     ImGui::Text("Emissive lights: %u (%u triangles)", m_ptEmissiveLightCount, m_ptEmissiveTriangleCount);
     ImGui::Text("Env importance map: %u x %u, built %u x", g_envImportanceSize, g_envImportanceSize,
-        m_envImportanceBuilds); // M3 5a: Render Graph > Texture Viewer > "Env Importance" shows it
+        m_envImportanceBuilds);
     if (ImGui::Button("Reset accumulation"))
     {
         m_ptResetRequested = true;
