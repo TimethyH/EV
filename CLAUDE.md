@@ -20,8 +20,9 @@ EV is a DX12 C++ engine (static lib `EV-Engine`) with apps on top (`OceanRendere
 - Commit + push only when the developer asks; never commit `EV-Engine/imgui.ini`. No co-author line.
 
 ## Patroni boards (MCP server `patroni`)
-Laptop: configured for this repo only (`C:\Buas\DX12\EV`, also when started in `EV-Engine\`); main PC: sessions
-started in `T:\Projects` have the tools. Without Patroni tools → queue the update below instead. Ids (from `get_outline`, 2026-12-01; `get_outline` is
+Configured per PC in that PC's `~/.claude.json`. Laptop: sessions started in `C:\Projects` or in this repo
+(`C:\Projects\DX12\EV`, also `EV-Engine\`) have the tools. Main PC: sessions started in `T:\Projects` have the tools.
+Without Patroni tools → queue the update below instead. Ids (from `get_outline`, 2026-12-01; `get_outline` is
 ~54k characters, so use these or `search`):
 | Board | Id |
 |---|---|
