@@ -437,5 +437,11 @@
     <None Include="shaders\raytracing\pt_common.hlsli">
       <Filter>Resource Files</Filter>
     </None>
+    <None Include="shaders\raytracing\env_importance.hlsl">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\raytracing\env_importance_mips.hlsl">
+      <Filter>Resource Files</Filter>
+    </None>
   </ItemGroup>
 </Project>

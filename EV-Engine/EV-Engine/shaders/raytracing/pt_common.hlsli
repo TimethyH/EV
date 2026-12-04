@@ -51,6 +51,11 @@ struct EmissiveLight
 };
 StructuredBuffer<EmissiveLight> EmissiveLights : register(t4);
 
+// M3 step 5: the environment's importance map (env_importance.hlsl, rebuilt when the sky changes). 512 × 512
+// equirectangular (u = φ / 2π around +y, v = θ / π down from +y), R32_FLOAT, all 10 mips; each mip texel = the average
+// of its 4 children, so the 1 × 1 mip = the average weight. Env NEE picks directions with it (5b/5c).
+Texture2D<float> EnvImportance : register(t5);
+
 // The ray from the camera through point uv of the screen (0…1, y down), in world space. EV's matrices are multiplied
 // as mul(matrix, vector), like ocean_vertex.hlsl.
 RayDesc MakeCameraRay(float2 uv)
@@ -382,4 +387,68 @@ bool IsVisible(float3 from, float3 to)
     return rq.CommittedStatus() == COMMITTED_NOTHING;
 }
 
+// M3 step 5: the sky as a light.
+
+// The importance map's size (g_envImportanceSize in ocean_scene.cpp): 512 = 2^9, so mip 9 is the 1 × 1 average w̄.
+static const uint EnvImportanceSize = 512;
+static const uint EnvImportanceTopMip = 9;
+
+// How bright a colour looks to the eye (Rec. 709 / linear sRGB weights), on raw HDR values.
+float Luminance(float3 color)
+{
+    return dot(color, float3(0.2126, 0.7152, 0.0722));
+}
+
+// Map coordinates (u, v) → a unit direction. φ = 2π·u around +y, θ = π·v down from +y (v = 0 = straight up).
+// The ONE place this convention lives: env_importance.hlsl (building the map) and SampleEnvironment (using it) both call
+// it, so the two can't drift apart.
+float3 EquirectDirection(float2 uv)
+{
+    const float phi = 2.0 * Pi * uv.x;
+    const float theta = Pi * uv.y;
+    return float3(sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi));
+}
+
+// One direction towards the sky, picked in proportion to the importance map.
+struct EnvSample
+{
+    float3 direction; // unit, world space
+    float  pdf;       // per steradian (like everything MIS compares); 0 = nothing to sample (an all-black sky)
+};
+
+// Round 5b. xi = two random numbers in [0, 1) (passed in, not drawn here, so the PT Debug views can feed it the
+// screen position and show what the walk does to every (ξ1, ξ2)).
+EnvSample SampleEnvironment(float2 xi)
+{
+    EnvSample result = (EnvSample)0;
+
+    // TODO(human): round 5b, see Patroni S9 ④ "Round 5b". In this order:
+    //   1. w̄ = the 1 × 1 mip (EnvImportanceTopMip). 0 → return result (pdf 0: nothing to sample).
+    //   2. The mip walk: start at texel (0, 0) of the top mip, go down one mip per loop, 9 times, to mip 0.
+    //      Each level: the 4 children of the current texel (EnvImportance.Load(int3(x, y, mip))), pick the column
+    //      with xi.x, then the row inside that column with xi.y, and rescale the used number back to [0, 1).
+    //   3. The texel you end in + what is left of xi (a uniform point inside it) → uv.
+    //   4. direction = EquirectDirection(uv); pdf per sr from S9 ③ step 4 (which w_i? which θ?).
+    float upperSides = 2.0; // mip 9 = 1x1
+    int step = 1;
+    uint2 uv = 0;
+    float2 stepUV = xi;
+    float2 leftOver = 0.0;
+    for (int i = 9; i > 1; i--, step++)
+    {
+        upperSides = pow(upperSides, step);
+        stepUV = floor(stepUV / float2(upperSides, upperSides));
+        //leftOver = todo;
+    }
+    
+    float sample = EnvImportance.Load(int3(stepUV.xy, 0));
+    if (sample < 0.0001)
+    {
+        return result;
+    }
+
+    return result;
+}
+
 #endif
+

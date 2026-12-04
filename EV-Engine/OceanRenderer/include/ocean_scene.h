@@ -43,6 +43,7 @@ namespace EV
 	class RootSignature;
 	class Editor;
 	class Texture;
+	class Shader;
 }
 
 // struct DirectionalLight;
@@ -299,6 +300,16 @@ private:
 	uint32_t m_ptEmissiveLightCount = 0;              // M3 4a: instances in the emissive light list (panel)
 	uint32_t m_ptEmissiveTriangleCount = 0;           // M3 4a: their triangles together (panel)
 	bool     m_ptResetRequested = true;               // set by resize / the Reset button; read once per frame
+
+	// M3 step 5: the environment's importance map (t5 EnvImportance in pt_common.hlsli). Built by the "Env Importance"
+	// pass from the skybox cubemap: env_importance.hlsl writes mip 0, env_importance_mips.hlsl averages the rest.
+	std::shared_ptr<OceanCompute> m_envImportancePSO;      // env_importance.hlsl (runtime compiled)
+	std::shared_ptr<OceanCompute> m_envImportanceMipsPSO;  // env_importance_mips.hlsl
+	std::shared_ptr<EV::Shader>   m_envImportanceShader;   // to notice a hot reload of env_importance.hlsl (rebuild)
+	std::shared_ptr<EV::Texture>  m_envImportance;         // 512 × 512 R32_FLOAT, 10 mips, lives across frames
+	bool     m_envImportanceDirty = true;                  // SetEnvironment: the sky changed → build again
+	uint64_t m_envImportanceShaderSerial = 0;              // env_importance.hlsl's reload serial at the last build
+	uint32_t m_envImportanceBuilds = 0;                    // panel: how often it was built
 
 	// Everything the path tracer's image depends on, as of the last frame (M3 step 2b). A difference = start over.
 	struct PtSceneSnapshot

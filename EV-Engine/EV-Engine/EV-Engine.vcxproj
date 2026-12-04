@@ -164,6 +164,8 @@
     <None Include="shaders\raytracing\pt_debug.hlsl" />
     <None Include="shaders\raytracing\path_tracer.hlsl" />
     <None Include="shaders\raytracing\pt_common.hlsli" />
+    <None Include="shaders\raytracing\env_importance.hlsl" />
+    <None Include="shaders\raytracing\env_importance_mips.hlsl" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>

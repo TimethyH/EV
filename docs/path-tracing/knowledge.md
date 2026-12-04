@@ -2660,7 +2660,21 @@ left child / right child / parent box; `N_L, N_R` – triangles in each child; `
   shadow ray; 4c+ one-sided emitters: front = the side `cross(p1 − p0, p2 − p0)` points to, the same rule for
   emission on hit and for NEE's cosLight, like pbrt's `DiffuseAreaLight` without `twoSided`) + MIS with BSDF sampling
   (power heuristic); (5) env importance sampling + MIS, sun disk + point lights
-  (NEE); (6) GGX VNDF + lobe selection, material textures through the staged table; (7) RR + bounce cap; (8)
+  (NEE); **(2026-12-03, developer: S0 task 1 here** – glTF emissive strength + factor × emissive texture, drop the
+  round-3d-1 "texture → ignore colour" rule, `doubleSided` emitters; see plan.md "Bokšanský test scenes"**)**; (6) GGX
+  VNDF + lobe selection (diffuse vs specular, conductor Fresnel with F0 = base colour for metals), material textures
+  through the staged table (base colour sRGB, metal-rough linear, emissive) **incl. normal maps** (TBN from the mesh
+  TANGENT, glTF normal `scale`; shading normal vs geometric normal for offsets and leak checks); **(6b, added
+  2026-12-03) RGB dielectric BSDF**: Fresnel for dielectrics (exact, not Schlick, IOR from `KHR_materials_ior`),
+  reflect vs refract chosen by Fresnel probability, Snell + TIR, entering/leaving from the side of the normal (Whitted's
+  hollow sphere: inner surface normals point inward), radiance scaling by η² on refraction, smooth (delta) and rough
+  (Walter 2007 GGX BTDF with the generalized half vector and its Jacobian) versions, Beer–Lambert absorption over the
+  real path length from `attenuationColor`/`attenuationDistance` (`thicknessFactor` is a raster hint, ignored);
+  loader reads `AI_MATKEY_TRANSMISSION_FACTOR`, `REFRACTI` (fix the `== aiReturn_SUCCESS` bug first),
+  `VOLUME_ATTENUATION_*`; **delta lobes**: below an α threshold treat the lobe as a perfect mirror/refraction: no NEE
+  at that vertex, the BSDF sample's MIS weight is 1, pdf/BSDF cancel exactly (Whitted mirror + glass at α = 0, Cornell
+  and watch glass at 0.025 – decide threshold vs clamped α); test with **Walter Globe** (rough) and **Whitted** (smooth);
+  M5's water later reuses this BSDF spectrally; (7) RR + bounce cap (glass scenes need 32–48 bounces); (8)
   sampler upgrade (hash → blue noise + golden-ratio offset for the low dimensions, the step the developer knows from
   Bikker voxel part 4, §3.9 → Sobol/Owen); (9) panel: spp/frame, max bounces, sample count, reset, freeze, debug view.
   Side track from step (3) on: **M3-ref** (CPU BSDF/pdf tests + tiny CPU tracer) – write each BSDF's tests there before
@@ -2674,9 +2688,19 @@ left child / right child / parent box; `N_L, N_R` – triangles in each child; `
   env direction convention mismatch with `pano_to_cubemap_CS.hlsl`; missing sinθ in the env pdf; sRGB textures sampled
   without sRGB views (base colour must be linear); normal-map side flips; RR without dividing by q; correlated seeds
   (frame counter not incremented); fp16 accumulation; IBL intensity factor mismatch with raster; TDR on high spp → keep
-  1 spp/dispatch; `MaterialProperties` stride 140.
+  1 spp/dispatch; `MaterialProperties` stride 140. Step 6b (added 2026-12-03): forgetting the η² radiance scale (or
+  applying it on NEE/importance paths where it doesn't belong); IOR inverted when leaving (η = n_i / n_t flips); TIR
+  not handled → NaN from `sqrt` of a negative; the rough BTDF's half vector pointing into the wrong hemisphere; NEE
+  attempted on a delta vertex (always zero contribution, wasted shadow ray) or a delta pdf put into the power
+  heuristic; self-intersection offset along the wrong side (refracted rays leave through the BACK, offset along −N);
+  Beer–Lambert applied on rays travelling outside the medium; the stale `.assbin` cache hiding loader changes (delete it
+  after changing `ImportMaterial`).
 - **Read**: pbr-book 4ed chapters on Monte Carlo, sampling, reflection models, light transport I (path tracing)
-  ([pbr-book](https://pbr-book.org/4ed/)); Veach thesis ch. 9 (MIS) [U]; Heitz 2018 VNDF [U]; *Ray Tracing in One
+  ([pbr-book](https://pbr-book.org/4ed/)); for step 6b: pbr-book 4ed ch. 9 "Specular Reflection and Transmission",
+  "Dielectric BSDF" and "Rough Dielectric BSDF" sections [U section numbers], Walter, Marschner, Li, Torrance 2007
+  *Microfacet Models for Refraction through Rough Surfaces* (EGSR; §4 BTDF, §5 sampling + the half-vector Jacobian),
+  the Khronos `KHR_materials_transmission` / `_volume` / `_ior` specs; scenes + reference renders: Bokšanský's blog
+  posts (plan.md "Bokšanský test scenes"); Veach thesis ch. 9 (MIS) [U]; Heitz 2018 VNDF [U]; *Ray Tracing in One
   Weekend* series ([raytracing.github.io](https://raytracing.github.io/)) [U]; RTXPT source for structure; Bikker
   (the developer's own teacher, §2.9): [Probability theory for PBR 1](https://jacco.ompf2.com/2019/12/11/probability-theory-for-physically-based-rendering/)
   / [2](https://jacco.ompf2.com/2019/12/13/probability-theory-for-physically-based-rendering-part-2/) (MC, pdfs,

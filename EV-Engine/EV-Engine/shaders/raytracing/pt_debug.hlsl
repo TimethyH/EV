@@ -18,6 +18,8 @@ static const uint ViewBarycentrics    = 5;
 static const uint ViewDepthDifference = 6;
 static const uint ViewNormal          = 7;
 static const uint ViewSky             = 8;
+static const uint ViewEnvWarp         = 9;  // M3 5b: the sky as SampleEnvironment sees it
+static const uint ViewEnvPdfCheck     = 10; // M3 5b: does the pdf match the map?
 
 // Round 2c: both depths as VIEW depth = distance along the camera's forward axis (view-space z), in world units,
 // so the traced hit and the raster pixel can be subtracted.
@@ -63,6 +65,35 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
     else if (ViewMode == ViewRayDirection)
     {
         color = ray.Direction * 0.5 + 0.5; // −1…1 → 0…1 per axis
+    }
+    else if (ViewMode == ViewEnvWarp || ViewMode == ViewEnvPdfCheck)
+    {
+        // M3 5b checks, no camera and no trace: the pixel's uv IS the pair of random numbers (ξ1, ξ2), so the screen
+        // shows what SampleEnvironment does to every possible pair.
+        const EnvSample envSample = SampleEnvironment(uv);
+        if (envSample.pdf <= 0.0)
+        {
+            color = float3(0.3, 0.0, 0.3); // dark purple = pdf 0 (not written yet, or an all-black sky)
+        }
+        else if (ViewMode == ViewEnvWarp)
+        {
+            // The sky at the picked direction. A good sampler hands bright parts (the sun) screen area in proportion
+            // to their weight, so the sun grows from a dot into a big patch and the dark ground shrinks.
+            color = SkyRadiance(envSample.direction);
+        }
+        else
+        {
+            // Luminance / pdf is the one-sample estimate of ∫ Y dω, and that integral is exactly 2π²·w̄ (the map's
+            // Jacobian). The map stores Y·sin θ, so with the right pdf the ratio is ≈ 1 for EVERY sample.
+            // Read the sky at the map's own cube mip (1, ImportanceCubeMip in env_importance.hlsl).
+            // green = within 10 %, red = pdf too small (ratio > 1), blue = pdf too big (ratio < 1). A few red/blue
+            // pixels at the sun's rim are fine: the map is a texel average, the sky inside a texel is not.
+            const float averageWeight = EnvImportance.Load(int3(0, 0, EnvImportanceTopMip));
+            const float luminance = Luminance(Environment.SampleLevel(LinearClampSampler, envSample.direction, 1.0).rgb);
+            const float ratio = luminance / (envSample.pdf * 2.0 * Pi * Pi * averageWeight);
+            color = abs(ratio - 1.0) < 0.1 ? float3(0.1, 0.8, 0.2)
+                  : (ratio > 1.0 ? float3(1.0, 0.0, 0.0) : float3(0.0, 0.3, 1.0));
+        }
     }
     else
     {

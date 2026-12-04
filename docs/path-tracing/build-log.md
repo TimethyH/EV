@@ -1670,3 +1670,96 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
 - Follow-up (developer: "the headers used to have an overview, now it's just symbols"): no text was lost (the only
   removed line was the replaced §3 index row), but the legends sat between heading and overview → all 31 moved to the
   **end** of their section; the text order is the original again (checked: identical non-blank lines).
+
+## 2026-12-02 – Zorah track researched, Z0–Z10 added to the plan (Claude, asked)
+- Developer's goal: path trace NVIDIA's Zorah with meshlets / cluster LOD + geometry streaming, at a reasonable frame
+  rate (a challenge). Also asked: what is RTX Mega Geometry and does it belong in the plan; look at the Solis engine
+  (VrKosachev/Solis), which brought up the idea.
+- Deep research (6 parallel researchers + report): `research/followup_zorah_geometry_streaming.md`, raw notes in
+  `research/research_notes/Zorah geometry streaming and meshlets/` (Zorah asset, meshlets/DAG, RT of huge geometry +
+  Mega Geometry, streaming/IO, alternatives + learning path, Solis source read at 8a2fbec). Indexed in `research/README.md`.
+- Machine facts checked: 31.7 GB RAM (full-Zorah preprocessing needed 45–64 GB in NVIDIA's/zeux's tools → converter
+  must be mesh by mesh under a budget), T: 146 GB free (geometry-only v2 fits, textured v1 at ~200 GB doesn't).
+- Key findings: Assimp can't read Zorah (`EXT_meshopt_compression`); brute force ≈ 77 GB of BLAS on RDNA 4; only a
+  streamed cluster DAG fits; one distance-only "RT cut" for all rays, frozen while accumulating; Microsoft's DXR
+  Clustered Geometry + PTLAS **preview** (2026-10-28) is cross-vendor (RX 9000 + all RTX + WARP), so Mega Geometry's
+  idea is no longer NVIDIA-only; Solis rasterizes Zorah and its RT skips streamed meshes (design choice).
+- **Plan**: new section "Zorah track" in `plan.md`: Z0–Z6 core (retail DXR, both GPUs), Z7 optional DXR clusters +
+  PTLAS on an experiment branch ("expected" for the performance goal), Z8 texture streaming (needs disk), Z9 mesh-shader
+  raster (only for M8b), Z10 performance pass with targets (9070 XT ≤ 33 ms p95 at 1080p 1 spp 3 bounces, laptop
+  ≤ 50 ms). NVAPI Mega Geometry: not in the plan. No tutor entry yet.
+- Patroni: roadmap node "Zorah track" + track board with the findings, Mega Geometry explainer, options, Solis, targets,
+  and one node per Z milestone.
+
+## 2026-12-03 – M3 step 5 started: round 5a = the environment's importance map (plumbing by Claude)
+- **Why:** with the sky on, BSDF sampling finds the sun only by luck (a 0.5° disk = ~1/50,000 of the hemisphere), so
+  sky-lit scenes are full of fireflies. Step 5 samples the sky the way step 4 samples lamps: pick a direction ∝ how
+  bright the sky is there, shoot a shadow ray, combine with BSDF sampling by MIS (same PowerHeuristic).
+- **Design (Claude, explained in chat):** a 512 × 512 equirectangular importance map (u = φ/2π around +y, v = θ/π down
+  from +y) built on the GPU **from the cubemap the path tracer already samples**, so the importance map and the radiance
+  can't disagree about directions (the `pano_to_cubemap_CS.hlsl` mismatch pitfall no longer exists). Mips = averages of
+  4 children → step 5b picks a texel by walking the mips top-down (hierarchical sample warping, Clarberg et al. 2005;
+  RTXPT/Falcor do the same), no CPU CDF, no readback.
+- **Claude's plumbing:** `env_importance.hlsl` (mip 0: average of 4 × 4 sub-samples per texel, cube mip 1) with the
+  `ImportanceWeight(uv)` shell (returns 0); `env_importance_mips.hlsl` (2 × 2 average per level); both added to
+  EV-Engine.vcxproj as None items; `EnvImportance` t5 in pt_common.hlsli; ocean_scene: `EnvImportanceRoot` (u0, u1, t3,
+  s0), `m_envImportance` R32_FLOAT 512² × 10 mips, graph pass "Env Importance" (runs when `SetEnvironment` set
+  `m_envImportanceDirty` or env_importance.hlsl was hot reloaded; UAV barrier between mips), PtDebugRoot::EnvImportance
+  (t5) bound in `BindPathTracingResources`, both PT passes Read it, panel line "Env importance map: 512 x 512, built N x".
+  All 4 shaders compile with DXC 10.0.26100 (cs_6_6). C++ not built by Claude.
+- **TODO(human) 5a** (env_importance.hlsl `ImportanceWeight`): uv → θ, φ → direction (+y up) → radiance from cube mip
+  `ImportanceCubeMip` → luminance (Rec. 709) → × sin θ. Checkpoint: Texture Viewer "Env Importance" = the sky in grey,
+  top + bottom rows fading to black, the sun the brightest spot; saving the file → "built" count +1.
+- Next rounds: 5b `SampleEnvironment` (mip walk + pdf), 5c env NEE + MIS on a miss (+ `EquirectUv` inverse), 5d sun
+  disk / point lights (ask SKY now-or-skip). Patroni not updated (another session is using it; owner asked).
+
+## 2026-12-03 – Bokšanský test scenes added + plan change: S0 task 1 → step 6 → new step 6b (RGB glass) (Claude, asked)
+- **Scenes** (CC0, https://boksajak.github.io/): Cook-Torrance Watch (original + modern), Whitted Spheres, Walter Globe,
+  Cornell Box 2026, downloaded to `EV-Engine/assets/<scene>/` (git-ignored). Per-scene needs + reference settings:
+  plan.md "Bokšanský test scenes".
+- **Loader findings while getting them to load:** (1) embedded images (data URIs in 4 scenes, `bufferView` images in the
+  Cornell box) → Assimp names them `*N` → EV's `LoadTextureFromFile` throws "File not found"; unpacked offline to PNGs
+  as a stopgap (scripts were in the session scratchpad), the engine fix (S0 task 4) stays the developer's;
+  (2) the `.assbin` cache is used whenever it exists, never re-imported when the `.gltf` changes → stale caches deleted,
+  staleness check added to S0 task 4; (3) Cornell's `asset.version` "6.4" → Assimp `DeadlyImportError` → set to "2.0";
+  (4) `ImportMaterial` reads `AI_MATKEY_REFRACTI` without `== aiReturn_SUCCESS` (inverted, uninitialised IOR) → S0 7.
+- **Plan change (developer agreed):** after step 5 comes **S0 task 1** (glTF emissive strength + factor × emissive
+  texture; drop round 3d-1's "emissive texture → ignore colour" rule, which blacks out the Cornell 2026 pendant and the
+  watch LEDs; `doubleSided` emitters), then **step 6** (GGX + textures, normal maps now explicit), then **new step 6b**:
+  RGB dielectric BSDF (smooth + rough Walter 2007, Fresnel, TIR, η², Beer–Lambert from `KHR_materials_volume`) +
+  **delta lobes** (no NEE at a delta vertex, MIS weight 1), then step 7 (RR; glass scenes need 32–48 bounces). M5's water
+  will reuse 6b spectrally. S0 gained task 6 (glTF cameras → `recommended_camera`) and task 7 (the REFRACTI fix).
+  Optional, ask now-or-skip after 6/6b: anisotropic GGX, sheen, `KHR_materials_specular`, iridescence (→ M4).
+- Updated: plan.md (M3 row, S0 row, new section), knowledge.md M3 (Order, Pitfalls, Read). Patroni: S0 board (heading; tasks 1, 4, 5 updated; new tasks 6 cameras
+  from files + 7 REFRACTI fix) and M3 board (task 6 text: after S0 task 1, then 6b RGB glass + delta lobes).
+
+## 2026-12-03 – M3 round 5a code passed; round 5b issued (SampleEnvironment + two PT Debug check views)
+- **5a review:** `ImportanceWeight` first had `x = cos θ · sin φ` (θ = 0 gave (sin φ, 1, 0); at the horizon (0, 0, sin φ)).
+  Fixed by the developer to `sin θ · cos φ`; the other 4 points (u → φ, v → θ from +y, cube mip 1, Rec. 709, × sin θ)
+  were right first time. Lesson: test any sphere formula at the pole + its length. A wrong map would only have added
+  noise (the pdf comes from the same map), so no image would ever have shown it. Image checkpoint still owed (needs
+  the one OceanRenderer rebuild; the map is under Render Graph → Resources → "Env Importance" → View, not under
+  Passes, since that pass only runs in frames that rebuild the map).
+- **Claude, for 5b:** `pt_common.hlsli` gained `EnvImportanceSize`/`EnvImportanceTopMip` (9), `Luminance`,
+  `EquirectDirection(uv)` (the developer's 5a formula moved into one shared place; env_importance.hlsl calls it),
+  `struct EnvSample { direction; pdf (per sr) }` and the `SampleEnvironment(float2 xi)` shell with the TODO(human).
+  `xi` is a parameter so `pt_debug.hlsl` can feed it the screen uv: new views 9 "Env warp (M3 5b)" (sky at the sampled
+  direction: bright parts get screen area ∝ weight) and 10 "Env pdf check (M3 5b)" (Y / (pdf · 2π² · w̄) ≈ 1 → green;
+  catches a wrong pdf formula, not a wrong walk frequency: that's what the warp view is for). Names added to
+  `g_ptDebugViews` in ocean_scene.cpp. All four shaders DXC-checked (cs_6_6); C++ not built.
+- **TODO(human) 5b:** w̄ from mip 9 (0 → pdf 0) → mip walk 9 levels (column with xi.x, row with xi.y, rescale) → uv →
+  `EquirectDirection` + `pdf = w_i / (w̄ · 2π² · sin θ)`.
+- Patroni: S9 ④ task card = round 5b + "My mistakes · step 5" card (the 5a bug); new F0 board "Angles: sin, cos +
+  directions on a sphere" on the M3 hub (developer asked: trig refresher, unit circle → side view (cos θ height, sin θ
+  ring radius) → top view → three.js 3D view + GLSL map shader on shared u/v dials → poles → traps → inverse with
+  atan2; 🔍 deep dives; F0.1–F0.6 + answer key).
+
+## 2026-12-04 – Work-in-progress push so the laptop has it (cleanup owed)
+- Pushed on the developer's request, to carry on from the laptop: M3 round 5a (importance map) + the open round 5b
+  task (`SampleEnvironment` with its `TODO(human)` in `pt_common.hlsli`), the env importance shaders, PT Debug views
+  9–10, the Zorah track docs and research, the Unifluids write-up, the 5a briefing. `EV-Engine/imgui.ini` stays out.
+- **CLEANUP OWED before the next push:** the developer asked to keep the explanation comments for now. The usual
+  pre-push cleanup was skipped, so cut the comments of finished tasks (5a and older) to a minimum then. Keep source
+  attributions, the `TODO(human)` of 5b (still open) and its guide comments until 5b passes review.
+- Laptop note: the developer moves the laptop's projects to `C:\Projects` (so EV at `C:\Projects\DX12\EV`). The
+  Patroni MCP server there was configured for `C:\Buas\DX12\EV` only, so it needs adding again for the new path.

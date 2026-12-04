@@ -17,10 +17,11 @@ EV is a DX12 C++ engine (static lib `EV-Engine`) with apps on top (`OceanRendere
 - **Paper tracking** (developer's request, 2026-12-02): the work ends in a paper (`plan.md` row PAPER). After every
   step, add what is paper-worthy to `docs/path-tracing/paper-notes.md` (finding + number + build-log pointer,
   decision + why, lesson, figure path). When a milestone ends, copy its "Where I struggled" cards in as lessons.
+- Commit + push only when the developer asks; never commit `EV-Engine/imgui.ini`. No co-author line.
 
 ## Patroni boards (MCP server `patroni`)
-Configured for this repo only (`C:\Buas\DX12\EV`, also when started in `EV-Engine\`); sessions started elsewhere
-have no Patroni tools → queue the update below instead. Ids (from `get_outline`, 2026-12-01; `get_outline` is
+Laptop: configured for this repo only (`C:\Buas\DX12\EV`, also when started in `EV-Engine\`); main PC: sessions
+started in `T:\Projects` have the tools. Without Patroni tools → queue the update below instead. Ids (from `get_outline`, 2026-12-01; `get_outline` is
 ~54k characters, so use these or `search`):
 | Board | Id |
 |---|---|
@@ -45,7 +46,6 @@ separate link chains mixes them up → place the lanes by hand with `move_items`
 ## Pending Patroni updates (do these first; remove each item once it's done)
 - None right now (M8d overview, GI-track "Two swap slots" and the Roadmap PAPER node were built 2026-12-02;
   PAPER board id `01a23698-2c5b-7645-b115-2347b5b4a2e1`).
-- Commit + push only when the developer asks; never commit `EV-Engine/imgui.ini`. No co-author line.
 
 ## Queued Claude tasks (run only when the developer says they're NOT developing)
 - **Persistent render-graph textures ("option C")**: `docs/tasks/persistent-render-graph-textures.md` – the graph
@@ -67,7 +67,8 @@ separate link chains mixes them up → place the lanes by hand with `move_items`
 | All raw research + the original report | `docs/path-tracing/research/` |
 | Older editor/IBL notes | `docs/editor-handoff.md`, `docs/render-graph.md` |
 
-GI-track milestones (RC-0, R0/R1, M8c–M8e, M9b/M9r/M9c, M9c-rc, M9x) are in `plan.md` but have **no tutor entry in
+GI-track milestones (RC-0, R0/R1, M8c–M8e, M9b/M9r/M9c, M9c-rc, M9x) and the Zorah track (Z0–Z10, `plan.md` "Zorah
+track", research `research/followup_zorah_geometry_streaming.md`) are in `plan.md` but have **no tutor entry in
 `knowledge.md` yet** – write one when the milestone comes up.
 
 ## Code map (by function – line numbers drift, search for the name)
