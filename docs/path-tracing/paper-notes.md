@@ -129,6 +129,7 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
 | `T:\Projects\DX12\Resources\Screenshots\rc0_bias_fix_off.png`, `rc0_bias_fix_on.png` | RC-0 bias vs reference, with and without the bilinear fix | RC-0 |
 | `Resources/Screenshots/cornell_onesided_compare.png`, `cornell_ceiling_before_after.png` | NEE vs BSDF-only; one-sided vs two-sided emitters | M3 4c+ |
 | `T:\Projects\DX12\Resources\Screenshots\PathTracing\Cornell\cornell_mis_compare.png` (+ `_85spp`, `_24kspp`, `_sky`) | MIS vs BSDF-only at low and high spp | M3 4d |
+| `Resources/Screenshots/PathTracing/Sun/cornell_sun_nee_0.27deg`, `_5deg`, `cornell_sun_mis_20deg_nee_on`, `_bsdf_only` | Sun as a cone light: disk size changes shadow softness, not brightness (f·L·cos/p = f·E·cos); sun NEE + MIS vs BSDF-only agree within 0.15/255 at 20° (build log 2026-12-06 5d-2b) | M3 5d |
 
 Tip for later figures: save the `.evscene` + seed next to each screenshot (or the EXR dump from M7 on), so the
 final figures can be re-rendered at paper quality.

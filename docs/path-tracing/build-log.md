@@ -1896,3 +1896,52 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
 - **Claude:** TODO + commented-out first try removed, one comment on the cos θ line; DXC clean; highlights cleared
   for both shaders.
 - Next: 5d-2 sun NEE + its MIS weight in the miss branch.
+## 2026-12-06 – 5d-1 committed + pushed 1bac84d; round 5d-2a issued (sun NEE, weight 1)
+- Before the push: view 12 / GetPtSunConstants comments cut to a minimum; EV highlights cleared.
+- **Owner's note after 5d-1:** struggled a lot; not yet confident with cos θ / sin θ logic or deriving a pdf → practice
+  added to the F0 board (steps 17–20 "a cone + its pdf", exercises F0.Q11–Q13 + F0.13–F0.17, ⑥b checks, answer key
+  "Cones + pdfs"); the owner practises later during an F0 review, progress goes on.
+- **5d-2 split:** 2a = sun NEE with weight 1 (the miss branch can't find the sun yet, so NEE is its only strategy →
+  already the right image); 2b = the miss branch finds the disk + MIS on both sides (PowerHeuristic(bsdfPdf, 1/Ω),
+  camera ray weight 1).
+- **Decided:** the sun is off in the white furnace and with SkyOff (SkyOff = no light from outside at all).
+- **Plumbing (Claude):** `UseSunNee` const + the `if (UseSunNee && !WhiteFurnace && !SkyOff)` block under env NEE;
+  TODO(human) 5d-2a inside it. DXC clean, hot reload only (no C++ change).
+- **Test setup:** Cornell box opens towards −z (camera at z = −17); default sun is at +z → set the Directional Light
+  Position ≈ (−100, 150, −300). Predictions P4–P7 on S9 (patch + sharp shadows; UseSunNee off → gone; radius 5° →
+  same brightness, softer edges since f·L·cos/p = f·E·cos; no visible disk for the camera until 2b).
+- Patroni: S9 section "5d-2a" at 1740,9320 + stepper board "5d-2a · Sun NEE, one small step at a time" (7 steps).
+## 2026-12-06 – M3 round 5d-2a DONE (sun NEE, weight 1) → verified by Claude
+- **Review rounds (2):** (1) `float f = albedo / Pi;` (float3 → float keeps only red: red wall would reflect the sun
+  grey, green wall near black; the same slip as 5c-2a); (2) ✓ `float3 f`. Everything else right first time (fresh
+  rng, the 3 tests, L = SunRadiance, ÷ pdf, added before `throughput *= albedo`, no weight).
+- **Verify (Claude, laptop, Release, Cornell box, Directional Light Position (−100, 150, −300) via Window > Light
+  Parameters):** P4 sunlit floor/green wall + sharp block shadows; P5 `UseSunNee = false` → sun gone (lit floor
+  185 → 105 of 255); P6 radius 5° → soft edges, same brightness (194 vs 190.5, ≈ 2 %: f·L·cos/p = f·E·cos).
+- **Screenshots:** `Resources/Screenshots/PathTracing/Sun/cornell_sun_nee_0.27deg`, `_off`, `_5deg`.
+- **Claude:** TODO removed; DXC clean; highlights cleared for path_tracer.hlsl.
+## 2026-12-06 – round 5d-2b issued (the sun in the miss branch + MIS on both sides)
+- **TODO(human) 5d-2b** at the end of the miss branch (after the sky): disk test (dot(dir, SunDirection) ≥
+  SunCosThetaMax, off in furnace / SkyOff), weight 1 at bounce 0 or `!UseSunNee`, else PowerHeuristic(bsdfPdf, 1/Ω);
+  add throughput · SunRadiance · w; plus × PowerHeuristic(sunSample.pdf, cos/π) on the sun NEE side. The disk test is
+  a cos comparison on purpose (practice for the angle weak spot).
+- **Numbers for the predictions:** real sun p_sun ≈ 14,700 → bounce-ray weight ≈ 5e-10 (NEE does all the work); 5° →
+  Ω = 0.0239, p = 41.8, w_bsdf ≈ 5e-5; 30° → Ω = 0.842, p = 1.19, w_bsdf ≈ 0.06 (only there would a missing NEE
+  weight show, ≈ 6 % too bright). Camera sees the disk ≈ 11 px wide at 45° FOV.
+- Patroni: S9 section "5d-2b" at 1740,10640 (P8–P11, S9.10, sky-vs-sun table) + stepper board (7 steps).
+## 2026-12-06 – M3 round 5d-2b DONE (the sun in the miss branch + MIS) → verified by Claude
+- **Review rounds (owner did the 7-step stepper, one step at a time):** `cos(dot(dir, SunDirection))` (the dot already
+  is cos θ); `SkyOff` without `!`; weight-1 case without `!UseSunNee` (sun NEE off → the bounce ray's sun gets
+  MIS-weighted with no partner = too dark); called `SampleSun` only for its pdf (a uniform cone's pdf is the constant
+  1/Ω); NEE side copied the miss side's `PowerHeuristic(bsdfPdf, 1/Ω)` (own pdf goes first, and `bsdfPdf` is the
+  previous bounce's) → final `PowerHeuristic(1/Ω, cosSurface/π)`.
+- **Verify (Claude, laptop, Release, Cornell box, Directional Light Position (−100, 150, −300)):** P8 sun patch as in
+  2a; P9 the camera sees the disk (sun moved to (−150, 60, 300) to get it in view; the camera pitches ≈ 4° down);
+  P10 radius 20°, sun NEE on (4,723 spp) vs `UseSunNee = false` (19,671 spp): six region means all within 0.15 of
+  255 (tall block 190.28 / 190.23, red wall R 133.42 / 133.27, floor R 172.69 / 172.58) → the two weights sum to 1.
+- **Test gotcha:** the capture helper's "Reset accumulation" click landed on the Sun disk checkbox in this panel
+  layout, so a first OFF run had the sun switched off (numbers = 2a's "sun off"); redone with the box ticked.
+- **Screenshots:** `Resources/Screenshots/PathTracing/Sun/cornell_sun_disk_visible`, `cornell_sun_mis_20deg_nee_on`,
+  `cornell_sun_mis_20deg_bsdf_only`.
+- **Claude:** TODO removed; `UseSunNee` restored to true after the A/B. Highlights cleared for path_tracer.hlsl.
+- Next: 5d-3 point lights (I / d², weight 1), then an open sun-lit scene, then "now or skip?" for the SKY milestone.

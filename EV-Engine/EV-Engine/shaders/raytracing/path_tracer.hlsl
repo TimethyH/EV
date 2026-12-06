@@ -31,6 +31,10 @@ static const bool UseNee = true;
 // the furnace sky is a light too, so the furnace checks the MIS weights.
 static const bool UseEnvNee = true;
 
+// Step 5d-2: sun NEE (a shadow ray to a point on the sun disk at every hit), MIS with the miss branch. The sun is a
+// light next to the sky (L = L_sky + L_sun); off in the white furnace and with SkyOff.
+static const bool UseSunNee = true;
+
 // What a ray that leaves the scene sees.
 float3 EnvironmentRadiance(float3 direction)
 {
@@ -100,6 +104,24 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                 float powerHeuristicWeight = PowerHeuristic(bsdfPdf, EnvironmentPdf(ray.Direction));
                 radiance += throughput * EnvironmentRadiance(ray.Direction) * powerHeuristicWeight;
             }
+
+            // Sun (5d-2b): a ray that leaves inside the sun disk sees the sun too, on top of the sky (L = L_sky + L_sun).
+            // MIS against sun NEE (pdf 1/Ω), the same pattern as the sky above.
+            float cosSun = dot(ray.Direction, SunDirection);
+            if (cosSun >= SunCosThetaMax && !SkyOff && !WhiteFurnace)
+            {
+                if (bounce == 0 || !UseSunNee)
+                {
+                    radiance += throughput * SunRadiance;
+                }
+				else
+				{
+	                float powerHeuristic = PowerHeuristic(bsdfPdf, 1.0 / ((2.0 * Pi) * (1.0 - SunCosThetaMax)) );
+                    radiance += throughput * SunRadiance * powerHeuristic;
+                }
+            }
+
+
             break;
         }
         float3 albedo = WhiteFurnace ? float3(1.0, 1.0, 1.0) : InstanceData[info.instanceID].baseColor.xyz;
@@ -169,6 +191,23 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                     float powerHeuristic = PowerHeuristic(envSample.pdf, cosSurface / Pi);
                     radiance += throughput * skyEstimate * powerHeuristic;
                 }
+            }
+
+            // Sun NEE (5d-2a): one direction on the sun disk per hit (SampleSun, pdf 1/Ω).
+            if (UseSunNee && !WhiteFurnace && !SkyOff)
+            {
+                SunSample sunSample = SampleSun(float2(RandomFloat(rng), RandomFloat(rng)));
+                bool validPdf = sunSample.pdf > 0.0;
+                float cosSurface = dot(surface.shadingNormal, sunSample.direction);
+                if (validPdf && cosSurface > 0 && IsVisibleDirection(OffsetRay(surface.position, surface.geometricNormal), sunSample.direction))
+                {
+                    float3 f = albedo / Pi;
+                    float3 L = SunRadiance;
+                    float3 sunEstimate = f * L * cosSurface / sunSample.pdf;
+                    float powerHeuristic = PowerHeuristic(1.0 / ((2.0 * Pi) * (1.0 - SunCosThetaMax)), cosSurface / Pi);
+                    radiance += throughput * sunEstimate * powerHeuristic;
+                }
+
             }
             // Emitted light leaves the surface, so it is added BEFORE this surface's albedo colours the throughput.
             throughput = throughput * albedo;
