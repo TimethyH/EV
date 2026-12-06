@@ -463,5 +463,31 @@ EnvSample SampleEnvironment(float2 xi)
     return result;
 }
 
+// M3 5c: how likely SampleEnvironment would have picked `direction` (unit, world space), per sr. A BSDF ray that leaves
+// the scene needs this for its MIS weight (the miss branch), just like EmissivePdfArea for a ray that hits a lamp.
+// = the inverse of EquirectDirection, then the same pdf formula as at the end of SampleEnvironment. 0 = never sampled.
+float EnvironmentPdf(float3 direction)
+{
+    float wAvg = EnvImportance.Load(int3(0, 0, EnvImportanceTopMip));
+	if (wAvg < 0.0001)
+    {
+        return 0.0;
+    }
+    // atan2(sin side, cos side): EquirectDirection has z = sinθ·sinφ, x = sinθ·cosφ. Result is in (−π, π] → wrap to [0, 2π).
+    float phi = atan2(direction.z, direction.x);
+    phi = phi < 0.0 ? phi + 2.0 * Pi : phi;
+    float u = phi / (2.0 * Pi);
+    float v = acos(clamp(direction.y, -1.0, 1.0)) / Pi;
+    uint texelX = clamp(u * EnvImportanceSize, 0u, EnvImportanceSize - 1);
+    uint texelY = clamp(v * EnvImportanceSize, 0u, EnvImportanceSize - 1);
+    if (sin(Pi * v) < 0.0001)
+    {
+        return 0.0;
+    }   
+    float w = EnvImportance.Load(int3(texelX, texelY, 0));
+    float pdf = w / (wAvg * 2.0 * Pi * Pi * sin(Pi * v));
+    return pdf;
+}
+
 #endif
 

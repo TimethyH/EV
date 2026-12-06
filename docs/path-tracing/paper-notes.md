@@ -108,6 +108,11 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
 - MIS: swapping the two pdfs in `PowerHeuristic` gave ≈ 2× direct light; using `bsdfPdf == 1.0` as a "camera ray"
   marker was fragile; a NaN guard that returns 0 when EITHER pdf is 0 breaks the (1, 0) case. (M3 4d)
 - RC-0 t0 experiment: predict first, then look; the prediction ("bigger jumps") pointed to angular undersampling.
+- Env importance sampling (M3 5b + 5c-1): the same unit slip twice, `sin(v)` with v in uv units instead of
+  sin(π·v), and the same precedence slip as 4d (`/ 2.0 * Pi`). An inverse mapping that "lands in [0, 1]" can still be
+  half a turn off (`(atan2/π + 1)·0.5`). What caught them: **round-trip debug views** (sample → pdf → ratio to the
+  inverse's pdf, coloured green/red/blue) that turn a silent pdf bug into a visible colour pattern. (build log
+  2026-12-06, "M3 round 5c-1 DONE")
 - To add when each milestone ends: the Patroni "Where I struggled" cards.
 
 ## 6. Figures already captured

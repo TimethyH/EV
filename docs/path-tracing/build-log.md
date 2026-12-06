@@ -1775,3 +1775,39 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   pdf), both listed on the Resources board ("Sources used in EV's code"). All four PT shaders DXC-clean (cs_6_6);
   C++ not built by Claude.
 - Still owed: the 5a image checkpoint; S9 / M3 boards for 5b. Next: 5c env NEE + MIS (`SkyOff` → false).
+
+## 2026-12-05 – M3 5a + 5b checks passed; round 5c-1 issued (EnvironmentPdf)
+- **Checks (developer, laptop, after one OceanRenderer rebuild):** Texture Viewer "Env Importance" (sky in grey, poles
+  fading to black, sun brightest), PT Debug "Env warp" (bright sky gets screen area) and "Env pdf check" (green): all
+  as predicted. 5a's image checkpoint is no longer owed.
+- **Step 5c split in two rounds:** 5c-1 = `EnvironmentPdf(direction)` (inverse of `EquirectDirection` + the same pdf
+  formula; the miss branch needs it for MIS), 5c-2 = env NEE at every hit (`PowerHeuristic(envPdf, cos/π)`, shadow ray
+  to infinity) + the miss weight `PowerHeuristic(bsdfPdf, envPdf)` after bounce 0, `SkyOff` → false, A/B + furnace.
+- **Claude's plumbing (5c-1):** `EnvironmentPdf` shell (returns 0) in `pt_common.hlsli` with the `TODO(human)`; PT Debug
+  view 11 "Env pdf round trip" (`SampleEnvironment(uv)` → ratio `EnvironmentPdf(direction) / pdf` → green within 2 %,
+  red too small, blue too big; whole screen red until written); name added to `g_ptDebugViews` (C++ change → needs a
+  rebuild for the combo entry). pt_debug, path_tracer, env_importance compile with DXC 10.0.26100 (cs_6_6).
+- **Developer asked** why atan2, which argument order, and how to decide sin vs cos → F0 board extended (Patroni was
+  down at first): steps 13–16 (atan's lost half + graph, DXC's atan2 expansion, the order recipe, an interactive top-view
+  explorer with atan / swapped-order ghosts, the sin-or-cos recipe + inverse ranges, a worked inverse with edge cases +
+  wrap graph), practice ⑤b (F0.Q7–Q10, F0.7–F0.12) + answers on the F0 answer key, 2 check-yourself ticks.
+- **Finding (checked in DXIL):** DXC expands `atan2(y, x)` into `atan(y / x)` + 4 `select`s; `x == 0 && y >= 0` → +π/2,
+  so HLSL `atan2(0, 0)` = **+π/2** (C++/JS: 0). F0 step 12 said 0 → corrected. Harmless at the poles (sin θ guard).
+
+## 2026-12-06 – M3 round 5c-1 DONE (EnvironmentPdf)
+- **Result (developer, laptop):** PT Debug view 11 "Env pdf round trip" all green; one column bottom-left with a red
+  dot followed by a blue one (≤ 5 px) = a sample on a texel edge rounding into the neighbour (darker → red, brighter
+  → blue), as predicted in the view's comment.
+- **Review rounds (6):** (1) rebuilt the direction from undefined `x, y` with a bare `( , , )` = HLSL's comma operator
+  (gives only the last value) — the input already is the direction; (2) `u = (atan2/π + 1)·0.5` lands in [0, 1] but
+  shifts φ by half a turn (+x → u 0.5): an inverse must undo the forward mapping, not just hit its range; (3) `acos`
+  of `normalize(dir.y)` (normalize of a scalar = ±1) → `clamp(…, −1, 1)`; (4) `atan2 / 2.0 * Pi` = (a/2)·π, same
+  precedence trap as 4d's `cosL / d2 * pdfA`, and no wrap of negative φ; (5) `phi = phi < 0 ? phi += 2π : phi` —
+  correct under HLSL 2021 (EV's DXC has no `-HV`), fragile under 2018 where `?:` evaluates both sides → `phi + 2π`;
+  (6) `sin(v)` with v in uv units instead of sin(π·v) (would have shown blue top, red bottom).
+- **Developer asked:** why `atan2(z, x)` not `(x, z)` (order = sin side, cos side, read off `EquirectDirection`), and
+  why atan2 at all rather than acos/asin (one-argument inverses cover half a circle and keep the sin θ factor; atan2
+  uses the ratio + both signs → full 360°; θ can use acos because it only spans 0…π).
+- **Claude:** TODO + instruction comments removed, one comment line on the atan2 order + wrap kept; `pt_debug.hlsl`
+  and `path_tracer.hlsl` DXC-clean (10.0.26100, cs_6_6).
+- Next: round 5c-2 = env NEE at every hit + miss-branch MIS weight, `SkyOff` → false, A/B + furnace.

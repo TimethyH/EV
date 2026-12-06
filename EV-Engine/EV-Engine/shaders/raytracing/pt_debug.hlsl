@@ -20,6 +20,7 @@ static const uint ViewNormal          = 7;
 static const uint ViewSky             = 8;
 static const uint ViewEnvWarp         = 9;
 static const uint ViewEnvPdfCheck     = 10;
+static const uint ViewEnvPdfRoundTrip = 11;
 
 // Round 2c: both depths as VIEW depth = distance along the camera's forward axis (view-space z), in world units,
 // so the traced hit and the raster pixel can be subtracted.
@@ -66,7 +67,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
     {
         color = ray.Direction * 0.5 + 0.5; // −1…1 → 0…1 per axis
     }
-    else if (ViewMode == ViewEnvWarp || ViewMode == ViewEnvPdfCheck)
+    else if (ViewMode == ViewEnvWarp || ViewMode == ViewEnvPdfCheck || ViewMode == ViewEnvPdfRoundTrip)
     {
         // The pixel's uv is used as the random pair xi: no camera, no trace.
         const EnvSample envSample = SampleEnvironment(uv);
@@ -78,6 +79,15 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
         {
             // Bright parts get screen area ∝ their weight.
             color = SkyRadiance(envSample.direction);
+        }
+        else if (ViewMode == ViewEnvPdfRoundTrip)
+        {
+            // 5c-1: direction → EnvironmentPdf must give back SampleEnvironment's own pdf (same texel → ratio 1).
+            // green = within 2 %, red = EnvironmentPdf too small (0, or a darker texel), blue = too big.
+            // A few dots on texel edges are fine (float rounding lands in the neighbour).
+            const float ratio = EnvironmentPdf(envSample.direction) / envSample.pdf;
+            color = abs(ratio - 1.0) < 0.02 ? float3(0.1, 0.8, 0.2)
+                  : (ratio < 1.0 ? float3(1.0, 0.0, 0.0) : float3(0.0, 0.3, 1.0));
         }
         else
         {

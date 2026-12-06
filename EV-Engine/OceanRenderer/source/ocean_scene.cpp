@@ -116,7 +116,7 @@ namespace
 
     // ViewMode values, in pt_debug.hlsl's order.
     constexpr const char* g_ptDebugViews[] = { "UV", "Ray direction", "Hit / miss", "Depth", "Instance", "Barycentrics",
-        "Depth difference", "Normal", "Sky (M3 step 1)", "Env warp", "Env pdf check" };
+        "Depth difference", "Normal", "Sky (M3 step 1)", "Env warp", "Env pdf check", "Env pdf round trip" };
 }
 
 namespace

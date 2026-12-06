@@ -45,8 +45,7 @@ Layout gotchas (2026-12-02): notes and tasks render taller than the `h` that `ad
 separate link chains mixes them up → place the lanes by hand with `move_items`.
 
 ## Pending Patroni updates (do these first; remove each item once it's done)
-- None right now (M8d overview, GI-track "Two swap slots" and the Roadmap PAPER node were built 2026-12-02;
-  PAPER board id `01a23698-2c5b-7645-b115-2347b5b4a2e1`).
+- None right now (the 2026-12-05 S9 / M3 / Resources items were done 2026-12-06 together with the 5c-1 review).
 
 ## Queued Claude tasks (run only when the developer says they're NOT developing)
 - **Persistent render-graph textures ("option C")**: `docs/tasks/persistent-render-graph-textures.md` – the graph
