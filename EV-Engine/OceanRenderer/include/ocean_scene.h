@@ -308,6 +308,26 @@ private:
 	// The 8 floats of the shader's Sun* constants (direction, cos θ_max, radiance, padding).
 	void GetPtSunConstants(float sun[8]) const;
 
+	// M3 5d-3: the path tracer's point lights (Light Parameters panel; the raster's m_pointLights are separate). Delta
+	// lights: zero size, so only NEE finds them; a bounce ray or the camera never hits one.
+	struct PtPointLightSettings
+	{
+		bool              enabled = true;
+		DirectX::XMFLOAT3 position = { -0.15f, 5.0f, -12.9f }; // the middle of cornellBox.evscene's box
+		DirectX::XMFLOAT3 color = { 1.0f, 1.0f, 1.0f };
+		float             intensity = 1.0f; // I in W/sr per unit of colour (≈ the ceiling lamp's power at 0.76)
+	};
+	std::vector<PtPointLightSettings> m_ptPointLights;
+	// StructuredBuffer<PointLight> in pt_common.hlsli, one per ENABLED light (32 bytes).
+	struct PtPointLight
+	{
+		DirectX::XMFLOAT3 position;  // world space
+		float             padding0;
+		DirectX::XMFLOAT3 intensity; // I = colour × intensity (W/sr): irradiance at distance d facing it = I / d²
+		float             padding1;
+	};
+	std::vector<PtPointLight> GetPtPointLights() const;
+
 	// The sky's importance map (t5 EnvImportance), built by the "Env Importance" pass from the skybox cubemap.
 	std::shared_ptr<OceanCompute> m_envImportancePSO;      // env_importance.hlsl: mip 0
 	std::shared_ptr<OceanCompute> m_envImportanceMipsPSO;  // env_importance_mips.hlsl: the other mips
@@ -316,6 +336,13 @@ private:
 	bool     m_envImportanceDirty = true;                  // set by SetEnvironment
 	uint64_t m_envImportanceShaderSerial = 0;              // reload serial at the last build
 	uint32_t m_envImportanceBuilds = 0;                    // panel counter
+
+	// SKY milestone (Hillaire 2020): the sky's lookup tables. Shaders in EV-Engine/shaders/sky, compiled at runtime.
+	std::shared_ptr<OceanCompute> m_skyTransmittancePSO;    // sky_transmittance.hlsl
+	std::shared_ptr<EV::Shader>   m_skyTransmittanceShader; // its reload serial triggers a rebuild
+	std::shared_ptr<EV::Texture>  m_skyTransmittanceLut;    // SKY-1: 256 × 64 RGBA32F, x = view zenith cos, y = height
+	bool     m_skyTransmittanceDirty = true;                // first frame
+	uint64_t m_skyTransmittanceShaderSerial = 0;            // reload serial at the last build
 
 	// Everything the path tracer's image depends on, as of the last frame (M3 step 2b). A difference = start over.
 	struct PtSceneSnapshot
@@ -326,6 +353,7 @@ private:
 		const void* environment = nullptr;                    // the skybox SRV object (SetEnvironment replaces it)
 		uint64_t shaderReloadCount = 0;                       // ShaderLibrary: +1 per recompile (path_tracer, pt_common)
 		float sun[8] = {};                                    // M3 5d: GetPtSunConstants
+		std::vector<PtPointLight> pointLights;                // M3 5d-3: GetPtPointLights
 	};
 	PtSceneSnapshot m_ptLastSnapshot;
 

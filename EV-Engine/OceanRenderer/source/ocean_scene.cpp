@@ -44,7 +44,7 @@ namespace
     namespace PtDebugRoot
     {
         enum { OutputUAV, Constants, Tlas, RasterDepth, InstanceVertices, InstanceIndices, InstanceData, Environment,
-            EmissiveLights, EnvImportance, Count };
+            EmissiveLights, EnvImportance, PointLights, Count };
     }
 
     // The "Env Importance" pass (env_importance.hlsl + env_importance_mips.hlsl share it).
@@ -55,6 +55,14 @@ namespace
     // ≈ the sun's size (0.5°) per texel in θ. Must match EnvImportanceSize in pt_common.hlsli.
     constexpr uint32_t g_envImportanceSize = 512;
     constexpr uint32_t g_envImportanceMips = 10;
+
+    // SKY milestone: the sky LUT passes (u0 = the LUT being written). Sizes must match sky_common.hlsli.
+    namespace SkyLutRoot
+    {
+        enum { Output, Count };
+    }
+    constexpr uint32_t g_skyTransmittanceLutWidth = 256; // view zenith cos
+    constexpr uint32_t g_skyTransmittanceLutHeight = 64; // height above the ground
 
     // Per instance (index = InstanceID), for fetching a hit's vertices: a fixed-size SRV table until the bindless heap
     // (M8a). Must match MaxRtInstances in pt_debug.hlsl.
@@ -106,10 +114,11 @@ namespace
         uint32_t frameIndex;  // +1 every frame: seeds the random numbers (M3)
         uint32_t sampleCount; // path tracer: samples already in the accumulation, 0 = reset (M3)
         uint32_t emissiveLightCount; // entries in EmissiveLights (M3 4a); the buffer itself always has >= 1
-        uint32_t padding[2];
+        uint32_t pointLightCount;    // entries in PointLights (M3 5d-3); the buffer itself always has >= 1
+        uint32_t padding;
         float sun[8]; // M3 5d: SunDirection, SunCosThetaMax, SunRadiance, padding (Ocean::GetPtSunConstants)
     };
-    // 48 DWORDs of root constants; with the other root parameters the signature uses 60 of its 64 DWORDs.
+    // 48 DWORDs of root constants; with the other root parameters the signature uses 62 of its 64 DWORDs.
     static_assert(sizeof(PtDebugConstants) == 192, "must match pt_common.hlsli's Constants");
 
     // What the Scene panel shows (Path Tracing panel).
@@ -898,6 +907,7 @@ bool Ocean::LoadContent()
     ptDebugRootParameters[PtDebugRoot::EmissiveLights].InitAsShaderResourceView(4); // t4: StructuredBuffer<EmissiveLight>
     CD3DX12_DESCRIPTOR_RANGE1 ptEnvImportanceRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 5); // t5: importance map, all mips
     ptDebugRootParameters[PtDebugRoot::EnvImportance].InitAsDescriptorTable(1, &ptEnvImportanceRange);
+    ptDebugRootParameters[PtDebugRoot::PointLights].InitAsShaderResourceView(6); // t6: StructuredBuffer<PointLight> (5d-3)
     const CD3DX12_STATIC_SAMPLER_DESC ptLinearClamp(0, D3D12_FILTER_MIN_MAG_MIP_LINEAR,
         D3D12_TEXTURE_ADDRESS_MODE_CLAMP, D3D12_TEXTURE_ADDRESS_MODE_CLAMP, D3D12_TEXTURE_ADDRESS_MODE_CLAMP);
     m_ptDebugPSO = std::make_shared<OceanCompute>(app.GetShaderLibrary().LoadSource("pt_debug", L"cs_6_6"),
@@ -920,6 +930,13 @@ bool Ocean::LoadContent()
     m_envImportanceMipsPSO = std::make_shared<OceanCompute>(
         app.GetShaderLibrary().LoadSource("env_importance_mips", L"cs_6_6"), envImportanceRootParameters,
         _countof(envImportanceRootParameters), &ptLinearClamp, 1);
+    // SKY-1: the transmittance LUT. Only u0: the atmosphere's values are constants in sky_common.hlsli for now.
+    CD3DX12_DESCRIPTOR_RANGE1 skyLutOutputRange(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0); // u0
+    CD3DX12_ROOT_PARAMETER1 skyLutRootParameters[SkyLutRoot::Count];
+    skyLutRootParameters[SkyLutRoot::Output].InitAsDescriptorTable(1, &skyLutOutputRange);
+    m_skyTransmittanceShader = app.GetShaderLibrary().LoadSource("sky_transmittance", L"cs_6_6");
+    m_skyTransmittancePSO = std::make_shared<OceanCompute>(m_skyTransmittanceShader, skyLutRootParameters,
+        _countof(skyLutRootParameters));
     // Committed resources start zeroed, as the shader expects.
     m_mipChainCounters = Application::Get().CreateBuffer(
         CD3DX12_RESOURCE_DESC::Buffer(m_oceanCascadesNumber * sizeof(uint32_t), D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS));
@@ -984,6 +1001,11 @@ bool Ocean::LoadContent()
         g_envImportanceSize, 1, g_envImportanceMips, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     m_envImportance = Application::Get().CreateTexture(envImportanceDesc);
     m_envImportance->SetName(L"Env Importance");
+    // SKY-1: 32-bit floats like Hillaire's high-quality setting (transmittance along the horizon gets very small).
+    auto skyTransmittanceDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R32G32B32A32_FLOAT, g_skyTransmittanceLutWidth,
+        g_skyTransmittanceLutHeight, 1, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+    m_skyTransmittanceLut = Application::Get().CreateTexture(skyTransmittanceDesc);
+    m_skyTransmittanceLut->SetName(L"Sky Transmittance LUT");
     ResizeViewport(m_editor->GetViewportWidth(), m_editor->GetViewportHeight());
 
     auto convolutionFence = computeQueue.ExecuteCommandList(computeCommandList);
@@ -1217,6 +1239,7 @@ bool Ocean::PathTracerSceneChanged()
     current.environment = m_skyboxCubemapSRV.get();
     current.shaderReloadCount = Application::Get().GetShaderLibrary().GetReloadCount();
     GetPtSunConstants(current.sun);
+    current.pointLights = GetPtPointLights();
 
     // Any byte different = changed. Matrices / instance descs have no ==, so memcmp; the instance bytes only when the
     // counts match (else memcmp would read past the shorter vector). Always store the new state, also when changed.
@@ -1228,6 +1251,10 @@ bool Ocean::PathTracerSceneChanged()
     changed |= current.environment != m_ptLastSnapshot.environment;
     changed |= current.shaderReloadCount != m_ptLastSnapshot.shaderReloadCount;
     changed |= memcmp(current.sun, m_ptLastSnapshot.sun, sizeof(current.sun)) != 0; // M3 5d: sun moved / resized
+    // M3 5d-3: a point light added, removed, moved or recoloured (same count first, as for the instances).
+    changed |= current.pointLights.size() != m_ptLastSnapshot.pointLights.size() ||
+        memcmp(current.pointLights.data(), m_ptLastSnapshot.pointLights.data(),
+            current.pointLights.size() * sizeof(PtPointLight)) != 0;
     m_ptLastSnapshot = std::move(current);
 
     return changed;
@@ -1316,6 +1343,15 @@ void Ocean::BindPathTracingResources(CommandList& commandList, const std::shared
     }
     commandList.SetComputeDynamicStructuredBuffer(PtDebugRoot::EmissiveLights, emissiveLights);
 
+    // M3 5d-3: the enabled point lights; the count goes to the shader before the placeholder is added (as above).
+    std::vector<PtPointLight> pointLights = GetPtPointLights();
+    const uint32_t pointLightCount = static_cast<uint32_t>(pointLights.size());
+    if (pointLights.empty())
+    {
+        pointLights.push_back({}); // a root SRV must point at something; PointLightCount = 0 skips the loop
+    }
+    commandList.SetComputeDynamicStructuredBuffer(PtDebugRoot::PointLights, pointLights);
+
     // The same camera as the raster passes this frame, so traced and raster images line up.
     PtDebugConstants constants = {};
     constants.inverseView = m_camera.GetInverseViewMatrix();
@@ -1326,8 +1362,28 @@ void Ocean::BindPathTracingResources(CommandList& commandList, const std::shared
     constants.frameIndex = m_ptFrameIndex;
     constants.sampleCount = sampleCount;
     constants.emissiveLightCount = m_ptEmissiveLightCount;
+    constants.pointLightCount = pointLightCount;
     GetPtSunConstants(constants.sun);
     commandList.SetCompute32BitConstants(PtDebugRoot::Constants, constants);
+}
+
+std::vector<Ocean::PtPointLight> Ocean::GetPtPointLights() const
+{
+    // Colour × intensity = I per channel; disabled lights are left out (the shader only loops over what it gets).
+    std::vector<PtPointLight> lights;
+    for (const PtPointLightSettings& settings : m_ptPointLights)
+    {
+        if (!settings.enabled)
+        {
+            continue;
+        }
+        PtPointLight light = {};
+        light.position = settings.position;
+        light.intensity = XMFLOAT3(settings.color.x * settings.intensity, settings.color.y * settings.intensity,
+            settings.color.z * settings.intensity);
+        lights.push_back(light);
+    }
+    return lights;
 }
 
 void Ocean::GetPtSunConstants(float sun[8]) const
@@ -1519,6 +1575,25 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
                 m_envImportanceDirty = false;
                 m_envImportanceShaderSerial = envShaderSerial;
                 ++m_envImportanceBuilds;
+            });
+    }
+
+    // SKY-1: the transmittance LUT, rebuilt only when sky_transmittance.hlsl or sky_common.hlsli was saved (the
+    // atmosphere itself doesn't change yet). Kept although nothing reads it yet: it writes an imported texture.
+    const RGTexture skyTransmittance = rg.Import("Sky Transmittance LUT", m_skyTransmittanceLut);
+    const uint64_t skyTransmittanceSerial = m_skyTransmittanceShader->GetReloadSerial();
+    if (m_skyTransmittanceDirty || skyTransmittanceSerial != m_skyTransmittanceShaderSerial)
+    {
+        rg.AddPass("Sky Transmittance LUT")
+            .Write(skyTransmittance)
+            .Execute([this, skyTransmittance, skyTransmittanceSerial](RGPassContext& context)
+            {
+                CommandList& commandList = context.GetCommandList();
+                m_skyTransmittancePSO->SetPipelineState(commandList);
+                commandList.SetUnorderedAccessView(SkyLutRoot::Output, 0, context.GetTexture(skyTransmittance), 0);
+                commandList.Dispatch((g_skyTransmittanceLutWidth + 7) / 8, (g_skyTransmittanceLutHeight + 7) / 8, 1);
+                m_skyTransmittanceDirty = false;
+                m_skyTransmittanceShaderSerial = skyTransmittanceSerial;
             });
     }
 
@@ -2117,6 +2192,38 @@ void Ocean::DrawLightParameters()
         ImGui::Text("Color");
         paramsChanged |= ImGui::ColorEdit4("##dirColor", &m_directionalLights[0].color.x,
             ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_PickerHueWheel);
+        ImGui::Unindent();
+    }
+
+    // M3 5d-3: the path tracer's point lights (the raster doesn't use these). Any change restarts the accumulation
+    // (PathTracerSceneChanged).
+    if (ImGui::CollapsingHeader("  Point Lights (path tracer only)", ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        ImGui::Indent();
+        if (ImGui::Button("Add point light"))
+        {
+            m_ptPointLights.push_back({});
+        }
+        for (size_t i = 0; i < m_ptPointLights.size(); ++i)
+        {
+            PtPointLightSettings& light = m_ptPointLights[i];
+            ImGui::PushID(static_cast<int>(i));
+            ImGui::Checkbox("##on", &light.enabled);
+            ImGui::SameLine();
+            ImGui::Text("Point light %zu", i);
+            ImGui::SameLine();
+            const bool remove = ImGui::SmallButton("Remove");
+            ImGui::DragFloat3("Position", &light.position.x, 0.01f);
+            ImGui::ColorEdit3("Colour", &light.color.x);
+            ImGui::DragFloat("Intensity", &light.intensity, 0.01f, 0.0f, 1000.0f);
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("I in W/sr per unit of colour: a surface at distance d facing the light gets E = I / d^2.");
+            ImGui::PopID();
+            if (remove)
+            {
+                m_ptPointLights.erase(m_ptPointLights.begin() + static_cast<std::ptrdiff_t>(i));
+                break; // the list changed under the loop; the rest is drawn next frame
+            }
+        }
         ImGui::Unindent();
     }
 }

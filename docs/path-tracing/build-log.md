@@ -1945,3 +1945,51 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   `cornell_sun_mis_20deg_bsdf_only`.
 - **Claude:** TODO removed; `UseSunNee` restored to true after the A/B. Highlights cleared for path_tracer.hlsl.
 - Next: 5d-3 point lights (I / d², weight 1), then an open sun-lit scene, then "now or skip?" for the SKY milestone.
+## 2026-12-06 – 5d-2 committed + pushed 5c13ac2; round 5d-3 issued (point lights)
+- **Plumbing (Claude, C++ → VS build needed):** the path tracer gets its own point lights (the raster's `m_pointLights`
+  stay separate): `Ocean::m_ptPointLights` + Path Tracing panel ("Add point light": enabled, position, colour,
+  intensity, Remove; a new light starts at (−0.15, 5.0, −12.9) = the middle of the Cornell box, 1.09 above the floor);
+  `GetPtPointLights` (enabled only, I = colour × intensity); root SRV t6 `StructuredBuffer<PointLight>` (32 B: position,
+  pad, intensity, pad; root signature 60 → 62 of 64 DWORDs); `PointLightCount` in the cbuffer's old padding (size stays
+  192 B); point lights in `PtSceneSnapshot` (any change resets the accumulation).
+- **Shader skeleton:** `if (!WhiteFurnace) for (lightIndex < PointLightCount) { PointLight pointLight = …; TODO(human) }`
+  after sun NEE. Decided: one shadow ray to EVERY point light (few lights, no random pick, no random numbers); weight 1
+  (a delta light: no bounce ray can hit it); stays on with SkyOff (inside the scene, like the lamp). DXC clean.
+- **Units:** I in W/sr; equal power to the ceiling lamp (Φ = π·L·A ≈ 9.6 → I = Φ/4π) at intensity ≈ 0.76.
+- Patroni: S9 section "5d-3" at 1740,12040 (what + why, P12–P15, S9.11, lamp/sun/point table) + stepper board
+  (7 steps); Resources ▶ NOW = 5d-3 + checklist rows for 5d-1 (F0 practice), knowledge §3.3, pbr-book §12.1.
+- **Owner's request:** the point-light UI belongs in Light Parameters → moved there (CollapsingHeader "Point Lights
+  (path tracer only)"); Window > Light Parameters.
+## 2026-12-06 – M3 round 5d-3 DONE (point lights) → verified by Claude
+- **Review rounds (3):** (1) shadow ray with `IsVisibleDirection` (copied from the sun block: runs past the light and
+  hits the ceiling → always blocked) + `float3 radiance = …` inside the `if` hid the path's `radiance` (the light was
+  added to a local); (2) `IsVisible(…, pointLight.position)` ✓, but the rename went to both sides of `+=`
+  (`lightRadiance += … * lightRadiance`); (3) ✓ `radiance += throughput * lambert * lightRadiance`. Right first time:
+  vector direction, d² before normalize, cos > 0 skip, float3 f, no pdf, no MIS. Naming tip given (E / irradiance,
+  cosSurface), left as is.
+- **Verify (Claude, laptop, Release built 20:19 = before the UI move, shader hot-reloaded; the owner's running EV):**
+  P13 no dot at the light; P12 sharp-edged lit areas. **Same-E test** (I/d² = 0.8 for both, white light at x 0.42 so
+  its wall spot is visible): I 0.05 at 0.25 from the back wall vs I 0.2 at 0.5 → spot centre 136.4 vs 140.1 of 255
+  (≈ equal; +3 % = 4× power → more bounce light); off the centre B is clearly brighter (116 vs 127, green wall G 93 vs
+  109). Back wall at world z ≈ −11.84 (OBJ z flipped on load).
+- **Screenshots:** `Resources/Screenshots/PathTracing/PointLights/cornell_point_I0.05_d0.25`, `_I0.2_d0.5`,
+  `cornell_point_blue_owner` (the owner's own blue light, I 5).
+- **Claude:** TODO removed; DXC clean; owner's light settings restored after the test; highlights cleared.
+- Next: an open sun-lit scene, then "now or skip?" for the SKY milestone.
+## 2026-12-06 – SKY milestone: "Do SKY now" (developer) + round SKY-1a issued (the medium)
+- **Decision:** asked now-or-skip after 5d-3 → **SKY now** (sky4k's bright area and the aimable sun disk don't match;
+  a physical sky fixes that for raster + PT). The open sun-lit closing check of step 5 moves to after SKY-4 (then the
+  sky and the sun agree). Then back to M3: S0 task 1 → 6 → 6b → 7.
+- **Old branch:** `origin/atmosphere-scatter` = one stub commit (AtmospherePSO + a 56-line ray–sphere test shader) on
+  a base from before the render graph → not merged; the developer's `RaySphereIntersect` moved into
+  `sky_common.hlsli` unchanged. Built on `path-tracing`.
+- **Values checked** against Hillaire's reference code (SetupEarthAtmosphere, RenderSkyCommon.hlsl): km units,
+  radii 6360 / 6460, Rayleigh (5.802, 13.558, 33.1)·10⁻³/km H 8, Mie σs 3.996·10⁻³ σt 4.44·10⁻³ H 1.2 g 0.8, ozone
+  (0.65, 1.881, 0.085)·10⁻³ tent 10–25–40 km, transmittance LUT 256×64 with Bruneton's mapping (ported verbatim).
+- **Plumbing (Claude, C++ → VS build):** ShaderLibrary also searches `EV-Engine/shaders/sky`; `sky_common.hlsli`
+  (constants, `MediumSample`, `RaySphereIntersect`, `UvToTransmittanceLutParams` / `TransmittanceLutParamsToUv`);
+  `sky_transmittance.hlsl` (for 1a: a density check view, R/G/B = Rayleigh/Mie/ozone density per row);
+  `m_skyTransmittanceLut` 256×64 RGBA32F + pass "Sky Transmittance LUT" (rebuilt on shader save; kept by the graph
+  because it writes an imported texture). DXC clean.
+- **TODO(human) SKY-1a:** `SampleMedium(h)` in `sky_common.hlsli`. Docs: plan.md "SKY milestone steps" (SKY-1a … 6),
+  knowledge.md §10 "SKY" tutor entry.

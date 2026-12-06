@@ -44,9 +44,17 @@ Layout gotchas (2026-12-02): notes and tasks render taller than the `h` that `ad
 "no overlap" while they touch → give long notes an explicit `h` and leave ~40 px gaps; a `flow` section with two
 separate link chains mixes them up → place the lanes by hand with `move_items`.
 
+## Work in progress (pushed unfinished on purpose)
+- 2026-12-06: round **SKY-1a** is pushed as a skeleton: `TODO(human) SKY-1a` in `SampleMedium` (`shaders/sky/sky_common.hlsli`)
+  still returns zeros, and `sky_transmittance.hlsl` writes the density *check view* instead of transmittance. The
+  developer continues it (probably on the dev PC). After the review passes: remove the TODO + instruction comments,
+  and in SKY-1b replace the check view with the real transmittance march. Resume point: last build-log entry + the
+  SKY course hub on Patroni (under the practice board).
+
 ## Pending Patroni updates (do these first; remove each item once it's done)
-- 2026-12-06: M3 milestone board (task 5 / step 5 card) + Resources ▶ NOW still say 5c → set to "5d-1 ✓ SampleSun,
-  NEXT 5d-2". S9 is already up to date (struggle + checks cards at the bottom of the "5d" section).
+- 2026-12-06: M3 milestone board (task 5 / step 5 card) still says 5c → set to "5d-1 + 5d-2 ✓ (5c13ac2), 5d-3 point
+  lights ✓, NOW the SKY milestone (open sun-lit scene check after SKY-4)". S9, S8, Roadmap, Resources ▶ NOW and the
+  SKY course (hub under the practice board) are up to date.
 
 ## Queued Claude tasks (run only when the developer says they're NOT developing)
 - **Persistent render-graph textures ("option C")**: `docs/tasks/persistent-render-graph-textures.md` – the graph

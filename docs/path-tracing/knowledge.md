@@ -2713,6 +2713,31 @@ left child / right child / parent box; `N_L, N_R` – triangles in each child; `
   and [lecture 13 bidirectional](https://ics-websites.science.uu.nl/docs/vakken/magr/2022-2023/slides/lecture%2013%20-%20bidirectional.pdf)
   (MIS; PDFs not opened by the research [U contents]).
 
+### SKY – physical atmosphere (Hillaire 2020), started 2026-12-06
+
+- **Goal**: the sky computed from the sun's direction (Rayleigh + Mie + ozone), so sky glow, sun colour and the sun
+  disk always agree; the same sky for raster and path tracer. Steps + checks: `plan.md` "SKY milestone steps".
+- **Teach first**: a participating medium (σs, σa, σt = σs + σa, units 1/km); density profiles (scale height:
+  ∫₀^∞ e^(−h/H) dh = H, so the vertical optical depth of a layer = σ·H); Beer–Lambert T = e^(−τ), τ = ∫σt ds;
+  single scattering (in-scatter = σs · phase · T_sun · E_sun, integrated along the view with T_view); phase functions
+  (Rayleigh 3/(16π)(1 + cos²θ), Mie Cornette–Shanks with g = 0.8); why LUTs (transmittance depends on 2 numbers only,
+  height + zenith cos, by symmetry); Hillaire's multiple-scattering approximation (infinite orders as a geometric
+  series 1/(1 − f_ms)).
+- **Files**: `EV-Engine/EV-Engine/shaders/sky/sky_common.hlsli` (constants, `SampleMedium`, `RaySphereIntersect`, LUT
+  mappings) + one `.hlsl` per LUT; `ocean_scene.cpp` (`SkyLutRoot`, PSOs next to the env importance ones, one
+  render-graph pass per LUT after "Env Importance", textures named "Sky … LUT" → visible in the Textures panel).
+- **Order**: SKY-1a medium → 1b transmittance → 2 multiple scattering → 3 sky view + raster sky → 4 path tracer →
+  5 aerial perspective → 6 time of day + validation.
+- **Verify**: hand numbers first (vertical transmittance (0.940, 0.868, 0.762) from τ = σR·8 + σM,ext·1.2 + σO·15);
+  LUT pictures; raster vs PT match; white furnace unchanged.
+- **Pitfalls**: km vs m (EV's world is metres); h measured from the GROUND, the LUT's viewHeight from the planet's
+  CENTRE; extinction must include Mie absorption + ozone (not only scattering); ozone density clamped to 0 outside
+  10–40 km; transmittance LUT stores only rays that reach the top (no ground hits); the sun's disk must not be counted
+  twice (sky LUT without the disk, disk added separately as now).
+- **Read**: Hillaire 2020 (EGSR) §4–5 + the reference code (github.com/sebh/UnrealEngineSkyAtmosphere,
+  `RenderSkyCommon.hlsl`, `SkyAtmosphereCommon.cpp` SetupEarthAtmosphere); Bruneton 2017 "Precomputed Atmospheric
+  Scattering: a New Implementation" (the LUT mapping); on-ramp: Scratchapixel "Simulating the Colors of the Sky".
+
 ### M3-ref – CPU reference bench
 
 Chosen by the developer on 2026-11-18, next to M3 (`plan.md`). Source: `research/followup_bikker_tinybvh.md` §4 (a).

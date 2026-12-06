@@ -31,12 +31,12 @@ ShaderLibrary::ShaderLibrary()
     m_moduleDirectory = executable.parent_path();
 
     // Executables are built into <solution>/x64/Debug, the shaders are in <solution>/<project>/shaders. The engine's
-    // runtime-only shaders (path tracer, M2) are in <solution>/EV-Engine/shaders/raytracing.
+    // runtime-only shaders are in <solution>/EV-Engine/shaders/raytracing (path tracer, M2) and .../sky (SKY milestone).
     std::filesystem::path directory = m_moduleDirectory;
     for (int depth = 0; depth <= g_sourceSearchDepth && !directory.empty(); ++depth)
     {
         for (const auto& candidate : { directory / executable.stem() / L"shaders", directory / L"shaders",
-                 directory / L"EV-Engine" / L"shaders" / L"raytracing" })
+                 directory / L"EV-Engine" / L"shaders" / L"raytracing", directory / L"EV-Engine" / L"shaders" / L"sky" })
         {
             std::error_code error;
             if (std::filesystem::is_directory(candidate, error))

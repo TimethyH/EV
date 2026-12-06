@@ -39,7 +39,8 @@ cbuffer Constants : register(b0)
     uint     FrameIndex;        // +1 every frame: seeds the random numbers
     uint     SampleCount;       // path tracer: samples already in the accumulation (0 right after a reset)
     uint     EmissiveLightCount; // M3 4a: entries in EmissiveLights (0 = no lights to sample)
-    uint2    Padding;
+    uint     PointLightCount;    // M3 5d-3: entries in PointLights (0 = none)
+    uint     Padding;
     // M3 5d: the sun disk (Path Tracing panel; direction = the Directional Light panel's "Position" seen from the origin).
     float3   SunDirection;      // unit, from a surface TOWARDS the sun's centre
     float    SunCosThetaMax;    // cos of the disk's angular RADIUS θ_max: a direction ω is on the disk if dot(ω, SunDirection) ≥ this
@@ -58,6 +59,17 @@ StructuredBuffer<EmissiveLight> EmissiveLights : register(t4);
 
 // The sky's importance map (env_importance.hlsl): 512² equirectangular, 10 mips, each texel = average of its 4 children.
 Texture2D<float> EnvImportance : register(t5);
+
+// M3 5d-3: the point lights (Light Parameters panel, Ocean::GetPtPointLights), enabled ones only. A point has no size:
+// it sends I (W/sr) into every direction, so a surface at distance d that faces it gets E = I / d².
+struct PointLight
+{
+    float3 position;  // world space
+    float  padding0;
+    float3 intensity; // I per colour channel (W/sr)
+    float  padding1;
+};
+StructuredBuffer<PointLight> PointLights : register(t6);
 
 // The ray from the camera through point uv of the screen (0…1, y down), in world space. EV's matrices are multiplied
 // as mul(matrix, vector), like ocean_vertex.hlsl.

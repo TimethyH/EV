@@ -6,7 +6,8 @@
 
 #include "pt_common.hlsli"
 
-// Every surface is Lambert with its instance's base colour + emission (3d); lights = the sky + emissive surfaces.
+// Every surface is Lambert with its instance's base colour + emission (3d); lights = the sky, the sun disk, emissive
+// surfaces and point lights.
 // Hot reload: edit and save.
 static const uint MaxBounces = 8; // path length cap (Russian roulette comes in step 7)
 
@@ -208,6 +209,27 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                     radiance += throughput * sunEstimate * powerHeuristic;
                 }
 
+            }
+
+            // Point lights (5d-3): NEE only, one shadow ray to EVERY point light (no random pick). A point has no size, so
+            // a bounce ray or the camera can never hit it: NEE is the only strategy → no MIS, weight 1. Point lights are
+            // inside the scene (like the lamp), so they stay on with SkyOff; off in the furnace, like lamp NEE.
+            if (!WhiteFurnace)
+            {
+                for (uint lightIndex = 0; lightIndex < PointLightCount; ++lightIndex)
+                {
+                    PointLight pointLight = PointLights[lightIndex];
+                    float3 toLight = pointLight.position - surface.position;
+                    float dSq = dot(toLight, toLight);
+                    float3 dirToLight = normalize(toLight);
+                    float cosLight = dot(surface.shadingNormal, dirToLight);
+                    if (cosLight > 0.0 && IsVisible(OffsetRay(surface.position, surface.geometricNormal), pointLight.position))
+                    {
+                        float3 lightRadiance = pointLight.intensity * cosLight / dSq;
+                        float3 lambert = albedo / Pi;
+                        radiance += throughput * lambert * lightRadiance;
+                    }
+                }
             }
             // Emitted light leaves the surface, so it is added BEFORE this surface's albedo colours the throughput.
             throughput = throughput * albedo;
