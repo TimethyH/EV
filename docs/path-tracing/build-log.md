@@ -1861,3 +1861,38 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
 - **Claude:** TODO removed, one comment on the weight + the De Morgan line kept; DXC clean; highlights cleared.
 - Next: 5d sun disk + point lights (first decide: sky4k contains a sun → "sun counted twice" pitfall, knowledge.md
   §3.8 bullet 3), plus an open test scene for env NEE noise.
+
+## 2026-12-06 – M3 step 5d planned; round 5d-1 issued (sun cone sampling)
+- **Decision (sun counted twice?):** Claude scanned `assets/sky4k.hdr` (4096 × 2048): brightest texel luminance 46.2 at
+  4.6° elevation, texels > 20 hold 0.0 % of the sky's power; a real sun in an HDR is 10⁴–10⁵ → sky4k has **no sun**, so
+  the analytic sun disk counts nothing twice. For a puresky HDR with a sun in it: untick "Sun disk" (clamping the
+  sun's pixels out of the map stays an option). Scanner: scratchpad `hdrsun.py` (pure Python, no numpy on the laptop).
+- **5d split:** 5d-1 `SampleSun(xi)` (uniform cone, pdf 1/Ω) → 5d-2 sun NEE + its MIS weight in the miss branch (the
+  sun as its own light next to the env map: L = L_sky + L_sun, each with its own pair of strategies) → 5d-3 point
+  lights (delta: NEE only, weight 1; needs a root SRV, the constants are full) → an open sun-lit test scene.
+- **Plumbing (Claude):** cbuffer +32 bytes (`SunDirection`, `SunCosThetaMax`, `SunRadiance`, padding; 192 bytes =
+  48 root DWORDs, signature now 60 of 64); `Ocean::GetPtSunConstants` (direction = +Position of the Directional
+  Light, L = colour · E / Ω with Ω from the same float cos θ_max the shader tests; 1 − cos θ_max is exact in float,
+  Sterbenz); Path Tracing panel: "Sun disk", "Sun radius (deg)" (0.2666), "Sun irradiance" (5); sun values in the
+  reset snapshot; PT Debug view 12 "Sun cone check" (unit length, inside the cone, pdf · Ω = 1, green gradient =
+  angle / θ_max). DXC clean (`path_tracer`, `pt_debug`). **C++ changed → rebuild OceanRenderer in VS.**
+- **TODO(human) 5d-1:** `SampleSun(float2 xi)` in pt_common.hlsli. Patroni: S9 section "5d · The sun disk" (math,
+  √ graph, predictions P1–P3, S9.8).
+
+## 2026-12-06 – M3 round 5d-1 DONE (`SampleSun`, uniform cone) → verified by Claude
+- **Developer asked for more guidance** (low-focus day) → Claude built a stepper board "5d-1 · SampleSun, one small
+  step at a time" (9 steps, a hand check per step, a colour → step troubleshooting card) linked from S9.
+- **Review rounds (3):** (1) first try before the stepper: `xi` fed through `RandomFloat` (a uint-seed hash, not a
+  0…1 value), `cos(ξπ)` (whole sphere, uniform in θ not in solid angle), float2 direction with `sin(ξ)` /
+  `sin φ · sin φ`, no world step, result never written (view 12 stays purple); pdf line already right;
+  (2) after the stepper: everything right except `cosTheta = (1 − ξ1)(1 − cos θ_max)` = only the "distance moved",
+  never starting at 1 (ξ1 = 0 → 1e-5 → θ ≈ 90°, all red); explained with cos θ_max = 0.9 table (1.0 → 0.9);
+  (3) ✓ `1 − ξ1 (1 − cos θ_max)`.
+- **Verify (Claude, laptop, Release, Cornell box loaded so the TLAS exists – view 12 needs a TLAS to run):** radius
+  0.2666° all green (banded near the centre, acos in float, as predicted); 10° all green, smooth √ξ1 ramp along x,
+  constant along y (φ); Sun disk off → flat purple (114, 0, 114) everywhere. No red / yellow / blue pixels.
+- **Screenshots:** `C:\Projects\DX12\Resources\Screenshots\PathTracing\Sun\` `sun_cone_check_0.27deg`,
+  `sun_cone_check_10deg`, `sun_cone_check_off`.
+- **Claude:** TODO + commented-out first try removed, one comment on the cos θ line; DXC clean; highlights cleared
+  for both shaders.
+- Next: 5d-2 sun NEE + its MIS weight in the miss branch.

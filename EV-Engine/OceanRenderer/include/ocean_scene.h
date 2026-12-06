@@ -301,6 +301,13 @@ private:
 	uint32_t m_ptEmissiveTriangleCount = 0;           // M3 4a: their triangles together (panel)
 	bool     m_ptResetRequested = true;               // set by resize / the Reset button; read once per frame
 
+	// M3 5d: the sun disk (D17), Path Tracing panel. Direction + colour: m_directionalLights[0].
+	bool  m_ptSunEnabled = true;
+	float m_ptSunRadiusDegrees = 0.2666f; // angular RADIUS (the real sun is ≈ 0.53° wide)
+	float m_ptSunIrradiance = 5.0f;       // E facing the sun, per unit of the light's colour
+	// The 8 floats of the shader's Sun* constants (direction, cos θ_max, radiance, padding).
+	void GetPtSunConstants(float sun[8]) const;
+
 	// The sky's importance map (t5 EnvImportance), built by the "Env Importance" pass from the skybox cubemap.
 	std::shared_ptr<OceanCompute> m_envImportancePSO;      // env_importance.hlsl: mip 0
 	std::shared_ptr<OceanCompute> m_envImportanceMipsPSO;  // env_importance_mips.hlsl: the other mips
@@ -318,6 +325,7 @@ private:
 		std::vector<D3D12_RAYTRACING_INSTANCE_DESC> instances; // transforms + BLAS addresses of every instance
 		const void* environment = nullptr;                    // the skybox SRV object (SetEnvironment replaces it)
 		uint64_t shaderReloadCount = 0;                       // ShaderLibrary: +1 per recompile (path_tracer, pt_common)
+		float sun[8] = {};                                    // M3 5d: GetPtSunConstants
 	};
 	PtSceneSnapshot m_ptLastSnapshot;
 

@@ -21,6 +21,7 @@ static const uint ViewSky             = 8;
 static const uint ViewEnvWarp         = 9;
 static const uint ViewEnvPdfCheck     = 10;
 static const uint ViewEnvPdfRoundTrip = 11;
+static const uint ViewSunCone         = 12;
 
 // Round 2c: both depths as VIEW depth = distance along the camera's forward axis (view-space z), in world units,
 // so the traced hit and the raster pixel can be subtracted.
@@ -98,6 +99,36 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
             const float ratio = luminance / (envSample.pdf * 2.0 * Pi * Pi * averageWeight);
             color = abs(ratio - 1.0) < 0.1 ? float3(0.1, 0.8, 0.2)
                   : (ratio > 1.0 ? float3(1.0, 0.0, 0.0) : float3(0.0, 0.3, 1.0));
+        }
+    }
+    else if (ViewMode == ViewSunCone)
+    {
+        // 5d-1: uv = xi. Purple = pdf 0 (sun off), yellow = not unit length, red = outside the cone, blue = pdf ≠ 1/Ω,
+        // else green = angle / θ_max (a √xi ramp along x).
+        const SunSample sunSample = SampleSun(uv);
+        const float cosAngle = dot(sunSample.direction, SunDirection);
+        const float solidAngle = 2.0 * Pi * (1.0 - SunCosThetaMax);
+        if (sunSample.pdf <= 0.0)
+        {
+            color = float3(0.3, 0.0, 0.3);
+        }
+        else if (abs(length(sunSample.direction) - 1.0) > 1e-3)
+        {
+            color = float3(1.0, 1.0, 0.0);
+        }
+        else if (cosAngle < SunCosThetaMax - 1e-6)
+        {
+            color = float3(1.0, 0.0, 0.0);
+        }
+        else if (abs(sunSample.pdf * solidAngle - 1.0) > 1e-3)
+        {
+            color = float3(0.0, 0.3, 1.0);
+        }
+        else
+        {
+            // Banded at the real sun's 0.27° (acos near 1 is coarse in float); smooth at 5–10°.
+            const float thetaMax = acos(SunCosThetaMax);
+            color = float3(0.05, saturate(acos(saturate(cosAngle)) / thetaMax), 0.05);
         }
     }
     else

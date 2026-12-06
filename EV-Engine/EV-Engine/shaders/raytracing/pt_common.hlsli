@@ -29,7 +29,7 @@ StructuredBuffer<InstanceInfo> InstanceData : register(t2);
 TextureCube<float4> Environment : register(t3);
 SamplerState LinearClampSampler : register(s0);
 
-// Same layout as PtDebugConstants in ocean_scene.cpp (160 bytes).
+// Same layout as PtDebugConstants in ocean_scene.cpp (192 bytes = 48 root DWORDs; the root signature has 64).
 cbuffer Constants : register(b0)
 {
     float4x4 InverseView;       // view space → world space
@@ -40,6 +40,11 @@ cbuffer Constants : register(b0)
     uint     SampleCount;       // path tracer: samples already in the accumulation (0 right after a reset)
     uint     EmissiveLightCount; // M3 4a: entries in EmissiveLights (0 = no lights to sample)
     uint2    Padding;
+    // M3 5d: the sun disk (Path Tracing panel; direction = the Directional Light panel's "Position" seen from the origin).
+    float3   SunDirection;      // unit, from a surface TOWARDS the sun's centre
+    float    SunCosThetaMax;    // cos of the disk's angular RADIUS θ_max: a direction ω is on the disk if dot(ω, SunDirection) ≥ this
+    float3   SunRadiance;       // L of every direction on the disk = E / Ω (E = irradiance facing the sun); 0 = sun off
+    float    SunPadding;
 };
 
 // M3 4a: every instance that gives off light (built on the CPU each frame, ocean_scene.cpp). NEE picks from this list.
@@ -506,6 +511,39 @@ float EnvironmentPdf(float3 direction)
     float w = EnvImportance.Load(int3(texelX, texelY, 0));
     float pdf = w / (wAvg * 2.0 * Pi * Pi * sin(Pi * v));
     return pdf;
+}
+
+struct SunSample
+{
+    float3 direction; // unit, world space, on the sun disk
+    float  pdf;       // per steradian; 0 = no sun
+};
+
+// A direction uniform per solid angle in the sun's cone (half-angle θ_max around SunDirection); pdf = 1/Ω.
+// xi passed in so PT Debug can feed it uv. pbr-book 4ed A.5.4 "Sampling Cones".
+SunSample SampleSun(float2 xi)
+{
+    SunSample result = (SunSample)0;
+    if (!any(SunRadiance > 0.0))
+    {
+        return result;
+    }
+
+    // cos θ linear in xi.x (1 at the centre → cos θ_max at the rim) = uniform per solid angle.
+    float cosTheta = 1.0 - (xi.x * (1.0 - SunCosThetaMax));
+    float sinTheta = sqrt(max(0.0,1.0 - cosTheta * cosTheta));
+    float phi = 2.0 * Pi * xi.y;
+    float3 localDir = float3(sinTheta * cos(phi), sinTheta * sin(phi), cosTheta);
+    float3 tangent;
+    float3 bitangent;
+    BuildOrthonormalBasis(SunDirection, tangent, bitangent);
+    float3 world = localDir.x * tangent + localDir.y * bitangent + localDir.z * SunDirection;
+    float solidAngle = (2.0 * Pi) * (1.0 - SunCosThetaMax);
+    float pdf = 1.0 / solidAngle;
+
+    result.direction = world;
+    result.pdf = pdf;
+	return result;
 }
 
 #endif

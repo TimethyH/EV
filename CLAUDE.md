@@ -45,7 +45,8 @@ Layout gotchas (2026-12-02): notes and tasks render taller than the `h` that `ad
 separate link chains mixes them up → place the lanes by hand with `move_items`.
 
 ## Pending Patroni updates (do these first; remove each item once it's done)
-- None right now (the 2026-12-05 S9 / M3 / Resources items were done 2026-12-06 together with the 5c-1 review).
+- 2026-12-06: M3 milestone board (task 5 / step 5 card) + Resources ▶ NOW still say 5c → set to "5d-1 ✓ SampleSun,
+  NEXT 5d-2". S9 is already up to date (struggle + checks cards at the bottom of the "5d" section).
 
 ## Queued Claude tasks (run only when the developer says they're NOT developing)
 - **Persistent render-graph textures ("option C")**: `docs/tasks/persistent-render-graph-textures.md` – the graph

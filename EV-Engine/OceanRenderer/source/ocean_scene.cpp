@@ -107,8 +107,10 @@ namespace
         uint32_t sampleCount; // path tracer: samples already in the accumulation, 0 = reset (M3)
         uint32_t emissiveLightCount; // entries in EmissiveLights (M3 4a); the buffer itself always has >= 1
         uint32_t padding[2];
+        float sun[8]; // M3 5d: SunDirection, SunCosThetaMax, SunRadiance, padding (Ocean::GetPtSunConstants)
     };
-    static_assert(sizeof(PtDebugConstants) == 160, "must match pt_common.hlsli's Constants");
+    // 48 DWORDs of root constants; with the other root parameters the signature uses 60 of its 64 DWORDs.
+    static_assert(sizeof(PtDebugConstants) == 192, "must match pt_common.hlsli's Constants");
 
     // What the Scene panel shows (Path Tracing panel).
     enum SceneView { SceneViewRaster, SceneViewPtDebug, SceneViewPathTracer };
@@ -116,7 +118,8 @@ namespace
 
     // ViewMode values, in pt_debug.hlsl's order.
     constexpr const char* g_ptDebugViews[] = { "UV", "Ray direction", "Hit / miss", "Depth", "Instance", "Barycentrics",
-        "Depth difference", "Normal", "Sky (M3 step 1)", "Env warp", "Env pdf check", "Env pdf round trip" };
+        "Depth difference", "Normal", "Sky (M3 step 1)", "Env warp", "Env pdf check", "Env pdf round trip",
+        "Sun cone check" };
 }
 
 namespace
@@ -1213,6 +1216,7 @@ bool Ocean::PathTracerSceneChanged()
     current.instances = m_rtInstances; // filled by OnRender before RecordRenderGraph
     current.environment = m_skyboxCubemapSRV.get();
     current.shaderReloadCount = Application::Get().GetShaderLibrary().GetReloadCount();
+    GetPtSunConstants(current.sun);
 
     // Any byte different = changed. Matrices / instance descs have no ==, so memcmp; the instance bytes only when the
     // counts match (else memcmp would read past the shorter vector). Always store the new state, also when changed.
@@ -1223,6 +1227,7 @@ bool Ocean::PathTracerSceneChanged()
     changed |= (changed == false) ? memcmp(current.instances.data(), m_ptLastSnapshot.instances.data(), current.instances.size() * sizeof(current.instances[0])) != 0 : changed;
     changed |= current.environment != m_ptLastSnapshot.environment;
     changed |= current.shaderReloadCount != m_ptLastSnapshot.shaderReloadCount;
+    changed |= memcmp(current.sun, m_ptLastSnapshot.sun, sizeof(current.sun)) != 0; // M3 5d: sun moved / resized
     m_ptLastSnapshot = std::move(current);
 
     return changed;
@@ -1321,7 +1326,24 @@ void Ocean::BindPathTracingResources(CommandList& commandList, const std::shared
     constants.frameIndex = m_ptFrameIndex;
     constants.sampleCount = sampleCount;
     constants.emissiveLightCount = m_ptEmissiveLightCount;
+    GetPtSunConstants(constants.sun);
     commandList.SetCompute32BitConstants(PtDebugRoot::Constants, constants);
+}
+
+void Ocean::GetPtSunConstants(float sun[8]) const
+{
+    // The raster passes light FROM "Position" towards the origin, so the sun itself sits in direction +Position.
+    XMFLOAT3 toSun;
+    XMStoreFloat3(&toSun, XMVector3Normalize(XMLoadFloat3(&m_directionalLights[0].position)));
+    const float cosThetaMax = cosf(XMConvertToRadians(m_ptSunRadiusDegrees));
+    // Ω from the same float cos the shader tests against (1 − cosThetaMax is exact in float: Sterbenz).
+    const float solidAngle = 2.0f * XM_PI * (1.0f - cosThetaMax);
+    // L = E / Ω: the irradiance E facing the sun, spread over the disk.
+    const float scale = (m_ptSunEnabled && solidAngle > 0.0f) ? m_ptSunIrradiance / solidAngle : 0.0f;
+    const XMFLOAT4& color = m_directionalLights[0].color;
+    const float values[8] = { toSun.x, toSun.y, toSun.z, cosThetaMax,
+        color.x * scale, color.y * scale, color.z * scale, 0.0f };
+    std::copy(values, values + 8, sun);
 }
 
 void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
@@ -2136,6 +2158,13 @@ void Ocean::DrawPathTracingPanel()
     ImGui::Text("Emissive lights: %u (%u triangles)", m_ptEmissiveLightCount, m_ptEmissiveTriangleCount);
     ImGui::Text("Env importance map: %u x %u, built %u x", g_envImportanceSize, g_envImportanceSize,
         m_envImportanceBuilds);
+    // M3 5d: the sun disk. Direction + colour come from the Directional Light panel. Turn it off for a sky HDR that
+    // already contains a sun (sky4k has none), or that sun is counted twice.
+    ImGui::Checkbox("Sun disk", &m_ptSunEnabled);
+    ImGui::DragFloat("Sun radius (deg)", &m_ptSunRadiusDegrees, 0.01f, 0.05f, 20.0f, "%.4f");
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Angular RADIUS. Real sun: 0.2666. A big disk (5-10) makes BSDF-only converge fast for A/B tests.");
+    ImGui::DragFloat("Sun irradiance", &m_ptSunIrradiance, 0.1f, 0.0f, 1000.0f);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("E facing the sun, x the light's colour. Radiance on the disk = E / solid angle.");
     if (ImGui::Button("Reset accumulation"))
     {
         m_ptResetRequested = true;
