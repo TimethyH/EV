@@ -25,6 +25,12 @@ static const bool SkyOff = false;
 // in step 3. Flip it to compare: both must converge to the SAME image, NEE with far less noise.
 static const bool UseNee = true;
 
+// Step 5c-2: true = env NEE (one shadow ray toward a sky direction picked by SampleEnvironment at every hit), combined
+// with the bounce ray that misses by MIS. false = the sky is only found by bounce rays, as before. Both must converge to
+// the SAME image; with a bright sun, env NEE has far less noise. Unlike lamp NEE it also runs in the white furnace:
+// the furnace sky is a light too, so the furnace checks the MIS weights.
+static const bool UseEnvNee = true;
+
 // What a ray that leaves the scene sees.
 float3 EnvironmentRadiance(float3 direction)
 {
@@ -82,7 +88,18 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
         HitInfo info = TraceScene(ray);
         if (info.hit == false)
         {
-            radiance += throughput * EnvironmentRadiance(ray.Direction);
+            // MIS (5c-2): env NEE at the last hit already added its share of this sky direction, so a bounce ray gets
+            // the other share. Weight 1 when no env NEE ran before it: the camera ray, or env NEE off (= NOT the env
+            // NEE block's condition, De Morgan: !(UseEnvNee && !SkyOff) = !UseEnvNee || SkyOff).
+            if (bounce == 0 || !UseEnvNee || SkyOff)
+            {
+                radiance += throughput * EnvironmentRadiance(ray.Direction);
+            }
+            else
+            {
+                float powerHeuristicWeight = PowerHeuristic(bsdfPdf, EnvironmentPdf(ray.Direction));
+                radiance += throughput * EnvironmentRadiance(ray.Direction) * powerHeuristicWeight;
+            }
             break;
         }
         float3 albedo = WhiteFurnace ? float3(1.0, 1.0, 1.0) : InstanceData[info.instanceID].baseColor.xyz;
@@ -134,6 +151,23 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                     float lightPdf = (sqLength * lightSample.pdfArea) / cosLight;
                     float powerHeuristicWeight = PowerHeuristic(lightPdf, neeBsdfPdf);
                     radiance += throughput * (albedo / Pi) * lightSample.emission * cosSurface * cosLight / (sqLength * lightSample.pdfArea) * powerHeuristicWeight;
+                }
+            }
+
+            // Env NEE (5c-2): one sky direction per hit, picked ∝ the importance map, MIS-weighted against the bounce ray.
+            // Unlike lamp NEE: the pdf is already per sr (no cosLight / d²), and the sky has no point to aim at.
+            if (UseEnvNee && !SkyOff)
+            {
+                EnvSample envSample = SampleEnvironment(float2(RandomFloat(rng), RandomFloat(rng)));
+                bool validPdf = envSample.pdf > 0.0;
+                float cosSurface = dot(surface.shadingNormal, envSample.direction);
+                if (validPdf && cosSurface > 0 && IsVisibleDirection(OffsetRay(surface.position, surface.geometricNormal), envSample.direction))
+                {
+                    float3 f = albedo / Pi;
+                    float3 L = EnvironmentRadiance(envSample.direction);
+                    float3 skyEstimate = f * L * cosSurface / envSample.pdf;
+                    float powerHeuristic = PowerHeuristic(envSample.pdf, cosSurface / Pi);
+                    radiance += throughput * skyEstimate * powerHeuristic;
                 }
             }
             // Emitted light leaves the surface, so it is added BEFORE this surface's albedo colours the throughput.

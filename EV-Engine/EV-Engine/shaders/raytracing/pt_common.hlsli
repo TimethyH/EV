@@ -385,6 +385,25 @@ bool IsVisible(float3 from, float3 to)
     return rq.CommittedStatus() == COMMITTED_NOTHING;
 }
 
+// M3 5c-2: the shadow ray for the SKY. The sky has no point to aim at, it's infinitely far away: true when nothing at
+// all lies along `direction` (unit) from `from` (already offset). Same flags as IsVisible.
+bool IsVisibleDirection(float3 from, float3 direction)
+{
+    RayDesc ray;
+    ray.Origin = from;
+    ray.Direction = direction;
+    ray.TMin = 0.0;
+    ray.TMax = 1e30;
+
+    RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES | RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH> rq;
+    rq.TraceRayInline(Scene, RAY_FLAG_NONE, 0xFF, ray);
+    while (rq.Proceed())
+    {
+        // nothing: all geometry is opaque
+    }
+    return rq.CommittedStatus() == COMMITTED_NOTHING;
+}
+
 // Must match g_envImportanceSize in ocean_scene.cpp. Mip 9 = the 1 × 1 average weight w̄.
 static const uint EnvImportanceSize = 512;
 static const uint EnvImportanceTopMip = 9;

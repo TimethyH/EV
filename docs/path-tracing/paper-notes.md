@@ -72,6 +72,11 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
 - MIS (power heuristic) vs BSDF-only: means within 0.4 % at 24k/30k spp; noise std 4–10 vs 32–51 at ~85 spp.
   Screenshots `PathTracing/Cornell/cornell_mis_compare.png` etc. (2026-11-30, "M3 round 4d: pieces 2 + 3")
 
+- Env NEE + MIS (laptop, RTX 3070 Ti Laptop): unbiased vs BSDF-only (converged means within 0.03/255 at 18k / 9.7k
+  spp); white furnace vanishes with env NEE on and off (≤ 0.33 %, 64 bounces). Cost ≈ 1.9× per sample (405 vs 216
+  spp/s, 1852×941, Cornell box), noise per sample only ≈ 13 % lower in the Cornell box (sky enters through the front
+  only) → env IS pays off in open, sun-lit scenes, not in closed rooms. (2026-12-06, "M3 round 5c-2b DONE")
+
 ### GI track research
 - Surfel radiance cascades: no paper exists; only SRC-DGI (BUAS student project 2025, Vulkan/Slang) → candidate C3.
   (2026-12-01, "GI track: surfel radiance cascades researched")
@@ -113,6 +118,8 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
   half a turn off (`(atan2/π + 1)·0.5`). What caught them: **round-trip debug views** (sample → pdf → ratio to the
   inverse's pdf, coloured green/red/blue) that turn a silent pdf bug into a visible colour pattern. (build log
   2026-12-06, "M3 round 5c-1 DONE")
+- MIS conditions: the "weight 1" side must be the exact negation of the NEE side's condition. `!a && b` instead of
+  `!a || b` (De Morgan) passed the furnace with NEE on and would only fail in the NEE-off A/B. (M3 5c-2b)
 - To add when each milestone ends: the Patroni "Where I struggled" cards.
 
 ## 6. Figures already captured

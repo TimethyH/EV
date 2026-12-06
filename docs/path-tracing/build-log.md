@@ -1811,3 +1811,53 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
 - **Claude:** TODO + instruction comments removed, one comment line on the atan2 order + wrap kept; `pt_debug.hlsl`
   and `path_tracer.hlsl` DXC-clean (10.0.26100, cs_6_6).
 - Next: round 5c-2 = env NEE at every hit + miss-branch MIS weight, `SkyOff` → false, A/B + furnace.
+- **Committed + pushed** `192db43` (imgui.ini left out).
+
+## 2026-12-06 – M3 round 5c-2a issued (env NEE)
+- **5c-2 split in two** (like 4c → 4d): 5c-2a = env NEE at every hit (MIS-weighted on the NEE side only), 5c-2b = the
+  miss-branch weight `PowerHeuristic(bsdfPdf, EnvironmentPdf(dir))` after bounce 0. Between them the sky is counted
+  twice on purpose → prediction: the white furnace turns BRIGHTER after 2a and vanishes again after 2b.
+- **Claude's plumbing:** `IsVisibleDirection(from, direction)` in `pt_common.hlsli` (shadow ray to TMax 1e30, same
+  flags as `IsVisible`); `UseEnvNee` const in `path_tracer.hlsl` (A/B switch; env NEE also runs in the furnace, since
+  the furnace sky is a light and checks the weights); empty `if (UseEnvNee && !SkyOff)` block with the
+  `TODO(human)` under the lamp NEE. `SkyOff` was already false. path_tracer + pt_debug DXC-clean (cs_6_6). Shader-only
+  change → hot reload, no rebuild.
+- **Patroni:** S9 task card → 5c-2a; S9 section "5c-2 · The sky in MIS" (two-strategy diagram, lamp-vs-sky NEE table,
+  🔮 P1–P4, S9.7 + answers on the S9 answer key).
+
+## 2026-12-06 – M3 round 5c-2a DONE (env NEE); round 5c-2b issued (miss weight)
+- **Result (developer):** white furnace BRIGHTER than the background = prediction P1 (the sky is counted twice: the
+  NEE share + the full miss term). DXC clean, no truncation warnings.
+- **Review rounds (3):** (1) asked what f · L · cos / pdf is (named it `what`) → the one-sample MC estimate of the
+  sky's direct light at this surface (`skyEstimate`); empty `if`s as "add nothing" (the add line still ran: negative
+  light below the surface, sky through walls) → one `if (pdf > 0 && cos > 0 && IsVisibleDirection(…))`;
+  `RandomFloat(rng1)` with a float as the `inout uint` state → constant second number for every pixel + billions
+  written back into rng1 (compiles silently); `float` for albedo/π, L and the estimate = red channel only (DXC
+  truncation warnings); (2) L + estimate still `float`; (3) ✓.
+- **Claude:** 2a TODO removed (one comment line kept: per-sr pdf, no aim point). 5c-2b `TODO(human)` in the miss
+  branch: weight 1 at bounce 0 or env NEE off, else `PowerHeuristic(bsdfPdf, EnvironmentPdf(ray.Direction))`.
+  Checkpoint: furnace vanishes again; then A/B `UseEnvNee` by Claude. S9: 5c-2a mistakes card, task card → 5c-2b.
+
+## 2026-12-06 – M3 round 5c-2b DONE (miss weight) → step 5c done; furnace + A/B by Claude
+- **Review rounds (3):** (1) weight-1 condition `!UseEnvNee && SkyOff`: the negation of `UseEnvNee && !SkyOff` must
+  flip the `&&` too (De Morgan) → with env NEE OFF the sky would still get only its w_bsdf share (too dark), invisible
+  in the furnace with env NEE on; (2) developer confused about what the condition means → explained as one question
+  ("did env NEE run at the hit before this ray?"; any reason to skip = `||`), offered one shared `EnvNeeOn` const;
+  (3) ✓ `bounce == 0 || !UseEnvNee || SkyOff` (De Morgan form, no shared const).
+- **Furnace (Claude, laptop, Release, Cornell box, MaxBounces 64 TEMP; 8-bit screen values, background 180.0):**
+  env NEE on: walls 179.48–179.55; env NEE off: 179.41–179.96 → the box vanishes in both (≤ 0.33 %). At
+  MaxBounces 8 the inside stays darker (the 3c bounce-cap effect, not an MIS bug). Before 5c-2b the developer saw
+  the furnace brighter (sky counted twice), as predicted.
+- **A/B real sky (sky4k, Cornell box, MaxBounces 8):** converged means (env NEE off 18,239 spp vs on 9,721 spp) agree
+  within 0.03 of 255 in every region (back wall, floor, red wall, small box, sky) → unbiased. Noise at low spp: small
+  box front std 6.08 @ 71 spp (off) vs 6.24 @ 51 spp (on) ≈ 13 % less noise per sample with env NEE; per second
+  env NEE is slower here: **~1.9× cost per sample** (405 vs 216 spp/s at 1852×941; extra shadow ray + 9-level walk).
+  The Cornell box is a weak test for env NEE (sky only enters through the open front, sky4k's sun is low and behind
+  clouds) → the noise win needs an open scene with a bright sun (S0 / 5d).
+- **Screenshots:** `C:\Projects\DX12\Resources\Screenshots\PathTracing\Cornell\` (laptop): `cornell_envnee_off_71spp`,
+  `cornell_envnee_on_51spp`, `cornell_envnee_off_18k`, `cornell_envnee_on_9.7k`, `furnace_64b_envnee_on/off`.
+- Capture helper: scratchpad `evcap.ps1` (start/termhide/click/dclick/resetshot/stats/close). Default scene has no
+  meshes in the TLAS (the ocean isn't traced yet) → File > Open Scene > `scenes/cornellBox.evscene`. Esc = Exit in EV.
+- **Claude:** TODO removed, one comment on the weight + the De Morgan line kept; DXC clean; highlights cleared.
+- Next: 5d sun disk + point lights (first decide: sky4k contains a sun → "sun counted twice" pitfall, knowledge.md
+  §3.8 bullet 3), plus an open test scene for env NEE noise.
