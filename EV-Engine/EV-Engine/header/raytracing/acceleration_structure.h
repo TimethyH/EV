@@ -56,11 +56,11 @@ namespace EV
         UINT64 scratchSize = 0;
     };
 
-    // Empty `instances` → no result (nothing to build).
+    // Empty `instances` gives no result (nothing to build).
     Tlas PrepareTlas(CommandList& commandList, const std::vector<D3D12_RAYTRACING_INSTANCE_DESC>& instances, TlasBuild& build);
     void RecordTlasBuild(CommandList& commandList, const Tlas& tlas, const TlasBuild& build, const std::shared_ptr<Buffer>& scratch);
 
-    // EV world matrix (row vectors) → DXR instance transform (3×4, column vectors).
+    // Converts the EV world matrix (row vectors) to the DXR instance transform (3×4, column vectors).
     void ToInstanceTransform(DirectX::FXMMATRIX world, float (&transform)[3][4]);
 
     // M1 task 3. One BLAS per mesh, built the first time the mesh is asked for and reused after that. Scenes own their

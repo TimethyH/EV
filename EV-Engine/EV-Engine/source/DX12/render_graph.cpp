@@ -675,7 +675,7 @@ void RenderGraph::ExecutePass(Pass& pass, const std::shared_ptr<CommandList>& co
 
         // The barrier below references the resource, so the command list must keep it alive until the GPU is done,
         // even when the pass then binds nothing (e.g. "Objects" with an empty scene). Otherwise replacing it during
-        // the frame (a new skybox → new irradiance maps) frees it inside an open list: debug layer error #921.
+        // the frame (a new skybox leads to new irradiance maps) frees it inside an open list: debug layer error #921.
         if (object)
         {
             cl.TrackResource(object->GetD3D12Resource());

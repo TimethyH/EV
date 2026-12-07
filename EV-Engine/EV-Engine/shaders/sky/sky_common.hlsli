@@ -17,13 +17,13 @@ static const float TopRadius    = 6460.0; // the top of the atmosphere, 100 km u
 static const float3 RayleighScattering  = float3(0.005802, 0.013558, 0.033100); // σs at the ground (1/km)
 static const float  RayleighScaleHeight = 8.0; // km: the density is exp(−h / 8), so 37 % (1/e) of the ground's at 8 km
 
-// Mie = aerosols (dust, haze, droplets). Grey (the same for every colour) and they absorb a little:
+// Mie = aerosols (dust, haze, droplets). Grey (the same for every color) and they absorb a little:
 // extinction = scattering + absorption (0.004440 = 0.003996 + 0.000444).
 static const float MieScattering  = 0.003996; // σs at the ground (1/km)
 static const float MieExtinction  = 0.004440; // σt at the ground (1/km)
 static const float MieScaleHeight = 1.2;      // km: the haze stays low
 
-// Ozone: absorbs only (no scattering), in a layer around 25 km; mostly green + red → the deep blue twilight sky.
+// Ozone: absorbs only (no scattering), in a layer around 25 km; mostly green + red, which causes the deep blue twilight sky.
 // Its density is a tent: 0 at 10 km, 1 at 25 km, 0 at 40 km.
 static const float3 OzoneAbsorption = float3(0.000650, 0.001881, 0.000085); // σa where the density is 1 (1/km)
 static const float  OzonePeakHeight = 25.0; // km
@@ -78,7 +78,7 @@ float2 RaySphereIntersect(float3 rayOrigin, float3 rayDirection, float3 spherePo
 // The transmittance LUT's mapping (Bruneton 2017, as in Hillaire's RenderSkyCommon.hlsl / SkyAtmosphereCommon.hlsl).
 // A texel ↔ (viewHeight = distance from the planet's CENTRE in km, viewZenithCos = cos of the angle between "up" and
 // the view direction). Only directions that reach the top of the atmosphere without hitting the ground are stored.
-// y: rho = the distance to the horizon point, 0 at the ground … H at the top → most rows go to the low, dense air.
+// y: rho = the distance to the horizon point, 0 at the ground … H at the top, so most rows go to the low, dense air.
 // x: d = the distance to the top along the view, d_min (straight up) … d_max (along the horizon).
 void UvToTransmittanceLutParams(float2 uv, out float viewHeight, out float viewZenithCos)
 {

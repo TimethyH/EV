@@ -78,13 +78,13 @@ re-grep before quoting them.
 D1 engine-core `raytracing` module with geometry providers · D2 DXR 1.1 inline RayQuery in compute, API-agnostic
 `.hlsli` · D3 Agility SDK retail ≥1.619 + newer DXC next to the exe · D4 staged fixed descriptor table (M1–M7), then
 persistent bindless heap (M8a) · D5 render-graph `.External()` pass around a shared fence · D6 compute-displaced
-513×513 ocean grid, `ALLOW_UPDATE` BLAS refit per frame + rebuild every N; frozen time → build once `PREFER_FAST_TRACE`
+513×513 ocean grid, `ALLOW_UPDATE` BLAS refit per frame + rebuild every N; frozen time means build once `PREFER_FAST_TRACE`
 · D7 reference mode auto-freezes ocean time + animated point light; scene-version counter resets accumulation · D8
 reference mode first, real-time later · D9 4 wavelengths in a `float4`, 360–830 nm, pbrt `SampleVisible`, terminate
 secondaries on dispersion · D10 Jakob–Hanika runtime table first, swappable HLSL interface (Peters later), film
 RGB/XYZ · D11 shared GGX+Lambert BSDF (VNDF) + spectral water material · D12 `IDenoiser`: OIDN first (HIP/CUDA/CPU),
 OptiX AOV second, accumulate-only fallback · D13 runtime DXC for engine PT shaders (hot reload) · D14 one CUDA-style
-source → `EV-Hip.dll` + `EV-Cuda.dll`, chosen by vendor ID + LUID · D15 SHaRC → own NRC (CPU → HIP → offline → online →
+source built into `EV-Hip.dll` + `EV-Cuda.dll`, chosen by vendor ID + LUID · D15 SHaRC first, then own NRC (CPU, then HIP, then offline, then online, then
 fast); NRC SDK / tiny-cuda-nn only as references · D16 capability-gated fallbacks · D17 HDR sky with importance
 sampling + sun disk (NEE+MIS) + point lights · D18 branch from `scene-save-load`, docs in `docs/path-tracing/`.
 
@@ -107,7 +107,7 @@ sampling + sun disk (NEE+MIS) + point lights · D18 branch from `scene-save-load
 | Capability | RX 9070 XT | RTX 3070 | WARP CI |
 |---|---|---|---|
 | DXR 1.1 inline RayQuery (`RaytracingTier ≥ 1_1`) | Yes [I] (DX12 Ultimate) | Yes [I] (since 2020) | Yes with **Microsoft.Direct3D.WARP NuGet ≥ 1.0.8**; inbox WARP: **yes on the main PC** (measured 2026-11-23: RT 1.1, SM 6.8, tier 3), CI runner image unverified ([NuGet WARP](https://www.nuget.org/packages/Microsoft.Direct3D.WARP)) |
-| Exact `RaytracingTier` reported | Unknown – may be 1.1 not 1.2 because OMM is not listed for AMD [U] → **query and log** | Unknown [U] → query and log | 1.0.18+: SM 6.9/DXR 1.2 |
+| Exact `RaytracingTier` reported | Unknown – may be 1.1 not 1.2 because OMM is not listed for AMD [U], so **query and log** | Unknown [U], so query and log | 1.0.18+: SM 6.9/DXR 1.2 |
 | Shader model with Agility 1.619+ | 6.9 with Adrenalin **26.2.1+** ([SM 6.9 retail](https://devblogs.microsoft.com/directx/shader-model-6-9-retail-and-more/)) | 6.9 with driver **595+**; "All RTX hardware" listed for SM 6.9 features | 6.9 (1.0.18+) |
 | SER (DXR 1.2) | API accepted, **does not reorder** | API accepted, **reorder is a no-op on RTX 20/30** ([SER post](https://devblogs.microsoft.com/directx/ser/)); query `D3D12_FEATURE_DATA_D3D12_OPTIONS22::ShaderExecutionReorderingActuallyReorders` (should be FALSE) | 1.0.21+: actually reorders |
 | OMM | Not listed by Microsoft | **Software-emulated** below RTX 40 (may be slower than any-hit alpha [U]) | 1.0.18+ |
@@ -115,14 +115,14 @@ sampling + sun disk (NEE+MIS) + point lights · D18 branch from `scene-save-load
 | HIP | Legacy **HIP SDK 7.2.x**: Runtime + SDK + ROCgdb ✅ for gfx1201 ([sys req](https://rocm.docs.amd.com/projects/install-on-windows/en/latest/reference/system-requirements.html)); ROCm Core SDK 10.1.0 also supports gfx1201 | – | – |
 | CUDA 13.5 | – | sm_86 fully supported; new 13.5 features need **R620+**, 13.x minor-version floor R580 ([CUDA 13.5 notes](https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html)) | – |
 | OptiX 9.1 denoiser | – (ZLUDA: OptiX "won't work", hobby project ([Phoronix](https://phoronix.com/news/ZLUDA-6-Released))) | Yes: Turing+, **R590+** ([OptiX download](https://developer.nvidia.com/designworks/optix/download)) | – |
-| OIDN 2.5.1 | HIP device (RDNA 4 since 2.3.3), Adrenalin **25.30.02.01+**; D3D12 buffer + fence import on Windows ([OIDN README](https://raw.githubusercontent.com/RenderKit/oidn/master/README.md)) | CUDA device, buffer + fence import | CPU device only (**CPU cannot import external memory** → needs a CPU copy path or stay accumulate-only) |
+| OIDN 2.5.1 | HIP device (RDNA 4 since 2.3.3), Adrenalin **25.30.02.01+**; D3D12 buffer + fence import on Windows ([OIDN README](https://raw.githubusercontent.com/RenderKit/oidn/master/README.md)) | CUDA device, buffer + fence import | CPU device only (**CPU cannot import external memory**, so it needs a CPU copy path or stay accumulate-only) |
 | NRD v4.18.0 | HLSL compute, AMD by inference [I] | Yes | Possibly (tiny resolutions) [U] |
 | SHaRC 1.8.3 | Yes ("any DXR GPU"; needs native fp16, SM 6.2+, `-enable-16bit-types`) | Yes | Possibly [U] |
-| NVIDIA NRC SDK v0.16.0 (RTXGI 2.9.0) | No | Yes (Turing+, Tensor Cores, "experimental", ships CUDA 13 runtime DLLs). Driver floor "617.42" is **not** in any current README/guide → unverified | No |
-| tiny-cuda-nn | No | Yes; FullyFusedMLP width 64 needs ~20 KB smem → fits sm_86 [I] | No |
+| NVIDIA NRC SDK v0.16.0 (RTXGI 2.9.0) | No | Yes (Turing+, Tensor Cores, "experimental", ships CUDA 13 runtime DLLs). Driver floor "617.42" is **not** in any current README/guide, so it is unverified | No |
+| tiny-cuda-nn | No | Yes; FullyFusedMLP width 64 needs ~20 KB smem, so it fits sm_86 [I] | No |
 | DLSS-RR (Streamline 2.14.16) | No | Yes | No |
 | FSR Ray Regeneration 1.2.1 / FSR Radiance Caching 0.9.0 | Yes (RDNA 4 only, SM 6.6, Win 11) | No | No |
-| Debugger for GPU compute | ROCgdb (HIP SDK 7.2, gfx120x only, single AMD GPU → disable iGPU) | Nsight VSE / cuda-gdb [T] | – |
+| Debugger for GPU compute | ROCgdb (HIP SDK 7.2, gfx120x only, single AMD GPU, so disable iGPU) | Nsight VSE / cuda-gdb [T] | – |
 
 Consequence (plan.md): everything traced and everything HLSL runs on both PCs; GPU compute is one source built twice;
 vendor extras are never required.
@@ -133,7 +133,7 @@ vendor extras are never required.
 |---|---|---|
 | RTX 3070 | OptiX 9.1 | R590+ |
 | | SM 6.9 / DXR 1.2 retail | 595+ (RTXPT wants 595.71+) |
-| | CUDA 13.5 new features, Nsight Graphics 2026.4 | **R620+** → install an R620-branch driver; it satisfies everything ([followup_rtx3070_optix](research/followup_rtx3070_optix.md)) |
+| | CUDA 13.5 new features, Nsight Graphics 2026.4 | **R620+**, so install an R620-branch driver; it satisfies everything ([followup_rtx3070_optix](research/followup_rtx3070_optix.md)) |
 | RX 9070 XT | SM 6.9 retail | Adrenalin 26.2.1+ |
 | | OIDN HIP | Adrenalin 25.30.02.01+ |
 | | ROCm Core SDK 10.1 | Adrenalin 26.10.41.05 named |
@@ -152,7 +152,7 @@ vendor extras are never required.
 | CUDA context, desktop/DWM | a few hundred MB each [U] | |
 | Ocean BLAS (524k tris) | ~31–42 MB [E] (60–80 B/tri) | [Gruen HPG 2020](https://highperformancegraphics.org/slides20/monday_gruen.pdf) |
 
-≈1.5–2 GB before scene geometry/textures → ~5–6 GB left [E]. Rules: compact static BLASes (~50 %), HALF4 interop
+≈1.5–2 GB before scene geometry/textures, which leaves ~5–6 GB left [E]. Rules: compact static BLASes (~50 %), HALF4 interop
 buffers, never run NRC and SHaRC together, track the budget with `IDXGIAdapter3::QueryVideoMemoryInfo` [T].
 At 1440p screen-sized items grow 1.78×; SHaRC does not.
 
@@ -215,15 +215,15 @@ COMMON, `resource.cpp:109`).
 **Resources** (`header/resources/*.h`): `Resource` ctor always does `CreateCommittedResource(DEFAULT,
 HEAP_FLAG_NONE, desc, COMMON)` (`resource.cpp:94-112`); the `ComPtr` ctor (114-123) wraps external objects (caller
 registers the state). `Buffer` (abstract), `VertexBuffer`, `IndexBuffer`; no SRV/UAV on buffers yet.
-`ShaderResourceView` accepts a null resource when a desc is given (`shader_resource_view.cpp:16-23`) → **a TLAS SRV
-through a descriptor table works with existing code**. A root SRV path would try to transition the AS → don't.
+`ShaderResourceView` accepts a null resource when a desc is given (`shader_resource_view.cpp:16-23`), so **a TLAS SRV
+through a descriptor table works with existing code**. A root SRV path would try to transition the AS, so don't.
 `Texture` views in `CreateViews` (`texture.cpp:242-360`), `Resize` recreates.
 
 **Descriptors** (biggest structural obstacle): CPU heaps in pages of 256 (`descriptor_allocator.h:20`), stale ones
 freed after `Present` (`swapchain.cpp:189`); GPU-visible `DynamicDescriptorHeap` with **1024 descriptors per heap**
 (`dynamic_descriptor_heap.h:23`), staged per root parameter and copied at draw/dispatch (cpp 148-204, 224-244);
-full heap → new heap + `SetDescriptorHeaps` mid-list (162-175); assert that all tables fit one heap (cpp 69);
-unbounded ranges are summed literally (`root_signature.cpp:105-108`) → **no bindless**. Only one CBV/SRV/UAV heap can
+full heap leads to a new heap + `SetDescriptorHeaps` mid-list (162-175); assert that all tables fit one heap (cpp 69);
+unbounded ranges are summed literally (`root_signature.cpp:105-108`), so **no bindless**. Only one CBV/SRV/UAV heap can
 be bound at a time.
 
 **Root signatures / PSOs**: `RootSignature` deep-copies `D3D12_ROOT_SIGNATURE_DESC1`, serializes at the highest
@@ -235,7 +235,7 @@ from `Ocean::LoadContent` 405-442; they rebuild after hot reload. **Root signatu
 
 **Shaders / hot reload**: `ShaderLibrary` (`shader_library.cpp`): poll interval 250 ms (`g_checkInterval`, 15),
 entry point fixed to `"main"` (`g_entryPoint`, 18), source search only `<exe name>/shaders` and `shaders` next to /
-above the exe (24-50) → **engine `.hlsl` are not found**; `Load` 54-100 reads the `.cso` and finds the `.hlsl`.
+above the exe (24-50), so **engine `.hlsl` are not found**; `Load` 54-100 reads the `.cso` and finds the `.hlsl`.
 `ReadShaderTarget` (`shader.cpp:26-90`, stages 65-76) knows vs/ps/gs/hs/ds/cs/ms/as, **not `lib_6_x`**.
 `PipelineShaders::Update` (`shader.cpp:203-234`) rebuilds on version change with the debug-layer break disabled.
 `ShaderCompiler` loads `dxcompiler.dll` at runtime (exe folder first, then newest Windows SDK, then search path),
@@ -249,10 +249,10 @@ every frame, executed in declaration order on **one direct command list** (doc :
 `rg.Create(name, RGTextureDesc::Tex2D(...))` / `RGBufferDesc::Structured|Raw`, `rg.Import(name, texture)` /
 `Import(name, buffer, stride)` (header 299-308, `Create`/`Import` 301/306); handles `RGTexture`/`RGBuffer` (99-116)
 valid for one frame. Transients are **Tex2D only** (cpp 529), flags from accesses (50-60), pooled, released after 8
-unused frames (`g_` 22, 573-579). **No temporal resources** → accumulation/history must be imported. Passes:
-`AddPass(name)` → `RGPassBuilder` (223-251) `.Read/.Write(handle, RGAccess)`, `.RenderTarget`, `.DepthStencil`,
+unused frames (`g_` 22, 573-579). **No temporal resources**, so accumulation/history must be imported. Passes:
+`AddPass(name)` returns an `RGPassBuilder` (223-251) `.Read/.Write(handle, RGAccess)`, `.RenderTarget`, `.DepthStencil`,
 `.SideEffects()`, `.Execute(lambda(RGPassContext&))`; `RGPassContext` (191-214) gives the `CommandList` and
-`GetTexture/GetBuffer`. `RGAccess` (76-91) → state map (cpp 27-48): ShaderRead, PixelShaderRead,
+`GetTexture/GetBuffer`. `RGAccess` (76-91) goes through a state map (cpp 27-48): ShaderRead, PixelShaderRead,
 NonPixelShaderRead, UnorderedAccess, RenderTarget, DepthWrite, DepthRead, VertexBuffer/ConstantBuffer, IndexBuffer,
 IndirectArgument, CopySource, CopyDest. `Execute` 584-628, `ExecutePass` 630-734 (BeginEvent, transitions, UAV
 barrier when previous use was UAV 653-660, GPU timer, lambda, optional capture, EndEvent). Culling 434-471: a pass is
@@ -260,18 +260,18 @@ kept if it writes an imported resource, writes something read later, has `.SideE
 :89). `RenderGraphDebugInfo` 254 (`raster` bool 266) drives the editor panel (`editor_render_graph.cpp`).
 
 **Other**: `SwapChain` 3 back buffers (`swapchain.h:52`), waits for the next buffer's fence then releases stale CPU
-descriptors (`swapchain.cpp:175-189`) → ~3 frames in flight. `GpuTimer` (`gpu_timer.h`) 4 frames in flight.
+descriptors (`swapchain.cpp:175-189`), so ~3 frames in flight. `GpuTimer` (`gpu_timer.h`) 4 frames in flight.
 `Camera` (`header/core/camera.h`) is **left-handed** (`XMMatrixLookAtLH`, `XMMatrixPerspectiveFovLH`,
 `camera.cpp:34,193`), `GetInverseViewMatrix` (h:36), `SetProjection(fov, aspect, zNear, zFar)` (38),
 `GetInverseProjectionMatrix` (40), `GetFov` (44); no change counter. Lights: `header/DX12/light.h` – `PointLight` 38,
 `SpotLight` 65, `DirectionalLight` 102 (64 B, HLSL-packed; directional has `directionWS`, `directionVS`, `color`,
 `position` used to derive the direction).
 
-### 2.2 Gap table (today → what path tracing needs)
+### 2.2 Gap table (from today to what path tracing needs)
 
 | Area | Today (file:line) | Needed | Milestone |
 |---|---|---|---|
-| Device | `ID3D12Device13` at FL 11_0 (`application.cpp:504`) | Base device → `As<ID3D12Device13>` (Device5 inherited; done 2026-11-23); gate DXR on `OPTIONS5.RaytracingTier ≥ 1_1` | M0 |
+| Device | `ID3D12Device13` at FL 11_0 (`application.cpp:504`) | Base device, converted with `As<ID3D12Device13>` (Device5 inherited; done 2026-11-23); gate DXR on `OPTIONS5.RaytracingTier ≥ 1_1` | M0 |
 | Feature checks | Root sig 1.1 only (428-438) | `RenderCaps`: RT tier, highest SM, resource binding tier, `OPTIONS22` SER-reorders flag, adapter LUID + VendorId, Agility version loaded | M0 |
 | Command list | `List2` (`command_list.h:93,511`) | `ID3D12GraphicsCommandList4` (create as List4 or `As()`); wrappers for `BuildRaytracingAccelerationStructure`, `EmitRaytracingAccelerationStructurePostbuildInfo`, `CopyRaytracingAccelerationStructure`; later `SetPipelineState1`/`DispatchRays` **must reset the PSO cache** (1261-1274) | M0/M1, M11 |
 | Descriptors | Per-list 1024-entry dynamic heaps, mid-list switches, no unbounded tables | M1–M7: fixed-size staged table under a global root signature (TLAS via null-resource SRV); M8a: one persistent shader-visible heap (static + per-frame ring) + SM 6.6 `ResourceDescriptorHeap[]` | M3, M8a |
@@ -289,7 +289,7 @@ descriptors (`swapchain.cpp:175-189`) → ~3 frames in flight. `GpuTimer` (`gpu_
 ### 2.3 Scene representation (what goes into the BVH)
 
 - `Scene` (`header/DX12/scene.h`; `m_sceneFile` 124, `m_loadID` 125): root `SceneNode`, private material/mesh lists.
-  `Scene::Accept` `scene.cpp:467-474` → `SceneNode::Accept` (`scene_node.cpp:201-216`: node, meshes, children) →
+  `Scene::Accept` `scene.cpp:467-474` calls `SceneNode::Accept` (`scene_node.cpp:201-216`: node, meshes, children), which calls
   `Mesh::Accept` (`mesh.cpp:107-110`). Visitor interface `header/DX12/visitor.h:39-47`. Template to copy:
   `SceneVisitor` (`source/DX12/scene_visitor.cpp:16-46`, keeps `GetWorldTransform()` at 32 for the following
   `Visit(Mesh&)`).
@@ -297,10 +297,10 @@ descriptors (`swapchain.cpp:175-189`) → ~3 frames in flight. `GpuTimer` (`gpu_
 - `Mesh` (`header/resources/mesh.h`): `std::map<slot, VertexBuffer>`, one `IndexBuffer`, one `Material`, AABB;
   `Mesh::Source { std::wstring file; uint64_t loadID; uint32_t index; }` (56-61, `SetSource/GetSource` 100-101, member
   123), filled by `Scene::ImportMesh` (`scene.cpp:408-412`). Empty `file` for code-made meshes (`CreatePlane` = the
-  ocean, cube, sphere). `loadID` changes on every load → use `(file, index)` for anything saved; key BLAS caches by
+  ocean, cube, sphere). `loadID` changes on every load, so use `(file, index)` for anything saved; key BLAS caches by
   `Mesh*` + `weak_ptr`. One mesh on several nodes = instancing (scene files do this, `editor_scene_file.cpp:520-544`).
 - **Vertex format** `VertexPositionNormalTangentBitangentTexture` (`header/resources/vertex_types.h:62-101`):
-  5×`float3` = **60-byte stride**, position at offset 0 → BLAS `VertexFormat = DXGI_FORMAT_R32G32B32_FLOAT`,
+  5×`float3` = **60-byte stride**, position at offset 0, so BLAS `VertexFormat = DXGI_FORMAT_R32G32B32_FLOAT`,
   `StrideInBytes = 60`. In HLSL read with `ByteAddressBuffer` (`Load3(i*60 + offset)`) – a `StructuredBuffer` of a 60-B
   struct also works but is easy to get wrong.
 - **Indices always `R32_UINT`** (imported `std::vector<unsigned int>`, `scene.cpp:384-401`; procedural `uint32_t`).
@@ -312,15 +312,15 @@ descriptors (`swapchain.cpp:175-189`) → ~3 frames in flight. `GpuTimer` (`gpu_
   (`TextureType` 120-133): Ambient (=AO), Emissive, Diffuse (albedo), Specular, SpecularPower, Normal, Bump, Opacity,
   MetallicRoughness (glTF: **G = roughness, B = metallic**), H0 (ocean leftover). `ImportMaterial` 169-332 (roughness
   default 1 for formats without it, 230-231; normal vs bump by bits per pixel, 320-327). Emissive/diffuse/specular
-  textures loaded as sRGB. The header comment says 128 B but the struct is 140 B → padded 144: a
-  `StructuredBuffer<Material>` would have stride 140 unless padded → **define a dedicated GPU struct**.
+  textures loaded as sRGB. The header comment says 128 B but the struct is 140 B, which becomes padded 144: a
+  `StructuredBuffer<Material>` would have stride 140 unless padded, so **define a dedicated GPU struct**.
 - Lights are not scene entities (app vectors passed to PSOs).
 - Instances to include in OceanRenderer: `m_oceanPlane` (special, provider), `m_helmet`, `m_editor->GetSpawnedScenes()`
   (`editor_assets.cpp:175-186`), the point-light sphere `m_sphere` (**one Scene drawn once per light with a mutated
-  transform**, `ocean_scene.cpp:816-820` → one instance per light). `m_chessboard`/`m_boat` are loaded (373-375) but
+  transform**, `ocean_scene.cpp:816-820`, which means one instance per light). `m_chessboard`/`m_boat` are loaded (373-375) but
   never drawn. The skybox cube is raster-only (miss = sample the environment).
 - Scenes built from a scene file are `make_shared<Scene>() + SetRootNode` (`editor_scene_file.cpp:560-562`) with an
-  **empty private `m_meshes`** → always gather geometry by walking nodes.
+  **empty private `m_meshes`**, so always gather geometry by walking nodes.
 
 ### 2.4 OceanRenderer: frame and ocean specifics
 
@@ -337,7 +337,7 @@ Check the vertex order in `CreatePlane` before reconstructing (i, j) from a vert
 on the **object-space** position (49-52), sums `DisplacementTexture_c.SampleLevel(linearWrap, uv, 0).rgb` (54-57),
 adds to the position (choppy XZ + height Y), outputs `WaveHeight = displacement.y`. The pixel shader recomputes uvs
 from the **world** position (`ocean_pixel.hlsl:148-151`). Identical only while the plane's transform is identity –
-the gizmo can move it → **uv object-vs-world mismatch** (fix in M2: pick object space everywhere).
+the gizmo can move it, which causes a **uv object-vs-world mismatch** (fix in M2: pick object space everywhere).
 
 **Cascade textures** (`GenerateH0` 1111-1220, formats 1167-1177): H0 `R16G16B16A16_FLOAT` 512² (re, im, conj re,
 conj im); slope and displacement `R16G16B16A16_FLOAT` 512² UAV; foam (Jacobian) `R32_FLOAT` 512² UAV.
@@ -349,7 +349,7 @@ IBL specular prefiltered at `roughness*4` LOD + split-sum LUT, diffuse irradianc
 **SSS fake** (Garrett Gunnell FFTWater): `k1 = peakScatter * max(waveHeight,0) * heightMod * pow(saturate(dot(L,-V)),4)
 * pow(0.5 - 0.5*dot(L,N), 3)` × `(1 - Fresnel) * scatterColor * sunColor` (258-261); final `sss + ambient*IBLIntensity
 + direct`, then `lerp(color, white, foam)` (264-267). No refraction, absorption, object reflections or shadows.
-Render params (set 466-470, editable 924-950): ocean colour (0, 0.15, 0.3), scatter colour (0, 0.5, 0.4), IBL 0.4,
+Render params (set 466-470, editable 924-950): ocean color (0, 0.15, 0.3), scatter color (0, 0.5, 0.4), IBL 0.4,
 height modifier 2, peak scatter 0.6.
 
 **Object shading** (`shaders/pixel.hlsl:238-335`): metallic-roughness PBR, TBN normal mapping, roughness clamped
@@ -362,28 +362,28 @@ the PT BSDF.)
 manual gamma into an UNORM target.
 
 **Lights** (`OnUpdate` 516-633): 3 directional lights, direction = `normalize(-position)` (576-581); light 0 defaults
-to position (280, 5, 341) → **sun about 0.65° above the horizon** [I]; light 1 at (0, 30, 0) (569); colours mostly
-default (colour assignment commented at 584). 1 point light, **animated**: `positionWS = (sinf(e.totalTime)*5, 1, 0)`
-(612), colour (0, 0.4, 0.8).
+to position (280, 5, 341), which puts the **sun about 0.65° above the horizon** [I]; light 1 at (0, 30, 0) (569); colors mostly
+default (color assignment commented at 584). 1 point light, **animated**: `positionWS = (sinf(e.totalTime)*5, 1, 0)`
+(612), color (0, 0.4, 0.8).
 
-**IBL**: `sky4k.hdr` (370) → skybox cubemap 1024²×6 full mips; diffuse irradiance 32²×6 RGBA16F; specular 512²×6, 5
-mips, RGBA16F; BRDF LUT 512² `R16G16_FLOAT` (25-27, 151, 197-235). `SetEnvironment(panorama)` (190-250): pano →
-cubemap → convolutions on the compute queue, **CPU wait**, swap. `UpdateImageBasedLighting` re-bakes after IBL shader
+**IBL**: `sky4k.hdr` (370) is turned into a skybox cubemap 1024²×6 full mips; diffuse irradiance 32²×6 RGBA16F; specular 512²×6, 5
+mips, RGBA16F; BRDF LUT 512² `R16G16_FLOAT` (25-27, 151, 197-235). `SetEnvironment(panorama)` (190-250): pano to
+cubemap, then convolutions on the compute queue, **CPU wait**, swap. `UpdateImageBasedLighting` re-bakes after IBL shader
 hot reload (176-188). Known open issue: IBL bake streaks/blocks – `docs/editor-handoff.md` "TODO: sky lighting
 streaks and blocks" (90-136); fixing it first gives a cleaner raster reference.
 
 **Frame** (`RecordRenderGraph` 677-835, single direct list):
 1. Per cascade i (imported H0/Slope/Displacement/Foam): `Ocean Spectrum i` (`animate_waves.hlsl`, 32×32 groups of
-   16×16, 699-708) → `FFT Displacement/Slope Horizontal/Vertical i` (`fft.hlsl`, 710-723) → `Ocean Permute i`
+   16×16, 699-708), then `FFT Displacement/Slope Horizontal/Vertical i` (`fft.hlsl`, 710-723), then `Ocean Permute i`
    (`permute.hlsl`, writes slope, displacement, foam with decay/bias/add/threshold, 725-733). Loop ends 734.
 2. IBL imports 737-740; transients `HDR Color` `R16G16B16A16_FLOAT` + `Depth Render Target` `D32_FLOAT` at the editor
    viewport size (744-745).
-3. `Skybox` (clear (0.4, 0.6, 0.9), depth 1.0; 747-755) → `Ocean Surface` (758-793; `m_oceanPlane` 791-792) →
-   `Objects` (795-821; helmet 804-807, spawned scenes 810-813, light spheres 816-820) → `Tonemap` into
-   `m_viewportTexture` `R8G8B8A8_UNORM` (824-832) → `rg.Execute(commandList)` (834).
+3. `Skybox` (clear (0.4, 0.6, 0.9), depth 1.0; 747-755), then `Ocean Surface` (758-793; `m_oceanPlane` 791-792), then
+   `Objects` (795-821; helmet 804-807, spawned scenes 810-813, light spheres 816-820), then `Tonemap` into
+   `m_viewportTexture` `R8G8B8A8_UNORM` (824-832), then `rg.Execute(commandList)` (834).
 
-`OnRender` 635-675: `ConsumeViewportResize` (646-649) → `RecordRenderGraph` → clear → `OnGUI` (editor) → execute →
-`Present`. Editor changes made in frame N are visible to `RecordRenderGraph` in frame N+1 → **compare a scene-version
+`OnRender` 635-675: `ConsumeViewportResize` (646-649), then `RecordRenderGraph`, then clear, then `OnGUI` (editor), then execute, then
+`Present`. Editor changes made in frame N are visible to `RecordRenderGraph` in frame N+1, so **compare a scene-version
 snapshot at the start of `RecordRenderGraph`** (one frame late, harmless).
 
 **Ocean pitfalls to fix for the path tracer** (all verified on this branch):
@@ -393,7 +393,7 @@ snapshot at the start of `RecordRenderGraph`** (one frame late, harmless).
 | 1 | Displacement exists only in the VS | `ocean_vertex.hlsl:47-72` | "Ocean Displace Vertices" compute pass after `Ocean Permute 3` writing a persistent position buffer (same object-space uv convention) | M2 |
 | 2 | uv object (VS) vs world (PS) | `ocean_vertex.hlsl:49-52` vs `ocean_pixel.hlsl:148-151` | Use object-space xz everywhere (pass it from VS to PS); the hit shader does the same | M2 |
 | 3 | `GenerateH0` after parameter edits runs on the **copy queue** and replaces the cascade textures with no GPU wait before the direct queue reads them | `paramsChanged` 967-977, replacement 1181-1219 | Make the direct queue GPU-wait the copy queue fence (`CommandQueue::Wait(other)` 179-182) or CPU-flush; keep old textures alive until in-flight frames finish | M2 (before the BLAS depends on them) |
-| 4 | Ocean RNG seeded from `std::random_device` → waves differ per run | `GaussianRandom` 1222-1228 (`static std::random_device rd;` 1223) | Fixed seed (stored in scene/shot), "randomize" as an option | M2/M3 (reference shots) |
+| 4 | Ocean RNG seeded from `std::random_device`, so waves differ per run | `GaussianRandom` 1222-1228 (`static std::random_device rd;` 1223) | Fixed seed (stored in scene/shot), "randomize" as an option | M2/M3 (reference shots) |
 | 5 | Ocean time is a **function static** in `OnUpdate`, not pausable/settable/saved | `static double oceanTime` 520, `+= deltaTime` 525, copied to `m_oceanTime` 598 | Member with pause + set; reference mode auto-freezes (D7) | M2 |
 | 6 | Point light animates with `e.totalTime` | 612 | Freeze in reference mode (D7) | M2/M3 |
 | 7 | **FOV reset to 45° on every viewport resize** (also on play start/stop) | `ResizeViewport` 130-143, `SetProjection(45.0f, …)` at 136 | Use `m_camera.GetFov()` | M3 |
@@ -409,21 +409,21 @@ controls right mouse + WASD/QE, Shift ×4, wheel = FOV (1403-1418), R reset (131
 
 Layout (engine convention): `EV-Engine/EV-Engine/header/raytracing/*.h`, `source/raytracing/*.cpp`, add
 `ClInclude`/`ClCompile` to `EV-Engine.vcxproj` (next to the editor entries 53-56) and `.vcxproj.filters`. `header/`
-is on the include path → `#include "raytracing/..."`. The module may use nlohmann/json directly (it compiles inside the
+is on the include path, so `#include "raytracing/..."`. The module may use nlohmann/json directly (it compiles inside the
 engine project); the app projects have no nlohmann include path. The module must not depend on the editor; the panel
 calls into the module.
 
 | Hook | Where | Notes |
 |---|---|---|
 | Caps query | **Done (M0 step 3, 2026-11-23):** `Application::QueryRenderCaps`, called at the end of `Initialize`; reads the adapter itself via `m_dxgiAdapter->GetDesc1` (`AdapterLuid`, `VendorId`: 0x1002 AMD, 0x10DE NVIDIA, 0x1414 WARP) | `struct RenderCaps` + `m_renderCaps` / `GetRenderCaps()` in `application.h`. Never throws: failed query = default kept |
-| Device | `CreateDevice` 501-562 | Base device → `As<ID3D12Device13>` (done) |
+| Device | `CreateDevice` 501-562 | Base device, converted with `As<ID3D12Device13>` (done) |
 | DRED | `GetBreadcrumbOpName` 1265-1290 | Add DXR op names |
 | Panel | `Editor::AddPanel(name, draw, DockSlot, open)` (`editor.h:142`, drawn in `DrawEditorPanels` `editor.cpp:434-445`); register in `Ocean::LoadContent` next to 348-349 | e.g. `AddPanel("Path Tracing", …, DockSlot::Right)`. Hidden in play mode |
 | Viewport mode toggle | `DrawViewportToolbar` `editor.cpp:882-906` (engine code, no app hook) | New editor API (e.g. next to `SetRenderGraph`, `editor.h:148`), drawn after Local/World (900-904) with `SameLine()`; hover test uses the last item's rect (`toolbarHovered`, 856) |
 | Scene-version counter | `Editor` (`uint64_t m_sceneVersion` + `GetSceneVersion()`) | Sources in the table below; camera via matrix comparison |
 | Graph passes | `RecordRenderGraph` 677-835 | After 734: "Ocean Displace Vertices", "Build BLAS/TLAS"; after 744-745: path-trace pass; in PT mode skip 747-821 and feed the PT HDR output to `Tonemap` (824-832) |
 | Instance gathering | visitor over `m_oceanPlane`, `m_helmet`, `GetSpawnedScenes()`, one instance per point light | Rebuild instance list each frame (spawned scenes can be replaced wholesale by `ApplySceneFile`/`NewScene`) |
-| Scene-file data | Needs an editor hook, e.g. `AddSceneData(key, save→string, load(string))` written to `file["application"][key]`; `SceneFileContents` (`editor.h:275-294`) gets a `map<string,string>`; `load` runs on the main thread in `ApplySceneFile` | `SaveScene` writes a fresh object (269-409) → **unknown keys are dropped on save** |
+| Scene-file data | Needs an editor hook, e.g. `AddSceneData(key, save→string, load(string))` (the arrow means: save is a function that gives back a string) written to `file["application"][key]`; `SceneFileContents` (`editor.h:275-294`) gets a `map<string,string>`; `load` runs on the main thread in `ApplySceneFile` | `SaveScene` writes a fresh object (269-409), so **unknown keys are dropped on save** |
 | Camera/play callbacks | `SetCameraChangedCallback` (`editor.h:185`), `SetPlayModeCallback` (204) | **Single slots** (`m_cameraChangedCallback`/`m_playModeCallback`, 515/523): setting again replaces; app must forward to the module, or turn them into lists |
 | Agility exports | `OceanRenderer/source/main.cpp` and `ShaderArt/source/main.cpp` after line 11 (include of `core/application.h`), before `ReportLiveObjects` at 13 | Shared macro header in `header/core/` (section 6.1) |
 
@@ -439,7 +439,7 @@ calls into the module.
 | Add scene (app) | `AddScene` `editor.cpp:660-666` |
 | Dragged model placed | `editor_assets.cpp:926, 969, 975` (`PlaceDraggedModel` 887, `UpdateModelDrag` 930) |
 | Texture dropped on material | `UpdateTextureDrops` `editor_assets.cpp:1078` |
-| Environment changed | `UpdateEnvironmentLoad` `editor_assets.cpp:1045` → `Ocean::SetEnvironment` (190) |
+| Environment changed | `UpdateEnvironmentLoad` `editor_assets.cpp:1045`, which calls `Ocean::SetEnvironment` (190) |
 | New scene / scene file applied | `NewScene` `editor_scene_file.cpp:259-267`; `ApplySceneFile` 616-681 |
 | Play start/stop | `Play` `editor_play.cpp:28-64`; `StopPlaying` 66-106 |
 | Viewport resize | `m_viewportResized = true` `editor.cpp:806`, `editor_play.cpp:149`; consumed `ocean_scene.cpp:646` |
@@ -456,18 +456,18 @@ calls into the module.
   "Ocean"/"Damaged Helmet", matched by name, 372-376; applied 627-649 only if the node count is unchanged).
 - **Not saved**: ocean time, spectrum/JONSWAP parameters, foam params, ocean render params, light params, tonemap
   settings, vsync, ocean RNG seed, any path-tracer setting.
-- Loading: `LoadScene` 411-424 → `ReadSceneFile` 429-596 (async thread; newer `version` only warns 448-451) →
-  `UpdateSceneLoad` 598-614 → `ApplySceneFile` 616-681 on the main thread (from `Editor::BeginFrame`, `editor.cpp:343`):
+- Loading: `LoadScene` 411-424, then `ReadSceneFile` 429-596 (async thread; newer `version` only warns 448-451), then
+  `UpdateSceneLoad` 598-614, then `ApplySceneFile` 616-681 on the main thread (from `Editor::BeginFrame`, `editor.cpp:343`):
   removes all spawned scenes and pushes new ones (619-625), sets transforms, camera + camera callback (651-660), maybe
   async environment load (677-680). Models load via `EditorInternal::LoadModel` (copy queue, **CPU-waits for upload and
-  mips**, `editor_assets.cpp:129-146`, `ExecuteAndWait` 41-51) → building BLASes on the direct queue next frame is safe.
+  mips**, `editor_assets.cpp:129-146`, `ExecuteAndWait` 41-51), so building BLASes on the direct queue next frame is safe.
 - Command line: `--scene <file>`, `--play <file>` (no editor; Esc quits) (`editor.cpp:251-265`).
 - Proposed PT data (needs the hook): `"pathTracer": { enabled/mode, sppPerFrame, maxBounces, targetSpp, rrStartBounce,
   clamp, denoiser, debugView, freezeOceanTime, seed, shots: [ { name, position, rotation, fov, width, height, oceanTime,
   oceanSeed, spp, maxBounces, seed, exposure, tonemap } ] }`. Rendering a shot at a fixed resolution needs its own size
   path in `RecordRenderGraph` (transients use the viewport size, 744-745).
 - Play mode (`editor_play.cpp`, 218 lines; API `editor.h:187-204`): F5 / Play button (201-218, drawn `editor.cpp:540`),
-  Esc stops. Viewport = window client size (141-150) → resize next frame (also resets FOV, pitfall 7). While playing
+  Esc stops. Viewport = window client size (141-150), so resize next frame (also resets FOV, pitfall 7). While playing
   `BeginFrame` returns early (no menu/status/dockspace/shortcuts) and `EndFrame` (`editor.cpp:395-412`) draws
   `DrawPlayView`: **no editor panels, no `AddPanel` panels, no Render Graph/Texture Viewer, no gizmo/toolbar**. Input
   still works (152-163). Snapshot/restore of node transforms + camera (28-64, 80-99); ocean time, lights, environment
@@ -490,7 +490,7 @@ calls into the module.
   (`EffectPSO::RootParameters`); files `snake_case.h/.cpp` in `header/<area>/` + `source/<area>/`.
 - `#pragma once`; new files get a doxygen `@file`/`@brief` block with a usage example and design notes
   (`render_graph.h:1-51`, `gpu_timer.h:1-18`, `editor.h:1-20`); comments explain *why*.
-- Errors: `ThrowIfFailed(hr)` → `std::runtime_error` with HRESULT + `std::source_location` (`header/utility/helpers.h:9-18`);
+- Errors: `ThrowIfFailed(hr)` throws a `std::runtime_error` with HRESULT + `std::source_location` (`header/utility/helpers.h:9-18`);
   render-graph declaration errors throw `std::logic_error` with the pass name; hot reload never throws to the app.
   **Feature probes (caps, DLL loading, LUID match) must not throw** – they set "unsupported".
 - `SetName` on every D3D object (DRED/PIX readability) – do it for BLAS/TLAS/scratch/shared buffers too.
@@ -557,7 +557,7 @@ used everywhere:
 - `u, u1, u2` – uniform random numbers in [0, 1).
 - `β` (beta) – the path throughput (product of all `f·cos/p` so far). **Other meanings**: power-heuristic exponent
   (3.4), volume scattering function (5.2), transmittance (RC-0 and the RC notes).
-- `ρ` (rho) – albedo / reflectance colour, 0 … 1. `λ` (lambda) – wavelength in nm.
+- `ρ` (rho) – albedo / reflectance color, 0 … 1. `λ` (lambda) – wavelength in nm.
 - `⟨X⟩` – a Monte Carlo *estimate* of X. `∝` – proportional to. `Σ_k` – sum over all k. `∫_Ω … dω` – integral over
   all directions (Ω = the hemisphere above x). `|a|` – absolute value. `a·b` – multiply (or dot product between two
   vectors). `sr` – steradian, unit of solid angle (full sphere = 4π sr). `spp` – samples per pixel.
@@ -565,22 +565,22 @@ used everywhere:
 ### 3.1 Rendering equation and Monte Carlo
 
 - Rendering equation: `L_o(x,ω_o) = L_e(x,ω_o) + ∫_Ω f(x,ω_i,ω_o) L_i(x,ω_i) |cos θ_i| dω_i`, with
-  `L_i(x,ω_i) = L_o(hit(x,ω_i), −ω_i)` → recursive.
+  `L_i(x,ω_i) = L_o(hit(x,ω_i), −ω_i)`, which makes it recursive.
 - MC estimator with one sample: `⟨L⟩ = L_e + f·L_i·|cos θ_i| / p(ω_i)`. Unbiased if `p > 0` wherever the integrand ≠ 0.
 - Path form: keep a throughput `β` (starts at 1, or at the camera weight); at each vertex
   `L += β · (emission or NEE contribution)`, then sample a direction and `β *= f·|cos θ| / p`.
-- Averaging N independent samples: variance ∝ 1/N, RMSE ∝ 1/√N → **4× spp halves the noise**. This is the M3
+- Averaging N independent samples: variance ∝ 1/N, RMSE ∝ 1/√N, so **4× spp halves the noise**. This is the M3
   convergence test (MSE vs spp on a log-log plot has slope −1).
-- Camera rays (EV camera is **left-handed**, D3D NDC): pixel centre `(px+0.5, py+0.5)` → NDC
-  `x = 2(px+0.5)/W − 1`, `y = 1 − 2(py+0.5)/H` (D3D y flip) → `invProj · (x, y, 1, 1)` (any depth; divide by w) →
-  direction in view space (+Z forward in LH) → `invView` to world. Use `Camera::GetInverseProjectionMatrix` /
+- Camera rays (EV camera is **left-handed**, D3D NDC): pixel centre `(px+0.5, py+0.5)` is turned into NDC
+  `x = 2(px+0.5)/W − 1`, `y = 1 − 2(py+0.5)/H` (D3D y flip), then `invProj · (x, y, 1, 1)` (any depth; divide by w) gives a
+  direction in view space (+Z forward in LH), then `invView` takes it to world. Use `Camera::GetInverseProjectionMatrix` /
   `GetInverseViewMatrix`; check row-vector vs column-vector convention against EV's HLSL (`mul` order) [U].
   Sub-pixel jitter = per-sample random offset in [0,1)² instead of 0.5 (anti-aliasing for free).
 - Self-intersection: offset the ray origin along the **geometric** normal (side of the outgoing direction) with the
   integer-ULP method of RTG1 ch. 6 "A Fast and Robust Method for Avoiding Self-Intersection"
   ([Ray Tracing Gems](https://www.realtimerendering.com/raytracinggems/)) or a scaled epsilon + `TMin`. Grazing rays on
   the refit ocean make this matter.
-- Shading vs geometric normal: normal maps can make `dot(N_s, ω)` and `dot(N_g, ω)` disagree → light leaks/black
+- Shading vs geometric normal: normal maps can make `dot(N_s, ω)` and `dot(N_g, ω)` disagree, which causes light leaks/black
   pixels; reject or flip consistently (pbrt uses N_g for side tests, N_s for BSDF frames) [T].
 
 **Legend**
@@ -600,15 +600,15 @@ used everywhere:
 
 ### 3.2 Importance sampling, Lambert, cosine sampling
 
-- Choose `p` ≈ integrand shape. Variance → 0 when `p ∝ f·L·cos`.
+- Choose `p` ≈ integrand shape. Variance → 0 when `p ∝ f·L·cos` (the arrow means: the variance goes down to 0, a perfect match leaves no noise at all).
 - **Lambert**: `f = ρ/π`. Cosine-weighted hemisphere sampling (Malley: uniform disk sample lifted to the hemisphere):
-  `p(ω) = cos θ/π` → weight `f·cos/p = ρ`. Reference: `r = √u1, φ = 2π u2, ω = (r cos φ, r sin φ, √(1−u1))` in the
+  `p(ω) = cos θ/π` gives the weight `f·cos/p = ρ`. Reference: `r = √u1, φ = 2π u2, ω = (r cos φ, r sin φ, √(1−u1))` in the
   local frame of N.
 - Orthonormal basis from N: branchless Duff et al. 2017 "Building an Orthonormal Basis, Revisited" (JCGT) [T][U URL].
 
 **Legend**
 - `p` – the pdf you sample with; `f·L·cos` – the integrand of 3.1 (BSDF × incoming light × cosine).
-- `ρ` – albedo of the Lambert surface (fraction reflected, per colour channel); `f = ρ/π` – the Lambert BRDF (the π
+- `ρ` – albedo of the Lambert surface (fraction reflected, per color channel); `f = ρ/π` – the Lambert BRDF (the π
   makes the total reflected energy exactly ρ).
 - `u1, u2` – uniform random numbers; `r` – radius of a point on the unit disk; `φ` – its angle; `θ` – angle to N.
 - `ω = (r cos φ, r sin φ, √(1−u1))` – the sampled direction in the *local frame* where N = +z (the z part is cos θ).
@@ -626,8 +626,8 @@ At every non-specular vertex, sample a light, trace a shadow ray, add
 - **Sun disk (D17)**: angular radius ≈ 0.2666° ≈ 4.65e-3 rad [T] (the notes describe the sun as "0.5°-wide").
   `cos θ_max = cos(radius)`; solid angle `Ω = 2π(1 − cos θ_max)` ≈ 6.8e-5 sr. Uniform cone sampling:
   `cos θ = 1 − u1(1 − cos θ_max)`, `φ = 2π u2`, `p_ω = 1/Ω`. If the sun is specified by irradiance E (like a
-  directional light), its radiance is `L = E/Ω`. Because the disk is not a delta, **BSDF-sampled rays can hit it →
-  MIS needed**. For EV: sun = `DirectionalLights[0]` direction + a module parameter for the radius.
+  directional light), its radiance is `L = E/Ω`. Because the disk is not a delta, **BSDF-sampled rays can hit it, so
+  MIS is needed**. For EV: sun = `DirectionalLights[0]` direction + a module parameter for the radius.
 - Light selection: with few lights, pick uniformly or by power; pdf multiplies `p_light`. Env map is "one more light".
 - Shadow ray: `RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_FORCE_OPAQUE` (template flags), `TMax` = distance −
   ε (or large for directional/sun/env).
@@ -670,7 +670,7 @@ At every non-specular vertex, sample a light, trace a shadow ray, add
   strategies add up to 1, so nothing is counted twice.
 - `β` **here** = the exponent of the power heuristic (β = 2 squares the pdfs), not the path throughput.
 - `p_light`, `p_bsdf` – the two pdfs of the same direction, both per steradian.
-- Example: NEE picks a direction with `p_light = 4`, and the BSDF would have given it `p_bsdf = 1` →
+- Example: NEE picks a direction with `p_light = 4`, and the BSDF would have given it `p_bsdf = 1`, which gives
   `w = 4² / (4² + 1²) = 16/17 ≈ 0.94`. If a BSDF ray finds the lamp in that same direction, it gets `1/17`.
 - `r_u`, `r_l` – spectral pdf ratios, see 4.1.
 
@@ -699,7 +699,7 @@ Keep a hard bounce cap too (TDR budget, section 6.8).
   `D(h) = α² / (π ((n·h)²(α²−1) + 1)²)`.
 - Smith: `Λ(ω) = (−1 + √(1 + α² tan²θ)) / 2`, `G1 = 1/(1+Λ)` = `2(n·v)/((n·v) + √(α² + (1−α²)(n·v)²))`;
   height-correlated `G2 = 1/(1 + Λ(ω_o) + Λ(ω_i))`. EV's raster uses **Smith-Schlick with the direct k**
-  (`ocean_pixel.hlsl:90`) → small expected differences in raster-vs-PT tests.
+  (`ocean_pixel.hlsl:90`), which leads to small expected differences in raster-vs-PT tests.
 - Fresnel (conductor/F0 workflow): Schlick `F = F0 + (1−F0)(1 − (ω·h))⁵`, `F0 = lerp(0.04, baseColor, metallic)`.
 - BRDF: `f_spec = D·G2·F / (4 |n·ω_i| |n·ω_o|)`; diffuse `(1−metallic)·baseColor/π` (EV raster weights it by
   `(1−F)`; whichever you choose, use the same in both renderers when comparing).
@@ -712,7 +712,7 @@ Keep a hard bounce cap too (TDR budget, section 6.8).
   Newer variants: Dupuy & Benyoub 2023 spherical caps (simpler code) [T][U], Eto & Tokuyoshi 2023 bounded VNDF (lower
   variance, SIGGRAPH Asia 2023 TC) [U].
 - Lobe selection for metal-roughness: pick specular vs diffuse with probability `p_s` (e.g. luminance of the
-  Fresnel-weighted specular albedo estimate vs diffuse albedo) → one-sample MIS: total pdf
+  Fresnel-weighted specular albedo estimate vs diffuse albedo), which means one-sample MIS: total pdf
   `p = p_s·p_spec + (1−p_s)·p_diff`, weight `f_total·cos/p` (evaluate both lobes) [T].
 - Multiple scattering energy loss of single-scatter GGX (dark rough metals) is expected; white-furnace tests on rough
   conductors therefore lose energy (Kulla & Conty 2017 compensation, optional) [T].
@@ -736,7 +736,7 @@ Keep a hard bounce cap too (TDR budget, section 6.8).
 ### 3.7 Dielectric Fresnel, refraction, TIR (water)
 
 - Exact unpolarized Fresnel with `η_i`, `η_t`, `cos θ_i`:
-  `sin²θ_t = (η_i/η_t)² (1 − cos²θ_i)`; if `sin²θ_t ≥ 1` → **TIR, F = 1**; else
+  `sin²θ_t = (η_i/η_t)² (1 − cos²θ_i)`; if `sin²θ_t ≥ 1` that means **TIR, F = 1**; else
   `r_s = (η_i cos θ_i − η_t cos θ_t)/(η_i cos θ_i + η_t cos θ_t)`,
   `r_p = (η_t cos θ_i − η_i cos θ_t)/(η_t cos θ_i + η_i cos θ_t)`, `F = (r_s² + r_p²)/2` [T].
 - Normal incidence `F0 = ((n−1)/(n+1))²`: 0.0204 at n = 1.333, 0.0212 at n = 1.3408 (EV raster uses 0.02).
@@ -771,7 +771,7 @@ Keep a hard bounce cap too (TDR budget, section 6.8).
 - EV's sky is an equirectangular HDR (`assets/sky4k.hdr`) converted to a cubemap. Sampling the **panorama** directly
   is simplest: build a luminance image `w(u,v) = lum(L(u,v)) · sin θ(v)` (sin θ compensates the pole stretch), marginal
   CDF over rows + conditional CDF per row (or an alias table / hierarchical warp of a mip pyramid) [T].
-- Sample (u,v) → `θ = π v`, `φ = 2π u` → direction (match the convention of `pano_to_cubemap_CS.hlsl` exactly – a 90°
+- Sample (u,v), turn it into `θ = π v`, `φ = 2π u`, then into a direction (match the convention of `pano_to_cubemap_CS.hlsl` exactly – a 90°
   or mirror mismatch makes NEE sample the wrong sky); pdf in solid angle `p_ω = p_uv(u,v) / (2π² sin θ)`.
 - The **sun must not be counted twice**: either remove/clamp the sun pixels from the env map (and add the analytic sun
   disk), or skip the separate sun. EV's `sky4k.hdr` content (whether it contains a sun) must be checked [U].
@@ -788,7 +788,7 @@ Keep a hard bounce cap too (TDR budget, section 6.8).
   sphere (rows near the poles cover almost no solid angle).
 - *CDF* – cumulative distribution (running sum, normalized to 1). *Marginal* CDF – over rows (pick a row);
   *conditional* CDF – within the chosen row (pick a column).
-- `p_uv` – pdf per unit of (u, v) area; `p_ω` – pdf per steradian. `2π²` = 2π (u → φ) × π (v → θ), and `sin θ` turns
+- `p_uv` – pdf per unit of (u, v) area; `p_ω` – pdf per steradian. `2π²` = 2π (u → φ) × π (v → θ) (the arrows mean: u is mapped to φ = 2π u and v is mapped to θ = π v), and `sin θ` turns
   dθ dφ into solid angle.
 - `IBLIntensity` – EV's sky brightness factor.
 
@@ -797,9 +797,9 @@ Keep a hard bounce cap too (TDR budget, section 6.8).
 - Each sample needs well-defined **dimensions**: wavelength (1D, once per camera ray, D9), pixel jitter (2D), and per
   bounce: lobe choice (1D), direction (2D), light selection (1D), light sample (2D), RR (1D) [T].
 - Options (increasing quality): integer hash per (pixel, sample index, dimension) (e.g. PCG `pcg3d`/`pcg4d` from
-  Jarzynski & Olano 2020, JCGT 9(3) [U URL https://jcgt.org/published/0009/03/02/]) → Sobol + hash-based Owen
+  Jarzynski & Olano 2020, JCGT 9(3) [U URL https://jcgt.org/published/0009/03/02/]), then Sobol + hash-based Owen
   scrambling (Burley 2020, JCGT [U URL https://jcgt.org/published/0009/04/01/]), as RTXPT does
-  ([RTXPT](https://github.com/NVIDIA-RTX/RTXPT)) → blue-noise screen-space samplers (Heitz et al. 2019 [U]). pbrt-v4 has
+  ([RTXPT](https://github.com/NVIDIA-RTX/RTXPT)), then blue-noise screen-space samplers (Heitz et al. 2019 [U]). pbrt-v4 has
   stratified, Hammersley, Sobol/Owen (`lowdiscrepancy.h`)
   ([pbrt-v4 sampling.h](https://raw.githubusercontent.com/mmp/pbrt-v4/master/src/pbrt/util/sampling.h)).
 - Reference pcg3d (Jarzynski & Olano) [T]: `v = v*1664525u + 1013904223u; v.x += v.y*v.z; v.y += v.z*v.x; v.z += v.x*v.y;
@@ -812,7 +812,7 @@ Keep a hard bounce cap too (TDR budget, section 6.8).
   dimensions still need Sobol/Owen or hashing. The same post shows the pattern artifacts caused by correlated
   stratification across pixels – a good "why scrambling" example.
 - Seed from `(pixel.xy, frameIndex/sampleIndex)` – **needs the frame counter** (M0) and a fixed scene seed for
-  reproducible shots. Correlation bugs show as structured noise; test with a constant-colour scene.
+  reproducible shots. Correlation bugs show as structured noise; test with a constant-color scene.
 
 **Legend**
 - *Dimension* – one random-number slot in a path (e.g. "bounce 2, direction, first coordinate"). Each slot needs its
@@ -830,10 +830,10 @@ Keep a hard bounce cap too (TDR budget, section 6.8).
   pass divides and writes the HDR texture that `Tonemap` reads. fp32 sums stay fine for ~10⁵–10⁶ samples [T].
 - Reset (scene-version change, camera matrix change, resize, play edges, shader reload) = write count 0 (or overwrite
   with the new sample when `frame == 0`). Imported texture (render graph has no temporal resources).
-- Optional: Welford variance per pixel → convergence readout and adaptive "stop at target spp".
+- Optional: Welford variance per pixel, which gives a convergence readout and adaptive "stop at target spp".
 
 **Legend**
-- `n` – number of samples so far; `x_n` – the n-th sample's colour; `m_n` – the running mean after n samples.
+- `n` – number of samples so far; `x_n` – the n-th sample's color; `m_n` – the running mean after n samples.
 - `A` – the alpha channel, used here to store the sample count. *Welford* – a numerically stable running variance.
 
 ### 3.11 Fireflies
@@ -869,7 +869,7 @@ PDF read in the follow-up ([PDF](https://jo.dreggn.org/home/2014_herowavelength.
 - **Eq. 12 with NEE/BDPT**: weight `p_t′(Xᵢ, λ_hᵢ) / Σ_{t∈T} Σₖ p(λᵏᵢ) p_t(Xᵢ | λᵏᵢ)` – sum over all path techniques ×
   all shifted wavelengths (Fig. 2: per-λ importance-sampled env map; hero-only MIS fails there).
 - When weights matter: dispersive Dirac interfaces "degenerate to using only the hero wavelength"; for
-  slowly-varying materials the weights are almost equal → plain average. They matter for media, SSS, dispersion,
+  slowly-varying materials the weights are almost equal, so it becomes a plain average. They matter for media, SSS, dispersion,
   spectrally sampled lights.
 - C = 4 is an engineering choice (SSE 4-wide), "proved to be sufficient in practice"; overhead 3–10 % wall clock
   (CPU). Pitfall (Sec. 4.1): divide by the **hero's** pdf (the one that generated the path), but keep all four pdfs
@@ -884,7 +884,7 @@ so each λⱼ has marginal density `p_vis(λⱼ)`; path-pdf ratios live in `r_u`
 **HLSL path state (lane 0 = hero)** [I]: `float4 lambda, pdfLambda, beta, r_u, r_l` (+ `L` accumulated as XYZ or
 spectral `float4`). Per vertex: `beta *= f/pdf_hero` and `r_u *= pdf_k/pdf_hero` per lane; contributions
 `beta·Le / avg(r_u)`, or `/ avg(r_u + r_l)` with NEE MIS. Without dispersion, spectral media or per-λ light sampling,
-all `pdf_k == pdf_hero` → `r_u ≡ 1`: implement the plumbing in M4 and **verify it is a no-op** before M5 needs it.
+all `pdf_k == pdf_hero`, which gives `r_u ≡ 1`: implement the plumbing in M4 and **verify it is a no-op** before M5 needs it.
 
 **Legend**
 - `⟨I⟩` – the estimate of a pixel value I. `N` – number of paths; `i` – path index; `Xᵢ` – path i (its list of
@@ -928,7 +928,7 @@ all `pdf_k == pdf_hero` → `r_u ≡ 1`: implement the plumbing in M4 and **veri
 - **`ToXYZ`**: `XYZ( SafeDiv(X̄·L, pdf).Average(), SafeDiv(Ȳ·L, pdf).Average(), SafeDiv(Z̄·L, pdf).Average() ) /
   CIE_Y_integral` ([spectrum.cpp](https://raw.githubusercontent.com/mmp/pbrt-v4/master/src/pbrt/util/spectrum.cpp)).
 - `CIE_Y_integral = 106.856895` (pbrt). Summing the official CIE CSV at 1 nm gives 106.856917. **Mitsuba 3 uses
-  106.7502594** (95-sample 5 nm table) → ~0.1 % luminance offset in Mitsuba comparisons unless rescaled.
+  106.7502594** (95-sample 5 nm table), which causes a ~0.1 % luminance offset in Mitsuba comparisons unless rescaled.
 - RR on spectral throughput uses a scalar (`MaxComponentValue()` / `Average()`; pbrt divides by `r_u.Average()`).
 - Wavelengths need their **own sample dimension**, drawn once per camera ray (new hero per camera ray, D9).
 
@@ -937,17 +937,17 @@ all `pdf_k == pdf_hero` → `r_u ≡ 1`: implement the plumbing in M4 and **veri
   `up` – u shifted by i/4 (wrapped into [0, 1)); `pdf_i` – pdf of lane i.
 - `atanh` – inverse hyperbolic tangent; `cosh` – hyperbolic cosine (these give a bell-shaped pdf peaking at 538 nm,
   where the eye is most sensitive).
-- `X̄, Ȳ, Z̄` (x̄ ȳ z̄) – the CIE colour-matching functions evaluated at the 4 wavelengths (how much each λ adds to X, Y,
+- `X̄, Ȳ, Z̄` (x̄ ȳ z̄) – the CIE color-matching functions evaluated at the 4 wavelengths (how much each λ adds to X, Y,
   Z). `L` – spectral radiance per lane. `.Average()` – mean over the 4 lanes.
 - `CIE_Y_integral` – `∫ȳ(λ) dλ`; dividing by it makes a spectrum of constant 1 come out as Y = 1.
 - `SafeDiv(a, b)` – a/b, but 0 when b = 0 (terminated lanes have pdf 0).
 
-### 4.3 Jakob–Hanika RGB → spectrum (rgb2spec), step by step
+### 4.3 Jakob–Hanika RGB to spectrum (rgb2spec), step by step
 
 Paper: [RGL page](https://rgl.epfl.ch/publications/Jakob2019Spectral) ("as few as six floating-point instructions",
 zero round-trip error over sRGB), code [mitsuba-renderer/rgb2spec](https://github.com/mitsuba-renderer/rgb2spec).
 
-- Model: `S(λ) = s(c0·λ² + c1·λ + c2)`, `s(x) = 0.5 + x / (2√(1 + x²))` (`IsInf(x) → x>0 ? 1 : 0`)
+- Model: `S(λ) = s(c0·λ² + c1·λ + c2)`, `s(x) = 0.5 + x / (2√(1 + x²))` (`IsInf(x) → x>0 ? 1 : 0`) (the arrow means: if x is infinite, s(x) gives 1 when x > 0 and 0 otherwise)
   ([color.h](https://raw.githubusercontent.com/mmp/pbrt-v4/master/src/pbrt/util/color.h)).
 - **Units: λ in nanometres** (closes the earlier gap). `rgb2spec_opt` optimizes in `t = (λ−360)/470 ∈ [0,1]` and
   rewrites before storing, with `c0 = 360`, `c1 = 1/470`: `out0 = A·c1²`, `out1 = B·c1 − 2·A·c0·c1²`,
@@ -958,7 +958,7 @@ zero round-trip error over sRGB), code [mitsuba-renderer/rgb2spec](https://githu
   z sweep.
 - **Lookup** (`RGBToSpectrumTable::operator()`, [color.cpp](https://raw.githubusercontent.com/mmp/pbrt-v4/master/src/pbrt/util/color.cpp)):
   1. rgb must be in [0,1] (clamp).
-  2. If r == g == b: return `(0, 0, (r − 0.5)/√(r(1−r)))` (mono black/white → c2 = ∓8192 in upstream rgb2spec, "we
+  2. If r == g == b: return `(0, 0, (r − 0.5)/√(r(1−r)))` (mono black/white gives c2 = ∓8192 in upstream rgb2spec, "we
      cannot use infinity as this would produce NaNs").
   3. `maxc = (r>g) ? ((r>b) ? 0 : 2) : ((g>b) ? 1 : 2)`.
   4. `z = rgb[maxc]`, `x = rgb[(maxc+1)%3]·(res−1)/z`, `y = rgb[(maxc+2)%3]·(res−1)/z` (guard `max(z, 1e-9)` like
@@ -971,13 +971,13 @@ zero round-trip error over sRGB), code [mitsuba-renderer/rgb2spec](https://githu
     buffer; port the lookup line by line (8 corners × `float3`); 6-step binary search for `zi`. Mitsuba 3's
     `SRGBModel::fetch_jit` is an existing GPU-style port (flat arrays, selects for maxc, binary search, manual
     trilinear) ([srgb.cpp](https://raw.githubusercontent.com/mitsuba-renderer/mitsuba3/master/src/render/srgb.cpp)).
-  - Closed-form zi [I]: `S⁻¹(y) = 0.5 − sin(asin(1 − 2y)/3)` → `zi = clamp(floor(63·S⁻¹(S⁻¹(z))), 0, 62)`; keep pbrt's
+  - Closed-form zi [I]: `S⁻¹(y) = 0.5 − sin(asin(1 − 2y)/3)`, so `zi = clamp(floor(63·S⁻¹(S⁻¹(z))), 0, 62)`; keep pbrt's
     linear `dz`; if `z < zNodes[zi]` decrement (rounding guard).
   - Hardware trilinear alternative: three `Texture3D<float4>` 64³ (one per maxc), z coordinate computed manually
-    (non-uniform nodes); filtering-weight precision (~8 bits) adds error amplified by the sigmoid [U] → prefer manual
+    (non-uniform nodes); filtering-weight precision (~8 bits) adds error amplified by the sigmoid [U], so prefer manual
     interpolation for reference A/B.
   - Per-texel precomputed coefficients (the later D10 step, a first GPU-compute kernel): one fetch + ~6 FLOPs per λ.
-    **Never store nm-domain coefficients in fp16** (c0 ~1e-4 while c0·λ² ~10–100 → cancellation). Either fp32, or
+    **Never store nm-domain coefficients in fp16** (c0 ~1e-4 while c0·λ² ~10–100, which causes cancellation). Either fp32, or
     convert to the normalized domain [I]: `A = a2·470²`, `B = 470·(2·360·a2 + a1)`, `C = a2·360² + a1·360 + a0`, then
     evaluate `s(A t² + B t + C)` with `t = (λ−360)/470`. Filtering coefficients ≠ filtering RGB (accepted practice).
   - HLSL per vertex (reference): `float4 x = (c.x*lambda + c.y)*lambda + c.z; float4 s = 0.5 + 0.5*x*rsqrt(1 + x*x);`
@@ -991,7 +991,7 @@ zero round-trip error over sRGB), code [mitsuba-renderer/rgb2spec](https://githu
 
 **Legend**
 - `S(λ)` – the reflectance spectrum (0 … 1) at wavelength λ in nm.
-- `c0, c1, c2` – the three polynomial coefficients stored per colour. **Exception**: in the "Units" bullet, `c0 = 360`
+- `c0, c1, c2` – the three polynomial coefficients stored per color. **Exception**: in the "Units" bullet, `c0 = 360`
   and `c1 = 1/470` are two *constants* from `rgb2spec_opt`'s code, not coefficients.
 - `s(x)` – a sigmoid that squashes any number into (0, 1); `x` – its input (the polynomial value).
 - `t = (λ−360)/470` – the wavelength rescaled to 0 … 1. `A, B, C` – coefficients in that rescaled domain;
@@ -1007,16 +1007,16 @@ zero round-trip error over sRGB), code [mitsuba-renderer/rgb2spec](https://githu
 
 | Kind | Use in EV | Evaluation |
 |---|---|---|
-| `RGBAlbedoSpectrum` | base colour, diffuse/specular reflectance (rgb ∈ [0,1]) | `s(λ)` |
-| `RGBUnboundedSpectrum` | emission colour, unbounded values | `scale = 2·max(r,g,b)`, fit `rgb/scale`, return `scale·s(λ)` |
-| `RGBIlluminantSpectrum` | RGB lights, env map texels, sun colour | `scale·s(λ)·D65(λ)` (colour space white point) → "white" stays white |
+| `RGBAlbedoSpectrum` | base color, diffuse/specular reflectance (rgb ∈ [0,1]) | `s(λ)` |
+| `RGBUnboundedSpectrum` | emission color, unbounded values | `scale = 2·max(r,g,b)`, fit `rgb/scale`, return `scale·s(λ)` |
+| `RGBIlluminantSpectrum` | RGB lights, env map texels, sun color | `scale·s(λ)·D65(λ)` (color space white point), so "white" stays white |
 
 D65 used here is normalized to Y = 1: pbrt scales named spectra by `CIE_Y_integral / ∫(spec·ȳ)`.
 
 **Legend**: `s(λ)` – the sigmoid spectrum from 4.3; `scale` – a brightness factor so values above 1 fit; `D65(λ)` – the
-standard daylight spectrum (the sRGB white point); `ȳ` – the luminance colour-matching function; `Y` – luminance.
+standard daylight spectrum (the sRGB white point); `ȳ` – the luminance color-matching function; `Y` – luminance.
 
-### 4.5 Data: CMFs, D65, XYZ → sRGB, Planck
+### 4.5 Data: CMFs, D65, XYZ to sRGB, Planck
 
 - **CIE 1931 2° CMFs** (1 nm, 360–830, 471 rows, `λ,x̄,ȳ,z̄`, no header):
   `https://files.cie.co.at/Publications-datasets/CIE_xyz_1931_2deg.csv` (DOI 10.25039/CIE.DS.xvudnb9b,
@@ -1032,21 +1032,21 @@ standard daylight spectrum (the sRGB white point); `ȳ` – the luminance colour
   - errors (max / mean sq.): x̄ 2.0e-4 / 3.1e-5, ȳ 6.4e-5 / 7.1e-6, z̄ 4.9e-4 / 1.6e-5 – comparable to linear 10 nm
     interpolation; GPU cost 0.9 µs vs 13.9 µs (1 nm table) per 100k evaluations. Single-lobe Eq. 2 fits are cruder
     (RMS < 0.015). Use the fit in shaders, the 1 nm CSV for offline LUTs/tests; for bit-exact pbrt comparison use the table.
-- **XYZ → linear sRGB (Rec.709, D65)**, pbrt `rgb2spec_opt.cpp`:
+- **XYZ to linear sRGB (Rec.709, D65)**, pbrt `rgb2spec_opt.cpp`:
   `[[3.240479, −1.537150, −0.498535], [−0.969256, 1.875991, 0.041556], [0.055648, −0.204043, 1.057311]]`; inverse
   rows `(0.412453, 0.357580, 0.180423)`, `(0.212671, 0.715160, 0.072169)`, `(0.019334, 0.119193, 0.950227)`. Peters
   uses `[[3.2406255, −1.5372080, −0.4986286], [−0.9689307, 1.8757561, 0.0415175], [0.0557101, −0.2040211, 1.0569959]]`
   ([illuminant_spectra.py](https://raw.githubusercontent.com/MomentsInGraphics/path_tracer/spectral/tools/illuminant_spectra.py)).
-  Check: D65 white XYZ (0.95047, 1, 1.08883) → R ≈ 1.00001 [I].
+  Check: D65 white XYZ (0.95047, 1, 1.08883) gives R ≈ 1.00001 [I].
 - **Planck** (pbrt `Blackbody(λ, T)`): `c = 299792458`, `h = 6.62606957e-34`, `kb = 1.3806488e-23`, `l = λ·1e-9`,
   `Le = 2hc² / (l⁵ (exp(hc/(l·kb·T)) − 1))`, 0 if T ≤ 0; `BlackbodySpectrum` normalizes the peak to 1 using Wien
-  `λ_max = 2.8977721e-3/T` (m). Useful for a sun spectrum (~5778 K) or lamp colours [T for the sun value].
-- Film: accumulate XYZ (or fold XYZ→Rec.709 into the CMFs, Peters style) → linear Rec.709 RGB → existing `Tonemap`.
+  `λ_max = 2.8977721e-3/T` (m). Useful for a sun spectrum (~5778 K) or lamp colors [T for the sun value].
+- Film: accumulate XYZ (or fold the XYZ to Rec.709 step into the CMFs, Peters style), convert to linear Rec.709 RGB, then pass it to the existing `Tonemap`.
   **The film never stores spectra.**
 
 **Legend**
-- *CMF* – colour-matching function: `x̄(λ), ȳ(λ), z̄(λ)` say how much light at λ adds to the X, Y, Z values (Y =
-  luminance). `X, Y, Z` – the resulting tristimulus colour.
+- *CMF* – color-matching function: `x̄(λ), ȳ(λ), z̄(λ)` say how much light at λ adds to the X, Y, Z values (Y =
+  luminance). `X, Y, Z` – the resulting tristimulus color.
 - Wyman fit: each lobe is `(α, β, γ, δ)` – `α` height, `β` centre in nm, `γ` / `δ` – inverse width left / right of
   the centre; `t` – scaled distance from the centre.
 - Planck: `c` – speed of light (m/s); `h` – Planck's constant; `kb` – Boltzmann's constant; `l` – wavelength in
@@ -1062,19 +1062,19 @@ code [path_tracer@spectral](https://github.com/MomentsInGraphics/path_tracer/tre
 - Reflectance as Fourier coefficients (trigonometric moments) of the spectrum over a phase `φ = warp(λ) ∈ [−π, 0]`
   (a 95-entry "XYZ warp" table over linspace(360, 830, 95), values in `illuminant_spectra.py`). Reconstruction: bounded
   maximum-entropy spectral estimate (smooth, in [0,1], matches the moments exactly).
-- Assets: sRGB texture → "Fourier sRGB" via a 256³ LUT (`srgb_to_fourier_srgb.dat`, header `QQQQffffff`, indexed
+- Assets: sRGB texture converted to "Fourier sRGB" via a 256³ LUT (`srgb_to_fourier_srgb.dat`, header `QQQQffffff`, indexed
   `lut[B,G,R]`), 3 numbers per texel, BC1-compressible.
 - Runtime per hit: `fourier_srgb_to_fourier` (3×3 rows `(0.2276800310, 0.4748793271, 0.2993498525)`,
-  `(0.2035160895, 0.0770505049, −0.2808208130)`, `(0.1563903497, −0.3230828819, 0.1668540863)`) →
-  `prep_reflectance_real_lagrange_biased_3` (clamp m0 to [0.0001, 0.9999], trig→exp moments, Levinson with bias
-  0.9999, correlations) → 3 Lagrange multipliers; per lane:
+  `(0.2035160895, 0.0770505049, −0.2808208130)`, `(0.1563903497, −0.3230828819, 0.1668540863)`), then
+  `prep_reflectance_real_lagrange_biased_3` (clamp m0 to [0.0001, 0.9999], trig to exp moments conversion, Levinson with bias
+  0.9999, correlations) gives 3 Lagrange multipliers; per lane:
   `a = atan(2·(L1 cos φ + L2 cos 2φ + ½L0))·0.318309886 + 0.5`
   ([spectra.glsl](https://raw.githubusercontent.com/MomentsInGraphics/path_tracer/spectral/src/shaders/spectra.glsl)).
 - Wavelength sampling: `p(λ) ∝ (|r̄|+|ḡ|+|b̄|)·i(λ)`, inverse CDF with `u_k = (u+k)/4`; a 1024-texel RGBA16F LUT per
-  illuminant (8 KiB) stores `rgb(λ)/importance(λ)` + phase; accumulates linear sRGB directly. Multiple illuminants →
-  merge into one power-weighted spectrum (more colour noise).
-- GPU cost of spectral (RTX 5070 Ti, 1080p, 1 spp): Cornell box path length 2: 0.26 → 0.31 ms, length 8: 0.83 → 1.13
-  ms; Bistro length 2: 2.71 → 2.89 ms, length 8: 14.3 → 14.6 ms → < 0.3 ms absolute. Colour noise with good importance
+  illuminant (8 KiB) stores `rgb(λ)/importance(λ)` + phase; accumulates linear sRGB directly. Multiple illuminants means you
+  merge into one power-weighted spectrum (more color noise).
+- GPU cost of spectral (RTX 5070 Ti, 1080p, 1 spp): Cornell box path length 2: from 0.26 to 0.31 ms, length 8: from 0.83 to 1.13
+  ms; Bistro length 2: from 2.71 to 2.89 ms, length 8: from 14.3 to 14.6 ms, so < 0.3 ms absolute. Color noise with good importance
   sampling is "quite negligible" relative to other MC noise.
 
 | | Jakob–Hanika | Peters (3-coeff Fourier sRGB) |
@@ -1093,7 +1093,7 @@ AlbedoCoeffs PrepareAlbedo(float3 rgb);                // JH table lookup / pre-
 float4 EvalAlbedo(AlbedoCoeffs a, WavelengthSample w); // sigmoid(poly(lambda)) OR atan series at phase
 ```
 Keep the wavelength sampler a **separate switch** from the upsampler (measure each in isolation). Peters' LUT already
-folds CMF and 1/p into its weight → make the accumulator take a ready per-lane `float3 rgbWeight` so both fit. Convert
+folds CMF and 1/p into its weight, so make the accumulator take a ready per-lane `float3 rgbWeight` so both fit. Convert
 the same source sRGB texture to both representations.
 
 **Legend**
@@ -1112,21 +1112,21 @@ Spectral is converted at the camera-ray level; each frame's new hero integrates 
 
 ### 4.8 Sanity-test ladder (each step has an exact expected value)
 
-1. **CMF integral**: MC average of `ȳ(λ)/pdf(λ)` with your sampler → 106.857 ± noise (tests sampler, pdf, rotation).
-2. **Grey round-trip**: RGB (0.5,0.5,0.5) → c = (0,0,0), s ≡ 0.5; a Lambertian 0.5 under a white
+1. **CMF integral**: MC average of `ȳ(λ)/pdf(λ)` with your sampler gives 106.857 ± noise (tests sampler, pdf, rotation).
+2. **Grey round-trip**: RGB (0.5,0.5,0.5) gives c = (0,0,0), s ≡ 0.5; a Lambertian 0.5 under a white
    `RGBIlluminantSpectrum` (D65, Y = 1) renders sRGB 0.5. Repeat with (0.5, 0.5, 0.501) to exercise the table path.
-3. **D65 → white**: D65 (Y=1) → XYZ → sRGB = (1,1,1) within 1e-4.
-4. **White furnace**: albedo 1 (mono, c2 = +8192 → s = 1) in a uniform environment → pixel = env radiance at every
+3. **D65 gives white**: D65 (Y=1) converted to XYZ, then to sRGB = (1,1,1) within 1e-4.
+4. **White furnace**: albedo 1 (mono, c2 = +8192 gives s = 1) in a uniform environment gives pixel = env radiance at every
    bounce count; then a saturated albedo vs the analytic geometric series per lane.
-5. **RGB ↔ spectral**: 24 Macbeth sRGB patch colours under D65, single-bounce direct light → input sRGB within ~1e-3.
+5. **RGB ↔ spectral**: 24 Macbeth sRGB patch colors under D65, single-bounce direct light gives back the input sRGB within ~1e-3.
    Multi-bounce differences are the real spectral effect, not a bug.
-6. **Water slab**: absorption only, collimated beam through d m → XYZ = `∫ CMF·D65·e^{−σ_a(λ)d} dλ / ∫ ȳ·D65` computed
+6. **Water slab**: absorption only, collimated beam through d m gives XYZ = `∫ CMF·D65·e^{−σ_a(λ)d} dλ / ∫ ȳ·D65` computed
    offline at 1 nm (10 m: ≈ 94/58/11/1 % at 440/550/600/680 nm); then add scattering and compare against Mitsuba 3
    `scalar_spectral` (`homogeneous` medium with spectral `sigma_t`/`albedo`, `tabphase` from (1 + 0.835 μ²)).
 7. **Mitsuba comparison** (scene as Mitsuba XML, EXR, HDR-FLIP `pip install flip-evaluator`, `flip --reference
    mitsuba.exr --test mine.exr`); expect ~0.1 % luminance offset (CIE_Y constants). Python calls
    `mi.set_variant('scalar_spectral'); mi.load_file; mi.render(scene, spp=N); mi.util.write_bitmap` are from memory [U].
-8. **Dispersion**: prism/sphere with Quan & Fry n(λ) + `TerminateSecondary` → non-dispersive regions get no new colour
+8. **Dispersion**: prism/sphere with Quan & Fry n(λ) + `TerminateSecondary` means non-dispersive regions get no new color
    noise; rainbow fringe converges.
 
 Mitsuba facts: `<rgb>` always goes through rgb2spec (`srgb`); `<spectrum value="400:0.1, 700:0.2"/>` or
@@ -1146,7 +1146,7 @@ index of refraction per wavelength (5.3).
 
 Model: a smooth or GGX-rough **dielectric interface** (air ↔ water, n(λ)) above a **homogeneous absorbing, weakly
 scattering medium**, plus a stochastic **foam** layer; optional seafloor plane (`OCEAN_DEPTH 20`, unused today).
-Scene units are metres (2 m grid spacing) → σ in m⁻¹ directly.
+Scene units are metres (2 m grid spacing), so σ in m⁻¹ directly.
 
 **Shared legend for §5**: a coefficient `σ` (sigma) in m⁻¹ is "chance per metre" that something happens to the light:
 `σ_a` absorption, `σ_s` scattering, `σ_t = σ_a + σ_s` extinction (either). Light that travels d metres survives with
@@ -1157,8 +1157,8 @@ scatter instead of absorb). `‰` – per mille (salinity in g/kg).
 
 - Pope & Fry 1997, Appl. Opt. 36, 8710–8723; minimum 0.0044 ± 0.0006 m⁻¹ at 418 nm
   ([OMLC](https://omlc.org/spectra/water/abs/pope97.html)). Data file
-  [pope97.dat](https://omlc.org/spectra/water/data/pope97.dat): **380–727.5 nm in 2.5 nm steps (140 values), units 1/cm
-  → ×100 for m⁻¹** (resolves the earlier "700 vs 720 nm" conflict; the paper title still says 380–700 nm).
+  [pope97.dat](https://omlc.org/spectra/water/data/pope97.dat): **380–727.5 nm in 2.5 nm steps (140 values), units 1/cm,
+  so multiply ×100 for m⁻¹** (resolves the earlier "700 vs 720 nm" conflict; the paper title still says 380–700 nm).
 
 | nm | a_w (m⁻¹) | nm | a_w | nm | a_w |
 |---|---|---|---|---|---|
@@ -1175,29 +1175,29 @@ scatter instead of absorb). `‰` – per mille (salinity in g/kg).
   2.6125, 760: 2.6114, 780: 2.2706, 800: 1.9640, 815: 2.2335, 830: 3.0905 m⁻¹. Alternatives: Smith & Baker 1981
   ([smith81.dat](https://omlc.org/spectra/water/data/smith81.dat), 10 nm to 800: 700: 0.65, 720: 1.169, 740: 2.38, 760:
   2.55, 800: 2.07) and Hale & Querry 1973 ([hale73.dat](https://omlc.org/spectra/water/data/hale73.dat)). They differ
-  (740 nm: 2.48 vs 2.38) → pick one consistently. Below 380 nm use Pope's 380 value (or Segelstein).
+  (740 nm: 2.48 vs 2.38), so pick one consistently. Below 380 nm use Pope's 380 value (or Segelstein).
 - Bake to a **471-entry 1 nm `Buffer<float>` over 360–830** with linear interpolation [I].
 - Optional Case-1 chlorophyll/CDOM terms ("one artist knob" from blue ocean to green coast):
   [Ocean Optics Book Case 1](https://oceanopticsbook.info/view/optical-constituents-of-the-ocean/level-2/classic-iop-model-case-1-water/pdf).
 
-**Legend**: `a_w` = `σ_a(λ)` of pure water in m⁻¹ (the tables); `nm` – wavelength. Example: 0.0565 m⁻¹ at 550 nm →
+**Legend**: `a_w` = `σ_a(λ)` of pure water in m⁻¹ (the tables); `nm` – wavelength. Example: 0.0565 m⁻¹ at 550 nm means that
 after 10 m, `e^{−0.565} ≈ 57 %` of the green light is left.
 
 ### 5.2 Scattering σ_s(λ) and phase function (Morel)
 
-- Pure seawater (Morel 1974, δ = 0.09, 20 °C, S = 35–39 ‰): `b_w(λ) = 0.00288·(λ/500)^−4.32 m⁻¹` → 400: 0.00755,
+- Pure seawater (Morel 1974, δ = 0.09, 20 °C, S = 35–39 ‰): `b_w(λ) = 0.00288·(λ/500)^−4.32 m⁻¹` gives 400: 0.00755,
   500: 0.00288, 600: 0.00131, 700: 0.00067 ([DRDO review](https://publications.drdo.gov.in/ojs/index.php/dsj/article/download/6048/3176/15909),
   secondary). Natural seawater scatters ~30 % more: factor `1 + 0.3·S/37` on pure-water values (Buiteveld)
   ([Biogeosciences 2007](https://bg.copernicus.org/articles/4/1041/2007/bg-4-1041-2007.pdf)).
 - Phase function `β(θ) ∝ 1 + ((1−δ)/(1+δ))·cos²θ` (Zhang, Hu, He 2009 `betasw_ZHH2009.m`
   ([code](https://www.oceanopticsbook.info/packages/iws_l2h/conversion/files/betasw_ZHH2009.m)); default δ = 0.039, which
   the Ocean Optics Book calls the best fit). Normalized, λ-independent:
-  `p(μ) = (1 + f μ²) / (4π (1 + f/3))`, **f = 0.835 (δ = 0.09)** → `0.06225·(1 + 0.835 cos²θ)`
+  `p(μ) = (1 + f μ²) / (4π (1 + f/3))`, **f = 0.835 (δ = 0.09)** gives `0.06225·(1 + 0.835 cos²θ)`
   ([Ocean Optics Book](https://www.oceanopticsbook.info/view/inherent-and-apparent-optical-properties/visualizing-vsfs)
   – its "cos 2ψ" is a typo for cos²ψ; ∫ = 0.99999), or f = 0.925 (δ = 0.039). g = 0, backscatter fraction 0.5.
-- **Exact sampling** [I – derived]: CDF `F(μ) = [(μ+1) + f(μ³+1)/3] / [2(1+f/3)]`; `F = u` → `μ³ + pμ + q = 0` with
+- **Exact sampling** [I – derived]: CDF `F(μ) = [(μ+1) + f(μ³+1)/3] / [2(1+f/3)]`; `F = u` leads to `μ³ + pμ + q = 0` with
   `p = 3/f`, `q = −(3/f + 1)(2u − 1)`; single real root (p > 0):
-  `μ = cbrt(−q/2 + √(q²/4 + p³/27)) + cbrt(−q/2 − √(q²/4 + p³/27))`; check f = 1: u = 1 → μ = 1, u = 0.5 → μ = 0.
+  `μ = cbrt(−q/2 + √(q²/4 + p³/27)) + cbrt(−q/2 − √(q²/4 + p³/27))`; check f = 1: u = 1 gives μ = 1, u = 0.5 gives μ = 0.
   Alternative: uniform sphere sampling with weight `p/pdf ∈ [0.78, 1.43]` (nearly isotropic).
 - Particles (optional): strongly forward HG or Fournier–Forand term [T].
 
@@ -1228,7 +1228,7 @@ Appl. Opt. 34, 3477–3480, DOI 10.1364/AO.34.003477; coefficients from
 - **Sanity values** (20 °C, S = 35): 400 nm 1.349938, **550 nm 1.340789** (vacuum 1.341161), 700 nm 1.336480;
   pure water (S = 0) at 550 nm: 1.334338. Δn ≈ 0.0135 over 400–700 nm.
 - Dispersion matters for spray, droplets, rainbows (~2° shift red↔violet) and caustic fringes, not on the bulk surface.
-  Options: constant n at the hero λ for the bulk surface (no termination), dispersion only as an option →
+  Options: constant n at the hero λ for the bulk surface (no termination), dispersion only as an option, which means
   `TerminateSecondary` at every dispersive refraction (D11).
 
 **Legend**: `n` – index of refraction (IOR); `n0 … n9` – the fitted coefficients in the table; `T` – water
@@ -1242,7 +1242,7 @@ wavenumber** `1/λ` in µm⁻¹ (not a coefficient); `n_air` – IOR of air. `Δ
 - **Bruneton, Neyret, Holzschuch 2010** ([HAL](https://hal.inria.fr/inria-00443630)): unresolved waves become BRDF
   roughness. Path-tracer version: the traced 2 m grid is coarse; the slope variance of wave components **below mesh
   resolution** (plus the normal map already sampled from the 17 m/5 m cascades) becomes GGX roughness, larger with
-  distance (also reduces glint fireflies) [I]. Exact mapping slope variance → α (e.g. α² ≈ 2σ² for Beckmann-like
+  distance (also reduces glint fireflies) [I]. Exact mapping from slope variance to α (e.g. α² ≈ 2σ² for Beckmann-like
   distributions) must be checked in the paper [U].
 - Hit shading for the ocean (D6): normals and foam are **not** in the BLAS; the hit code reconstructs the undisplaced
   grid xz from the primitive's vertex indices + barycentrics (or reads a parallel undisplaced-xz buffer), then samples
@@ -1311,7 +1311,7 @@ RR on rrBeta = beta*etaScale/r_u.Average()
 pbrt's algorithm specialised to σ_maj = σ_t, σ_n = 0, albedo weighting instead of absorb/scatter choice (`float4`
 lanes, lane 0 = hero):
 1. **Free flight**: `t = −ln(1−u)/σt.x`.
-   - `t < tSurface` → scatter: `pdf = σt.x·exp(−σt.x·t)`; `beta *= σs·exp(−σt·t)/pdf`; `r_u *= σt·exp(−σt·t)/pdf`.
+   - `t < tSurface` means scatter: `pdf = σt.x·exp(−σt.x·t)`; `beta *= σs·exp(−σt·t)/pdf`; `r_u *= σt·exp(−σt·t)/pdf`.
    - else pass through: `P = exp(−σt.x·tSurface)`; `beta, r_u, r_l *= exp(−σt·tSurface)/P`.
 2. **No absorption termination**: weighting by σ_s/σ_t never kills paths; with a red hero (albedo ≈ 0.003/0.6) pbrt's
    absorb choice would kill nearly every path including the blue lanes. RR on `beta/avg(r_u)` terminates instead.
@@ -1322,11 +1322,11 @@ lanes, lane 0 = hero):
    MIS.
 6. **Why MIS matters here**: σ_t ranges ~0.012 m⁻¹ (blue) to ~0.6 m⁻¹ (red 700 nm). With a red hero, collisions
    cluster at ~1.6 m; blue lanes get huge weights `e^{−σ_b t}/(σ_r e^{−σ_r t})` at large t. Dividing by `avg(r_u)` caps
-   this – **without it expect strong colour fireflies**.
+   this – **without it expect strong color fireflies**.
 7. Heterogeneous media (foam volumes, turbid patches): full null-scattering loop with a majorant grid (later).
 
 **NEE across the interface**: a shadow ray from underwater to the sun cannot pass a refractive interface (pbrt treats
-dielectrics as occluders for shadow rays) → underwater direct sun only through BSDF-sampled paths. Practical option:
+dielectrics as occluders for shadow rays), so underwater direct sun only through BSDF-sampled paths. Practical option:
 approximate the refracted sun direction with the flat-interface Snell direction and accept missing caustics (what most
 offline renderers do) [I].
 
@@ -1338,7 +1338,7 @@ without a collision; `d` – shadow-ray length in water; `T` – transmittance; 
 ### 5.8 Caustics and why spectral matters
 
 - **Caustics** on the seafloor/submerged objects are L-S-D-S-E paths: unidirectional NEE cannot connect through the
-  specular interface; BSDF paths must randomly hit the small sun → extremely noisy. Options by effort: (1) roughen the
+  specular interface; BSDF paths must randomly hit the small sun, which is extremely noisy. Options by effort: (1) roughen the
   interface for NEE/shadow rays; (2) enlarge or regularize the sun; (3) a caustic photon / light-tracing pass from the
   sun into a caustic map (RTG II ch. 30 water method, or cascaded caustic maps)
   ([RTG II ch. 30](https://developer.download.nvidia.com/ray-tracing-gems/rtg2-chapter30-preprint.pdf),
@@ -1346,9 +1346,9 @@ without a collision; `d` – shadow-ray length in water; `T` – transmittance; 
   (offline). M11 lists "photon pass / MNEE".
 - **Why spectral**: absorption spans ~100× across the visible range inside an exponent. Over 10 m:
   `T = e^{−a·d}` ≈ **94 % (440 nm), 58 % (550), 11 % (600), 1 % (680)**. An RGB red channel averaging 600–700 nm mixes
-  11 % with 1 %; exp(average) ≠ average(exp) → RGB Beer–Lambert gets the hue wrong with depth (derived, not from a
+  11 % with 1 %; exp(average) ≠ average(exp), so RGB Beer–Lambert gets the hue wrong with depth (derived, not from a
   water-specific paper). This is the M5 RGB-vs-spectral A/B.
-- Sun glints are sub-pixel and high-energy → fireflies; roughen at distance (Bruneton) or clamp in real-time mode.
+- Sun glints are sub-pixel and high-energy, which causes fireflies; roughen at distance (Bruneton) or clamp in real-time mode.
 
 **Legend**: path notation `L-S-D-S-E` – the vertices from the light to the eye: `L` light, `S` specular (mirror-like)
 bounce, `D` diffuse bounce, `E` eye (camera). `T = e^{−a·d}` – transmittance with `a` = the absorption coefficient
@@ -1374,10 +1374,10 @@ differencing raster vs reference at the same camera, time and seed (D7 shots). A
   retail) has not shipped**; Microsoft targets "early December 2026"
   ([downloads](https://devblogs.microsoft.com/directx/directx12agility/)). 1.620 adds batched async commands
   (`ID3D12GraphicsCommandList12`), fence barriers tier 1, DX Dump Files, extended PIX markers, **`CheckFeatureSupport1`
-  clamping tiers to the targeted SDK version** (→ use 620 to see the newest tiers), RayQuery OMM opt-in flags for
+  clamping tiers to the targeted SDK version** (so use 620 to see the newest tiers), RayQuery OMM opt-in flags for
   pre-SM 6.9 shaders.
 - Integration without NuGet ([getting started](https://devblogs.microsoft.com/directx/gettingstarted-dx12agility/)):
-  1. Rename `.nupkg` → `.zip`, extract. Verified 2026-11-19 on 1.620.2: DLLs in `build/native/bin/x64/`, headers in
+  1. Rename `.nupkg` to `.zip`, extract. Verified 2026-11-19 on 1.620.2: DLLs in `build/native/bin/x64/`, headers in
      `build/native/include/` (+ a `d3dx12/` subfolder); `d3d12.h` defines `D3D12_SDK_VERSION 620`. **EV vendors a
      trimmed copy in `EV-Engine/EV-Engine/thirdparty/agility/`** (`include/` + flat `redist/` with D3D12Core.dll and
      d3d12SDKLayers.dll – flat because `.gitignore` ignores `bin/` and `x64/`); see its README.
@@ -1391,21 +1391,21 @@ differencing raster vs reference at the same camera, time and seed (D7 shots). A
      `extern "C" { __declspec(dllexport) extern const UINT D3D12SDKVersion = 620; }`
      `extern "C" { __declspec(dllexport) extern const char* D3D12SDKPath = u8".\\D3D12\\"; }` (relative to the exe,
      **trailing slash required**; the article's example uses 4 – use 620). **EV is C++20: drop the `u8` prefix**
-     (`u8"..."` is `const char8_t[]` since C++20 → error C2440 into `const char*`; the ASCII path is byte-identical
+     (`u8"..."` is `const char8_t[]` since C++20, which gives error C2440 into `const char*`; the ASCII path is byte-identical
      without it; hit in M0, 2026-11-19). Alternative: a `.def` file
      (`EXPORTS D3D12SDKVersion DATA PRIVATE` …).
 - **Static-library pitfall (EV!)** [I, standard MSVC behaviour]: the engine is a static lib; the linker only pulls an
-  object out of a `.lib` if something references it → exports defined in the engine are **silently dropped** and the
+  object out of a `.lib` if something references it, so exports defined in the engine are **silently dropped** and the
   app falls back to System32 with no error. Fixes, best first: (1) a header macro (e.g. `EV_AGILITY_SDK_EXPORTS(620)`
   in `header/core/`) expanded once in `OceanRenderer/source/main.cpp` and `ShaderArt/source/main.cpp` (after the
   include at line 11, before `ReportLiveObjects` at 13); (2) `/INCLUDE:D3D12SDKVersion /INCLUDE:D3D12SDKPath` per app
   (x64: no underscore decoration); (3) a `.def` per app. Runtime alternative without exports:
   `ID3D12SDKConfiguration1::CreateDeviceFactory` [T, not re-verified].
-- **Verify at startup** [I]: `GetModuleHandleW(L"D3D12Core.dll")` + `GetModuleFileNameW` → path contains `\D3D12\`;
+- **Verify at startup** [I]: `GetModuleHandleW(L"D3D12Core.dll")` + `GetModuleFileNameW` gives a path that contains `\D3D12\`;
   `CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL)` with HighestShaderModel 6_9 succeeds; D3D12Core.dll file minor
   version = SDK version. Errors: `D3D12_ERROR_INVALID_REDIST` (0x887E0003) = DLL not found at the path ("Missing
   D3D12GetInterface export") or version mismatch; debug-layer mismatch = System32 Core + app-local SDKLayers.
-- Expect a few new debug-layer warnings with new runtime features → add IDs to the info-queue deny list only with a
+- Expect a few new debug-layer warnings with new runtime features, so add IDs to the info-queue deny list only with a
   written reason.
 
 ### 6.2 DXC
@@ -1448,16 +1448,16 @@ differencing raster vs reference at the same camera, time and seed (D7 shots). A
   Candidate accessor names from training knowledge of the spec [T]. `Abort()` ends the loop; repeated commits are
   no-ops. Committed accessors [T]: `CommittedRayT()`, `CommittedTriangleBarycentrics()`, `CommittedInstanceIndex()`,
   `CommittedInstanceID()`, `CommittedGeometryIndex()`, `CommittedPrimitiveIndex()`, `CommittedObjectToWorld3x4()`,
-  `CommittedTriangleFrontFace()`. Barycentrics are (b1, b2) → `b0 = 1 − b1 − b2`.
+  `CommittedTriangleFrontFace()`. Barycentrics are (b1, b2), so `b0 = 1 − b1 − b2`.
 - Opaque scene (all of EV today): `RayQuery<RAY_FLAG_FORCE_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES>` (or mark
-  geometry `D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE`) → `Proceed()` returns false at once. Shadow rays add
-  `RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH`. Template flags are compile-time → driver specializes traversal.
+  geometry `D3D12_RAYTRACING_GEOMETRY_FLAG_OPAQUE`), so `Proceed()` returns false at once. Shadow rays add
+  `RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH`. Template flags are compile-time, so the driver specializes traversal.
 - Keep **one live RayQuery object** in scope at a time (AMD guidance; many live queries cost lots of registers).
 - Alpha-tested materials (opacity textures) need the candidate loop + non-opaque geometry (D11 note).
 
 ### 6.4 Acceleration structures: build, refit, compaction, alignment, barriers
 
-- Sizing: `GetRaytracingAccelerationStructurePrebuildInfo` → `ResultDataMaxSizeInBytes`, `ScratchDataSizeInBytes`,
+- Sizing: `GetRaytracingAccelerationStructurePrebuildInfo` returns `ResultDataMaxSizeInBytes`, `ScratchDataSizeInBytes`,
   `UpdateScratchDataSizeInBytes`, each rounded up to 256; prebuild inputs must match the build inputs exactly.
 - **Alignment**: destination 256 B (`D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BYTE_ALIGNMENT`), scratch 256 B and in
   `UNORDERED_ACCESS` (contents not preserved), instance descs 16 B (`..._INSTANCE_DESCS_BYTE_ALIGNMENT`, plural, [T] d3d12.h; 64 B each),
@@ -1471,14 +1471,14 @@ differencing raster vs reference at the same camera, time and seed (D7 shots). A
 - Triangle geometry desc for an EV mesh: `VertexBuffer.StartAddress = VB GPU VA`, `StrideInBytes = 60`,
   `VertexFormat = DXGI_FORMAT_R32G32B32_FLOAT`, `IndexFormat = DXGI_FORMAT_R32_UINT`, `Transform3x4 = 0`,
   `Flags = OPAQUE` (unless transparent). Vertex formats also allowed: `R16G16B16A16_FLOAT`, `R16G16_FLOAT` [T].
-- Instance desc [T]: `Transform[3][4]` (object→world, row-major 3×4, translation in the 4th column),
-  `InstanceID:24` (→ index into a per-instance table: VB/IB/material indices), `InstanceMask:8`,
+- Instance desc [T]: `Transform[3][4]` (from object to world, row-major 3×4, translation in the 4th column),
+  `InstanceID:24` (used as an index into a per-instance table: VB/IB/material indices), `InstanceMask:8`,
   `InstanceContributionToHitGroupIndex:24`, `Flags:8`, `AccelerationStructure` (BLAS GPU VA). DirectXMath row-vector
   `XMMATRIX` must be **transposed** into it (`XMStoreFloat3x4` stores exactly that transpose: `dest[i][j] = M.r[j][i]`,
   `XMFLOAT3X4` = "3x4 Column-major Matrix"; checked in the installed SDK 10.0.26100 headers 2026-11-29 [T]) – a
   classic bug is mirrored or exploded instances.
 - Update rules: source must have `ALLOW_UPDATE` and identical other flags; updates "can be performed in unlimited
-  succession"; source == destination → in-place; triangle BLAS updates may change **only vertex positions**;
+  succession"; source == destination means in-place; triangle BLAS updates may change **only vertex positions**;
   `ALLOW_UPDATE` costs some memory, build time and trace speed; large deformations degrade trace performance.
 - Flag recipes ([NVIDIA RTX best practices](https://developer.nvidia.com/blog/rtx-best-practices/),
   [updated 2022](https://developer.nvidia.com/blog/best-practices-for-using-nvidia-rtx-ray-tracing-updated/)):
@@ -1486,9 +1486,9 @@ differencing raster vs reference at the same camera, time and seed (D7 shots). A
   PREFER_FAST_TRACE` ("fastest trace against updateable AS"); rebuilt-every-frame `PREFER_FAST_BUILD`; TLAS
   `PREFER_FAST_TRACE`, **rebuild every frame** (don't refit); `MINIMIZE_MEMORY` usually costs speed. Throughput rule of
   thumb: builds O(100M) prims/s, updates O(1G) prims/s; **total AS budget "at most 2 ms"**; async compute "in many
-  cases hides the cost almost completely" (EV's graph has no async compute yet → direct queue for now).
-- Compaction [T]: build with `ALLOW_COMPACTION` → `EmitRaytracingAccelerationStructurePostbuildInfo(COMPACTED_SIZE)`
-  into a buffer → read back (frames later) → allocate → `CopyRaytracingAccelerationStructure(..., COMPACT)`. Typical
+  cases hides the cost almost completely" (EV's graph has no async compute yet, so direct queue for now).
+- Compaction [T]: build with `ALLOW_COMPACTION`, then `EmitRaytracingAccelerationStructurePostbuildInfo(COMPACTED_SIZE)`
+  into a buffer, then read back (frames later), then allocate, then `CopyRaytracingAccelerationStructure(..., COMPACT)`. Typical
   ~50 % (30–60 %). A compacted BLAS **can be refit but not rebuilt** (Indiana Jones; flags
   `PREFER_FAST_BUILD | ALLOW_UPDATE | ALLOW_COMPACTION` for swaying vegetation)
   ([NVIDIA Indiana Jones](https://developer.nvidia.com/blog/path-tracing-optimizations-in-indiana-jones-opacity-micromaps-and-compaction-of-dynamic-blass)).
@@ -1499,7 +1499,7 @@ differencing raster vs reference at the same camera, time and seed (D7 shots). A
   AccessBefore `RAYTRACING_ACCELERATION_STRUCTURE_WRITE`, SyncAfter `BUILD_… | COMPUTE_SHADING`, AccessAfter `…_READ`
   ([enhanced barriers spec](https://microsoft.github.io/DirectX-Specs/d3d/D3D12EnhancedBarriers.html)).
 - TLAS binding: SRV with `D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE`, `RaytracingAccelerationStructure.Location
-  = TLAS GPU VA`, `pResource = nullptr` → works through EV's descriptor table path (2.1).
+  = TLAS GPU VA`, `pResource = nullptr`, which works through EV's descriptor table path (2.1).
 - Instance descs per frame: upload buffer (64 B each; EV's 2 MB page = 32k instances) or a default buffer + copy.
 - Keep the sky out of the TLAS (miss = env lookup). Everything visible must be in the BVH (Indiana Jones had no hair
   in reflections because hair wasn't).
@@ -1509,9 +1509,9 @@ differencing raster vs reference at the same camera, time and seed (D7 shots). A
 513×513 vertices = 512² quads ≈ 524k triangles. Estimates from the rule of thumb [E]: **full build ~5 ms, refit
 ~0.5 ms, BVH ~31–42 MB** (60–80 B/tri); 256² ≈ 1.3/0.13 ms; 1024² ≈ 21/2.1 ms. Measure on both GPUs.
 1. Build once: `ALLOW_UPDATE | PREFER_FAST_TRACE`.
-2. Each frame: "Ocean Displace Vertices" compute writes positions → UAV barrier on the position buffer (and transition
-   to `NON_PIXEL_SHADER_RESOURCE`) → `BuildRaytracingAccelerationStructure` with `PERFORM_UPDATE`, source = dest
-   (in place) → global UAV barrier → TLAS rebuild (`PREFER_FAST_TRACE`) → UAV barrier on TLAS → path-trace dispatch.
+2. Each frame: "Ocean Displace Vertices" compute writes positions, then UAV barrier on the position buffer (and transition
+   to `NON_PIXEL_SHADER_RESOURCE`), then `BuildRaytracingAccelerationStructure` with `PERFORM_UPDATE`, source = dest
+   (in place), then global UAV barrier, then TLAS rebuild (`PREFER_FAST_TRACE`), then UAV barrier on TLAS, then path-trace dispatch.
 3. Full rebuild every **N frames (start ~60)** or when wave height/choppiness parameters change; tune N from logged
    refit vs rebuild trace times (RRA/PIX). Choppy XZ displacement inflates node bounds.
    **Why refit degrades, and a CPU proxy** (informs N): refit keeps the tree topology and only recomputes boxes, so
@@ -1532,16 +1532,16 @@ differencing raster vs reference at the same camera, time and seed (D7 shots). A
 6. Alternatives (not chosen): AABB + intersection-shader heightfield march (slow, choppy ≠ heightfield); cluster
    templates (CLAS, DXR Part 2 preview, "comparable with traditional refit", 1.722-preview + preview drivers)
    ([DXR Part 2](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing2.html)); instanced tiles of one periodic BLAS
-   (EV's 1500 m cascade is larger than the 1024 m plane → seams).
+   (EV's 1500 m cascade is larger than the 1024 m plane, which causes seams).
 
 ### 6.6 Vendor performance guidance
 
 - **AMD (RDNA)** ([RDNA performance guide](https://gpuopen.com/learn/rdna-performance-guide/)): trace as few rays as
-  possible; traversal runs on the WGP and **uses LDS extensively → little groupshared memory** in RT shaders; **8×4
+  possible; traversal runs on the WGP and **uses LDS extensively, so little groupshared memory** in RT shaders; **8×4
   thread groups**; one live RayQuery; skip procedural/non-opaque via flags; "smaller BVHs are always better", use
   high-quality build flags, don't rebuild dynamic geometry every frame; rebuild the TLAS every frame (compute queue if
   possible); best performance from TraceRay/RayQuery in compute on a compute queue; "**Always have just 1 active
-  RayQuery object in scope in your shader at any time**" → for NEE, end the shadow `RayQuery`'s scope before the
+  RayQuery object in scope in your shader at any time**", so for NEE, end the shadow `RayQuery`'s scope before the
   extension query begins (or reuse one object), otherwise both objects' state is live [I]. The guide is from 2023 and
   has no RDNA 4 section; no RDNA 4-specific GPUOpen RT best-practices page or GDC 2025/2026 AMD RT talk was found
   (searched again 2026-11-18). RDNA 4 BVH8/OBBs need no developer action (driver-built, invisible to the API).
@@ -1556,24 +1556,24 @@ differencing raster vs reference at the same camera, time and seed (D7 shots). A
   [LLVM](https://llvm.googlesource.com/llvm-project/+/e17b3cdfb3626e03cdefaad42db1e2374da9e9ca)). Third-party detail
   ([C&C RT](https://chipsandcheese.com/p/rdna-4s-raytracing-improvements), [C&C dynamic VGPRs](https://chipsandcheese.com/p/dynamic-register-allocation-on-amds)):
   8-wide 128-B box nodes, OBBs from a table of 104 rotations, compressed 128-B primitive nodes, a ray-transform block
-  for the TLAS→BLAS step, LDS traversal stack; 192 KB VGPRs per SIMD, 16 wave slots, full occupancy only at ≤ 96
+  for the TLAS to BLAS step, LDS traversal stack; 192 KB VGPRs per SIMD, 16 wave slots, full occupancy only at ≤ 96
   VGPRs; dynamic VGPRs only seen with *indirect* RT. Consequences [I]: live-state reduction stays the main occupancy
   lever for EV's megakernel; OBBs help rotated/diagonal meshes more than EV's axis-aligned ocean grid (RRA on the 9070
   XT shows the per-node rotation – check whether ocean nodes got identity); out-of-order returns may shrink the gain of
   material sorting on RDNA 4 – measure, don't assume.
 - **Ampere (RTX 3070) RT hardware** ([GA102 whitepaper](https://www.nvidia.com/content/PDF/nvidia-ampere-ga-102-gpu-architecture-whitepaper-v2.pdf)):
   2nd-gen RT cores do all BVH traversal + triangle tests and return hit/no-hit to the SM; **2× ray/triangle
-  intersection rate** vs Turing (box-test rate not claimed to change → box-dominated scenes such as grazing rays over
+  intersection rate** vs Turing (box-test rate not claimed to change, so box-dominated scenes such as grazing rays over
   the ocean grid gain less [I]); RT core work **concurrent with graphics or compute in the same SM** (Turing: no) –
   that is what lets an inline-RayQuery kernel overlap traversal with other warps' ALU work, so occupancy still matters
   [I]; instance-transform acceleration on both generations; motion-blur unit (OptiX only, irrelevant for DXR).
   46 RT cores on the 3070. Ampere CC 8.6: 48 warps/SM, 64K regs/SM, 255 regs/thread, 100 KB shared/SM ([CUDA Ampere tuning](https://docs.nvidia.com/cuda/ampere-tuning-guide/index.html)).
-  **fp16 on GA10x runs at the FP32 rate** (non-tensor; RTX 3070: 20.3 TFLOPS both; Turing had 2×) → `float16_t` in EV
+  **fp16 on GA10x runs at the FP32 rate** (non-tensor; RTX 3070: 20.3 TFLOPS both; Turing had 2×), so `float16_t` in EV
   shaders saves registers and bandwidth on the 3070, **not ALU time**; packed fp16 on RDNA 4 may also save ALU [T].
 - **NVIDIA**: inline RayQuery is fine while shading is uniform; prefer `DispatchRays` once there are "multiple
   different shading models"; compute groups **8×8 or 16×8**; mark geometry opaque; any-hit only where needed.
-- → make the PT group size a compile-time define chosen per vendor at (hot-reload) compile time [I]. No 2024–2026
-  RayQuery-vs-pipeline benchmark exists for RDNA 4 or Ampere → measure before M11.
+- So make the PT group size a compile-time define chosen per vendor at (hot-reload) compile time [I]. No 2024–2026
+  RayQuery-vs-pipeline benchmark exists for RDNA 4 or Ampere, so measure before M11.
 
 ### 6.7 Tools
 
@@ -1581,7 +1581,7 @@ differencing raster vs reference at the same camera, time and seed (D7 shots). A
 |---|---|---|
 | D3D12 debug layer | Always in Debug; breaks on warnings | GPU-based validation in a separate config (slow); historic DXR coverage gaps [U] |
 | DRED | Auto-breadcrumbs, page faults (EV forces on) | Consider `ID3D12DeviceRemovedExtendedDataSettings1` + BreadcrumbContext [T] |
-| PIX | Captures, AS viewer, timings; "supports all retail and preview features" (PIX 2602.25+); AMD counters plugin built in (RX 9070 XT since May 2025) | ([PIX counters](https://devblogs.microsoft.com/pix/hardware-counters-in-gpu-captures/)); DX Dump Files with PIX 2610.28. **EV finding (2026-11-29):** PIX must bundle an Agility SDK ≥ EV's (EV 1.620.2; PIX 2601.15 = 1.618.5 → Debug run died on a debug-layer break `0x0000087A` under PIX). Use *Launch Win32*; *Attach* needs the app to load `WinPixGpuCapturer.dll` before device creation |
+| PIX | Captures, AS viewer, timings; "supports all retail and preview features" (PIX 2602.25+); AMD counters plugin built in (RX 9070 XT since May 2025) | ([PIX counters](https://devblogs.microsoft.com/pix/hardware-counters-in-gpu-captures/)); DX Dump Files with PIX 2610.28. **EV finding (2026-11-29):** PIX must bundle an Agility SDK ≥ EV's (EV 1.620.2; PIX 2601.15 = 1.618.5, so the Debug run died on a debug-layer break `0x0000087A` under PIX). Use *Launch Win32*; *Attach* needs the app to load `WinPixGpuCapturer.dll` before device creation |
 | Radeon Raytracing Analyzer (RRA) 1.8+ | BVH viewer incl. RDNA 4 BVH8/OBB, memory, instance/triangle counts; 1.11.1 inspects CLAS/PTLAS | Capture through **Radeon Developer Panel, started before the app** (app must not be running); user markers need Raytracing + Profiling enabled ([RDP manual](https://gpuopen.com/manuals/rdp_manual/), [RRA quickstart](https://gpuopen.com/manuals/rra_manual/quickstart/)). **EV finding (2026-11-29):** captures only acceleration structures reached from a TLAS; a lone BLAS gives "no acceleration structures captured". **EV finding (2026-11-30, M2):** the 9070 XT driver dumps only TLASes that rays **traversed** (build-only = empty dump; with the PT Debug RayQuery pass = 18 MB capture). The tool suite must be at least as new as the driver: RRA 1.10 (suite 2025-10-29) sat idle "loading" a capture from driver 32.0.32029 (Nov 2026); suite 2026-10-02 opens it |
 | Radeon GPU Profiler (RGP) 2.7.1 | D3D12 + HIP profiling, RT shader ISA | Tool suite `RadeonDeveloperToolSuite-2026-10-02-1872.zip`; PIX markers in DX12 profiles since 2.7 |
 | Radeon GPU Detective (RGD) | TDR/crash analysis on AMD | ([RGD tutorial](https://gpuopen.com/learn/rgd_1_0_tutorial/)) |
@@ -1619,7 +1619,7 @@ COPYRAYTRACINGACCELERATIONSTRUCTURE (33), DISPATCHRAYS (34), SETPIPELINESTATE1 (
 - CI plan [I]: restore WARP 1.0.22 + Agility 1.620.2; copy `D3D10Warp.dll` next to the test exe (location
   undocumented [U]); `IDXGIFactory4::EnumWarpAdapter`; assert `RaytracingTier ≥ 1_1` and that D3D10Warp.dll loaded from
   the app folder. Smoke test: 64²–256², Cornell box + 33×33 ocean patch with refit, fixed seed, 16–64 frames, compare
-  mean/RMSE to a stored reference (not exact bytes). Default CI (inbox WARP): planned as PT off → panel "unsupported", but inbox WARP on the main PC reports RT 1.1 /
+  mean/RMSE to a stored reference (not exact bytes). Default CI (inbox WARP): planned as PT off, which means the panel says "unsupported", but inbox WARP on the main PC reports RT 1.1 /
   SM 6.8 (2026-11-23), so the runner may support PT too – check the CI log's RenderCaps line.
 - Remember: CI does not run on push to `path-tracing` (only PRs / manual).
 
@@ -1632,7 +1632,7 @@ thread scope = the former Cooperative Vectors (deprecated "in favor of a future 
 ([LinAlg preview](https://devblogs.microsoft.com/directx/d3d12-linalg-preview/)). 1.721-preview adds VectorAccumulate
 (training gradients). SM 6.10 also brings Group Wave Index, variable groupshared (lifts the 32 KB cap), RT intrinsics
 `TriangleObjectPositions`/`ClusterID`. AMD RX 9000 via preview drivers; NVIDIA via DevRel; WARP yes. Retail planned for
-1.621 "early December 2026" – a plan, not a fact. Training support on RDNA 4 not verified. → Experiment branch only
+1.621 "early December 2026" – a plan, not a fact. Training support on RDNA 4 not verified. So: Experiment branch only
 (D3, D15 g).
 
 ---
@@ -1663,8 +1663,8 @@ Runtime: `amdhip64_7.dll` ships **inside the AMD driver** – never redistribute
 
 - **HIP (`EV-Hip.dll`)** – Blender Cycles pattern ([Blender hip CMake](https://github.com/blender/blender/blob/main/intern/cycles/kernel/device/hip/CMakeLists.txt)):
   compile only the kernel TU offline: `hipcc --offload-arch=gfx1201 --genco -O3 -std=c++17 kernel.hip -o kernel_gfx1201.fatbin`
-  (custom build step), load at runtime with `hipModuleLoadData` → `hipModuleGetFunction` → `hipModuleLaunchKernel`. The
-  host part of the DLL compiles with **MSVC** (HIP runtime API headers or a dynamic loader like hipew/Orochi) → no
+  (custom build step), load at runtime with `hipModuleLoadData`, then `hipModuleGetFunction`, then `hipModuleLaunchKernel`. The
+  host part of the DLL compiles with **MSVC** (HIP runtime API headers or a dynamic loader like hipew/Orochi), so no
   clang-for-everything problem. Debug build: `-gdwarf -Wl,-debug:dwarf -O0` for ROCgdb
   ([debugger](https://rocm.docs.amd.com/projects/install-on-windows/en/latest/how-to/debugger-windows.html)). Alternative:
   whole DLL with hipcc/clang++ (`<<<>>>` launches) – simpler code, clang toolchain for the DLL; keep a C ABI either way.
@@ -1679,20 +1679,20 @@ Runtime: `amdhip64_7.dll` ships **inside the AMD driver** – never redistribute
   includes a compat header + the shared kernels (Blender's `kernel/device/{hip,cuda}/compat.h` + shared
   `kernel/device/gpu/kernel.h` ([Blender hip/kernel.cpp](https://github.com/blender/blender/blob/main/intern/cycles/kernel/device/hip/kernel.cpp))).
   Host interop code is identical apart from the `hip`/`cuda` prefix (macro header).
-- **CI**: the workflow builds only EV-Engine, OceanRenderer, ShaderArt → the DLL projects must not be dependencies of
+- **CI**: the workflow builds only EV-Engine, OceanRenderer, ShaderArt, so the DLL projects must not be dependencies of
   the apps; the engine loads them at runtime and works without them.
 
 ### 7.3 DLL layout and selection (D14, D16)
 
 - Plain C ABI (`extern "C"` entry returning a function table + an ABI version integer the engine checks); engine
   header `header/raytracing/gpu_compute.h` (name is the developer's choice) [I].
-- At startup, after `CreateAdapter`: `DXGI_ADAPTER_DESC1::VendorId` 0x1002 → `LoadLibraryW(L"EV-Hip.dll")`, 0x10DE →
+- At startup, after `CreateAdapter`: `DXGI_ADAPTER_DESC1::VendorId` 0x1002 means `LoadLibraryW(L"EV-Hip.dll")`, 0x10DE means
   `EV-Cuda.dll`; the DLL picks its device by **LUID**: CUDA `cudaDeviceProp::luid` (8-byte memcmp against
   `AdapterLuid`, then `cudaSetDevice`, `nodeMask = luidDeviceNodeMask`); HIP `hipDeviceProp_t::luid` /
   `luidDeviceNodeMask` (Windows, HIP ≥ 6) – **never match by UUID** (HIP's UUID is the board serial). D3D12 device must
-  not be on a linked-node adapter (`GetNodeCount() == 1`). Missing DLL, missing driver or no LUID match → feature off,
+  not be on a linked-node adapter (`GetNodeCount() == 1`). Missing DLL, missing driver or no LUID match means feature off,
   accumulate-only, log the reason, no throw.
-- iGPU PCs: adapter 0 may not be the dGPU; CUDA device 0 may not be the D3D12 adapter → LUID matching is mandatory.
+- iGPU PCs: adapter 0 may not be the dGPU; CUDA device 0 may not be the D3D12 adapter, so LUID matching is mandatory.
 
 ### 7.4 Portability header: the differences that matter
 
@@ -1713,7 +1713,7 @@ Rules [I]: write for warp 32 and assert `warpSize == 32` at init; never hard-cod
 `__launch_bounds__`; avoid cooperative-groups grid sync in v1. Sketch of the compat header (reference):
 `#if defined(__HIPCC__) … #define gpuMalloc hipMalloc … typedef uint64_t ev_lanemask_t; #define EV_BALLOT(p) __ballot(p)
 #elif defined(__CUDACC__) … typedef uint32_t ev_lanemask_t; #define EV_BALLOT(p) __ballot_sync(0xffffffffu, p) #endif`.
-HIP-on-NVIDIA (hipnv headers `#define hip* cuda*`, compiled by nvcc) is undocumented on Windows → experiment only.
+HIP-on-NVIDIA (hipnv headers `#define hip* cuda*`, compiled by nvcc) is undocumented on Windows, so experiment only.
 
 ### 7.5 D3D12 ↔ HIP/CUDA interop recipe (identical apart from the prefix)
 
@@ -1726,12 +1726,12 @@ AMD rocDecode; CUDA: [simpleD3D12.cpp](https://raw.githubusercontent.com/NVIDIA/
 
 **Buffers**
 1. `CreateCommittedResource(DEFAULT heap, D3D12_HEAP_FLAG_SHARED, Buffer(size, ALLOW_UNORDERED_ACCESS), COMMON)` (EV's
-   `Resource` cannot do this today → new creation path; wrap with the `ComPtr` ctor and register the state).
+   `Resource` cannot do this today, so it needs a new creation path; wrap with the `ComPtr` ctor and register the state).
 2. `device->CreateSharedHandle(res, nullptr /*or security attrs*/, GENERIC_ALL, nullptr, &h)`.
 3. `size = device->GetResourceAllocationInfo(nodeMask, 1, &desc).SizeInBytes` (allocation size, not buffer width).
 4. Import: type `…D3D12Resource` (CUDA `cudaExternalMemoryHandleTypeD3D12Resource`; HIP enum value 5), `handle.win32.handle = h`,
    `flags = …Dedicated` (**required** for CUDA committed resources; HIP accepts 0 or Dedicated – OIDN/Orochi set it),
-   `size` ≠ 0 → `cudaImportExternalMemory` / `hipImportExternalMemory`.
+   `size` ≠ 0, then pass them to `cudaImportExternalMemory` / `hipImportExternalMemory`.
 5. `CloseHandle(h)` after the import (Orochi does; rocDecode keeps it until teardown – both work; the app owns NT handles).
 6. Map the **whole range once** (`…ExternalMemoryGetMappedBuffer`, offset 0, flags 0; overlapping mappings may not alias);
    use offsets inside.
@@ -1746,35 +1746,35 @@ AMD rocDecode; CUDA: [simpleD3D12.cpp](https://raw.githubusercontent.com/NVIDIA/
 3. `…WaitExternalSemaphoresAsync` / `…SignalExternalSemaphoresAsync` with `params.fence.value`, flags 0, on **one
    explicit stream**. Values strictly increasing, never reused.
 
-**Textures**: D3D12 textures are tiled/swizzled → not shareable as linear memory (OptiX `OptixImage2D` and OIDN want
+**Textures**: D3D12 textures are tiled/swizzled, so not shareable as linear memory (OptiX `OptixImage2D` and OIDN want
 linear). Write **HLSL pack/unpack compute passes** texture ↔ shared linear buffer (Falcor `ConvertTexToBuf`,
 `ConvertBufToTex`; nvpro `vk_denoise`; AMD rocDecode copies tiled textures to linear buffers too). CUDA mipmapped-array
-import exists but needs DXGI→CUDA format mapping and has a reported division-by-zero bug.
+import exists but needs DXGI to CUDA format mapping and has a reported division-by-zero bug.
 
-**Teardown/resize**: CPU-wait both sides (fence) → `cudaFree`/`hipFree(mapped ptr)` → `…DestroyExternalMemory` → release
+**Teardown/resize**: CPU-wait both sides (fence), then `cudaFree`/`hipFree(mapped ptr)`, then `…DestroyExternalMemory`, then release
 the D3D12 resource; `…DestroyExternalSemaphore` only after outstanding signals/waits complete. Test 100× resize.
 
 ### 7.6 Per-frame ordering (the `.External()` pass, D5)
 
 One shared fence, one monotonically increasing counter `v`:
-1. D3D12 direct queue: render/accumulate → pack passes write the shared buffers → transition shared resources to
-   `COMMON` (CUDA/HIP writes are invisible to EV's tracker) → close + `ExecuteCommandLists` → `queue->Signal(fence, ++v)`.
-2. HIP/CUDA stream: `Wait(fence, v)` → kernels / OIDN / OptiX → `Signal(fence, ++v)`.
+1. D3D12 direct queue: render/accumulate, then pack passes write the shared buffers, then transition shared resources to
+   `COMMON` (CUDA/HIP writes are invisible to EV's tracker), then close + `ExecuteCommandLists`, then `queue->Signal(fence, ++v)`.
+2. HIP/CUDA stream: `Wait(fence, v)`, then kernels / OIDN / OptiX, then `Signal(fence, ++v)`.
 3. D3D12: `queue->Wait(fence, v)` (**GPU-side wait** – cuda-samples simpleD3D12 never calls `ID3D12CommandQueue::Wait`,
-   it only CPU-waits; don't copy that) → new command list → unpack → tonemap → present.
+   it only CPU-waits; don't copy that), then new command list, then unpack, then tonemap, then present.
 - CPU call order: issue the HIP/CUDA signal before submitting the D3D12 Wait that depends on it (and the D3D12 Signal
   before the HIP/CUDA wait). The calls are non-blocking, so call order on one thread suffices.
 - The simpleD3D12 fence-value pattern looks like it signals the same value it waited on – use the plain counter above.
 - EV changes: `CommandQueue::Signal(fence, value)` / `Wait(fence, value)` helpers; `RenderGraph::Execute` must take the
   `CommandQueue` (not only a list) so a pass flagged `.External()` can close/submit, signal, call the callback, wait and
   continue on a new list; the tracker's "pending barriers at submit" design copes with splits. `GpuTimer` cannot time
-  HIP/CUDA → `hipEvent`/`cudaEvent` timing shown in the panel. Option later: one-frame-late async denoise (vk_denoise
+  HIP/CUDA, so `hipEvent`/`cudaEvent` timing shown in the panel. Option later: one-frame-late async denoise (vk_denoise
   style) for reference mode; CUDA-in-Graphics (CIG) experiment (`CU_DEVICE_ATTRIBUTE_D3D12_CIG_SUPPORTED`; OptiX in CIG
   undocumented).
 - **Windows batching pitfall**: the Windows KMD batches/defers submissions, so a missing stream ordering (e.g. tiny
-  upload → consumer) fails deterministically on Windows (gfx1201 affected); `hipFree` is synchronizing, `hipFreeAsync`
-  is not → always use one explicit `hipStream_t` (not the null stream) and order only through the imported fence.
-- Fence round-trip cost on either vendor: not measured anywhere → measure (CPU timestamps / D3D12 timestamp queries).
+  upload, then consumer) fails deterministically on Windows (gfx1201 affected); `hipFree` is synchronizing, `hipFreeAsync`
+  is not, so always use one explicit `hipStream_t` (not the null stream) and order only through the imported fence.
+- Fence round-trip cost on either vendor: not measured anywhere, so measure (CPU timestamps / D3D12 timestamp queries).
 
 ### 7.7 Orochi (alternative, reference)
 
@@ -1790,7 +1790,7 @@ code. HIP RT is AMD's separate ray-tracing library – irrelevant to the DXR tra
 - AMD: device `printf` + CPU-reference comparison first; ROCgdb for hard bugs (`rocgdb app.exe`; disable the Ryzen
   iGPU because "more than one AMD GPU" is unsupported; needs the SDK-bundled driver; HIPCC defaults to PDB host debug
   info, which ROCgdb can't read); a 7.1.1 note mentions an intermittent TDR 0x116 while debugging. RGP 2.7.1 profiles
-  HIP and D3D12 (whether both show on one timeline is undocumented → profile separately). PIX for the D3D12 side.
+  HIP and D3D12 (whether both show on one timeline is undocumented, so profile separately). PIX for the D3D12 side.
 - NVIDIA: Nsight Systems (D3D12 + CUDA timeline, CPU gaps), Nsight Compute (kernels), Nsight VSE debugger.
 - Exercise: run every PMPP exercise through both DLLs and compare occupancy/LDS bank conflicts (Nsight Compute vs RGP).
 
@@ -1798,16 +1798,16 @@ code. HIP RT is AMD's separate ray-tracing library – irrelevant to the DXR tra
 
 - RDNA 4: `__builtin_amdgcn_wmma_<CD>_16x16x16_<AB>_w32_gfx12`, e.g. `__builtin_amdgcn_wmma_f32_16x16x16_f16_w32_gfx12`
   (A/B fp16, C/D fp32); one wave32 per 16×16×16 tile; each lane holds 8 elements of A, B and C/D; **D's layout equals
-  B's** (apart from type) → MLP layers chain without lane shuffles (RDNA 3 needed shuffles); downcast still needed
+  B's** (apart from type), so MLP layers chain without lane shuffles (RDNA 3 needed shuffles); downcast still needed
   ([GPUOpen RDNA 4 matrix cores](https://gpuopen.com/learn/using_matrix_core_amd_rdna4/),
   [WMMA guide part 1](https://gpuopen.com/learn/wmma-guide-amd-rdna-4-gpus-part-1/), parts 2–3). Builtin signatures
-  changed in LLVM PR #175039 (Jan 2026, `_Float16` types) → expect churn. rocWMMA (header-only, `fragment`/`mma_sync`)
+  changed in LLVM PR #175039 (Jan 2026, `_Float16` types), so expect churn. rocWMMA (header-only, `fragment`/`mma_sync`)
   supports gfx1200/1201, listed for Windows in ROCm 10.1. OIDN uses CK WMMA convolutions on gfx120x.
 - Ampere: `nvcuda::wmma` (`<mma.h>`) fp16 m16n16k16 with fp32 accumulate (fragment shapes/types from training knowledge
   [U]); loads from shared memory want 128-bit alignment.
-- **`ev_mma16(acc, a, b)` abstraction** [I]: 16×16 fp16 A/B tiles, 16×16 fp32 accumulator, one warp/wave32; HIP →
-  gfx12 builtin on 8-element `_Float16`/`float` ext_vectors; CUDA → `wmma::fragment` + `mma_sync`. Fragment↔lane layouts
-  differ (CUDA's is opaque) → **load/store live inside the abstraction**; kernel code never indexes fragment elements.
+- **`ev_mma16(acc, a, b)` abstraction** [I]: 16×16 fp16 A/B tiles, 16×16 fp32 accumulator, one warp/wave32; HIP maps it to the
+  gfx12 builtin on 8-element `_Float16`/`float` ext_vectors; CUDA maps it to `wmma::fragment` + `mma_sync`. Fragment↔lane layouts
+  differ (CUDA's is opaque), so **load/store live inside the abstraction**; kernel code never indexes fragment elements.
   A 64-wide layer for a 16-row batch tile = 16 WMMA ops (K = 64 in 4 steps). First write a plain fp32 FMA reference MLP
   (same code on both DLLs), then the WMMA path behind the same interface, and compare outputs.
 - Existing small-MLP code: AMD MiniDXNN (HLSL coop-vec inference; training "next release";
@@ -1827,7 +1827,7 @@ code. HIP RT is AMD's separate ray-tracing library – irrelevant to the DXR tra
 - Suggested shape (reference): `Supports(caps)`, `Resize(w, h)` (recreate filters / `optixDenoiserSetup`),
   `Denoise(inputs{color, albedo, normal, flow?, previousOutput?}, output)`, `Name()`, timings. Inputs come from HLSL pack
   passes into shared linear buffers (7.5).
-- Guides: **albedo = RGB** (first non-specular hit's base colour, demodulation-friendly, not per wavelength), **normal =
+- Guides: **albedo = RGB** (first non-specular hit's base color, demodulation-friendly, not per wavelength), **normal =
   world-space** primary-hit normal (unit length), both noise-free-ish (accumulate them too). Denoise **every N frames or
   when the camera stops**; vk_denoise starts only after 10 iterations; OptiX "works better at higher counts (around 16
   spp)". Benchmark after warm-up (first OptiX call ~1200–1500 ms).
@@ -1840,7 +1840,7 @@ code. HIP RT is AMD's separate ray-tracing library – irrelevant to the DXR tra
   CUDA Windows/Linux + **HIP Windows only**; `OIDN_EXTERNAL_MEMORY_TYPE_FLAG_DEDICATED` "must be combined with the
   handle type flag"), 2.4.0 (CUDA 13 / ROCm 7, Volta removed), 2.3.3 (RDNA 4), 2.3.1 (HIP LUID, DX12/Vulkan import on
   Windows) ([releases](https://github.com/RenderKit/oidn/releases)). OIDN 3 (temporal) not released (CG Channel said
-  H2 2026) → the RT filter is **not temporally stable**.
+  H2 2026), so the RT filter is **not temporally stable**.
 - API ([docs](https://www.openimagedenoise.org/documentation.html)):
   - Devices: `oidnNewHIPDevice(const int* deviceIDs, const hipStream_t* streams, int numPairs)` (only one pair; NULL
     stream = default), `oidnNewCUDADevice(…)` analogous [T], `oidnNewDeviceByLUID(luid)` (warning: drivers may report
@@ -1852,14 +1852,14 @@ code. HIP RT is AMD's separate ray-tracing library – irrelevant to the DXR tra
     `oidnRetainSemaphore/ReleaseSemaphore`; query `externalSemaphoreTypes`. On AMD use only `…D3D12_FENCE` (HIP range
     check, 7.5).
   - Filter "RT" (and "RTLightmap"): images `color`, `albedo`, `normal`, `output`; `hdr`, `cleanAux`; quality
-    `OIDN_QUALITY_HIGH` (final), `BALANCED` (interactive), `FAST` (preview). Filter creation "can be very expensive" →
+    `OIDN_QUALITY_HIGH` (final), `BALANCED` (interactive), `FAST` (preview). Filter creation "can be very expensive", so
     create once per resolution. Exact setter names (`oidnSetFilterImage`, `oidnCommitFilter`,
     `oidnExecuteFilterAsync`, `oidnGetDeviceError`) and the RGBA-buffer-as-FLOAT3-with-16-B-pixel-stride trick from
     training knowledge [T][U].
-- **Recommended EV setup** [I]: create your own `hipStream_t` (or `cudaStream_t`) in the DLL → `oidnNewHIPDevice(&dev,
-  &stream, 1)` → OIDN and your own kernels are ordered on one stream; import the D3D12 fence yourself
+- **Recommended EV setup** [I]: create your own `hipStream_t` (or `cudaStream_t`) in the DLL, pass it to `oidnNewHIPDevice(&dev,
+  &stream, 1)`, so OIDN and your own kernels are ordered on one stream; import the D3D12 fence yourself
   (`hipImportExternalSemaphore`) and wrap the whole batch with your own Wait/Signal; pass mapped pointers via
-  `oidnNewSharedBuffer` → no dependence on OIDN's semaphore path.
+  `oidnNewSharedBuffer`, so no dependence on OIDN's semaphore path.
 - Build-time: OIDN HIP from source needs HIP SDK ≥ 6.4.2, CMake 3.21+, Ninja (no VS generator), `OIDN_DEVICE_HIP=ON`;
   the official `oidn-2.5.1.x64.windows.zip` may or may not contain the HIP device DLL [U – check the ZIP].
 - No published OIDN timings for the RX 9070 XT or RTX 3070 (one anecdote: a CUDA OIDN port ~14 ms vs OptiX ~3 ms at
@@ -1871,34 +1871,34 @@ code. HIP RT is AMD's separate ray-tracing library – irrelevant to the DXR tra
   [optix-dev](https://github.com/NVIDIA/optix-dev); free incl. commercial, SDK not redistributable. Driver updates
   improve quality without rebuilding.
 - Models (`optix_types.h`): **`AOV` 0x2324** (single image, uses `hdrAverageColor`), **`TEMPORAL_AOV` 0x2326**,
-  `UPSCALE2X` 0x2327, `TEMPORAL_UPSCALE2X` 0x2328; legacy `LDR` 0x2322 (→ AOV), `HDR` 0x2323, `TEMPORAL` 0x2325
+  `UPSCALE2X` 0x2327, `TEMPORAL_UPSCALE2X` 0x2328; legacy `LDR` 0x2322 (maps to AOV), `HDR` 0x2323, `TEMPORAL` 0x2325
   (deprecated) ([optix_types.h](https://raw.githubusercontent.com/NVIDIA/optix-dev/main/include/optix_types.h)).
 - Sequence ([optix_host.h](https://raw.githubusercontent.com/NVIDIA/optix-dev/main/include/optix_host.h)):
-  1. `cudaSetDevice` (LUID-matched), `cudaFree(0)` (primary context), `optixInit()` (failure → driver too old),
+  1. `cudaSetDevice` (LUID-matched), `cudaFree(0)` (primary context), `optixInit()` (failure means driver too old),
      `optixDeviceContextCreate(0 /*current*/, &opts, &ctx)`.
-  2. `OptixDenoiserOptions { guideAlbedo = 1, guideNormal = 1, denoiseAlpha = OPTIX_DENOISER_ALPHA_MODE_COPY }` →
+  2. `OptixDenoiserOptions { guideAlbedo = 1, guideNormal = 1, denoiseAlpha = OPTIX_DENOISER_ALPHA_MODE_COPY }`, then
      `optixDenoiserCreate(ctx, OPTIX_DENOISER_MODEL_KIND_AOV, &o, &dn)`.
-  3. `optixDenoiserComputeMemoryResources(dn, W, H, &sizes)` → allocate `stateSizeInBytes` and
+  3. `optixDenoiserComputeMemoryResources(dn, W, H, &sizes)`, then allocate `stateSizeInBytes` and
      `withoutOverlapScratchSizeInBytes` (+ `computeAverageColorSizeInBytes`); log `OptixDenoiserSizes` (the only VRAM
      figure).
   4. `optixDenoiserSetup(dn, stream, W, H, state, stateSize, scratch, scratchSize)` – again on every resize (Falcor
      destroys and recreates).
   5. Per frame after the fence wait: `optixDenoiserComputeAverageColor(dn, stream, &inputImage, avgColor /*3 floats*/,
-     scratch, size)` → fill `OptixImage2D{data, width, height, rowStrideInBytes, pixelStrideInBytes, format}` for color,
-     albedo, normal (+flow) → `optixDenoiserInvoke(dn, stream, &params, state, stateSize, &guideLayer, &layer, 1, 0, 0,
-     scratch, scratchSize)` (guide layer non-null; beauty layer first) → signal the fence.
+     scratch, size)`, then fill `OptixImage2D{data, width, height, rowStrideInBytes, pixelStrideInBytes, format}` for color,
+     albedo, normal (+flow), then `optixDenoiserInvoke(dn, stream, &params, state, stateSize, &guideLayer, &layer, 1, 0, 0,
+     scratch, scratchSize)` (guide layer non-null; beauty layer first), then signal the fence.
   6. `optixDenoiserDestroy`.
 - **Normal space (resolved by the follow-up)**: `OptixDenoiserGuideLayer::normal` is **(X,Y,Z) world space for all
   models except legacy LDR/HDR** (`optix_types.h`); NVIDIA staff: world space recommended on R535+, camera space still
   accepted; the `optixDenoiserInvoke` comment saying "camera space" for temporal models is stale; the SDK sample does
-  no transform; Falcor's camera-space conversion predates R535 → **pass world-space unit normals**
+  no transform; Falcor's camera-space conversion predates R535, so **pass world-space unit normals**
   ([forum](https://forums.developer.nvidia.com/t/optix-8-0-denoiser-camera-space-vs-world-space/262875)). The normal
   guide only takes effect together with albedo.
 - Formats: `HALF1–4`, `FLOAT1–4`, `UCHAR3/4`, `INTERNAL_GUIDE_LAYER` 0x2209. Use **HALF4 staging** (denoiser uses half
   internally; halves VRAM; one test showed no speed gain). Row stride `W·pixelSize` tightly packed is fine.
 - `OptixDenoiserParams`: `hdrIntensity` (HDR), `hdrAverageColor` (AOV), `blendFactor` (0 = fully denoised),
   `temporalModeUsePreviousLayers` (0 on first frame/after cuts), `flowMulX/Y`.
-- **Temporal rules** (TEMPORAL_AOV): flow = per-pixel screen-space motion **previous → current (forward in time)** –
+- **Temporal rules** (TEMPORAL_AOV): flow = per-pixel screen-space motion **from previous to current (forward in time)** –
   opposite of DLSS; **never NaN** (null flow OK, e.g. first frame); first frame `previousOutput = noisy input`, flow 0;
   two internal guide layers `W·H·internalGuideLayerPixelSizeInBytes` swapped each frame; `flowTrustworthiness`
   optional; Blender testers saw detail loss and "a temporal memory of 1 frame" (community). Only relevant once the
@@ -1906,14 +1906,14 @@ code. HIP RT is AMD's separate ray-tracing library – irrelevant to the DXR tra
 - **Expected timings on the 3070 [E]**: AOV 1080p ~2–6 ms, 1440p ~4–10 ms (extrapolated from NVIDIA's "low
   single-digit ms at 1080p on current GPUs"; 3070-specific data only for 32²/64² images ≈ 0.5 ms per call). UPSCALE2X
   costs more (4× output). Fits "every N frames / camera stop", not a per-frame budget.
-- VRAM: no official figures (anecdotes: +250 MB, a 33 MB scratch request) → log sizes.
+- VRAM: no official figures (anecdotes: +250 MB, a 33 MB scratch request), so log sizes.
 
 ### 8.4 Real-time denoisers later (M8b)
 
 - **NRD v4.18.0** ([NRD](https://github.com/NVIDIA-RTX/NRD)): REBLUR (diffuse/specular), RELAX (RTXDI-tuned), SIGMA
   (shadows), REFERENCE; HLSL compute recorded by the app (or NRI integration layer); inputs `IN_MV` (2.5D recommended,
   no jitter), `IN_NORMAL_ROUGHNESS` (world normal + linear roughness), `IN_VIEWZ`, radiance split diffuse/specular with
-  normalized hit distances; 1 path/pixel design; accumulates over a limited window → avoid fireflies; not for
+  normalized hit distances; 1 path/pixel design; accumulates over a limited window, so avoid fireflies; not for
   volumetrics/transparency; recommends SHaRC/NRC. RTX 4080 1440p: REBLUR 2.55 ms, RELAX 3.25 ms, SIGMA 0.40 ms. CMake
   3.30+. AMD support by inference.
 - **Own SVGF / A-SVGF** (Schied et al. HPG 2017 / 2018 [U URLs]): temporal accumulation with moments + variance-guided
@@ -1922,7 +1922,7 @@ code. HIP RT is AMD's separate ray-tracing library – irrelevant to the DXR tra
   specular motion/hit distance; production app ID) and **FSR Ray Regeneration 1.2.1** (RDNA 4 only; SM 6.6, Win 11;
   RX 9070 XT 4 signals: 0.99 ms at 960×540, **3.74 ms at 1080p**, 7.15 ms at 1440p) – optional vendor extras.
 - Ocean-specific: motion vectors of the surface ≠ motion of the reflected image; sun glints = fireflies; disocclusion
-  behind crests; low-roughness water at 1 spp is the denoisers' hardest case → slightly higher minimum roughness far
+  behind crests; low-roughness water at 1 spp is the denoisers' hardest case, so use a slightly higher minimum roughness far
   away; design the G-buffer around NRD's inputs (they overlap with RR and Ray Regeneration).
 
 ---
@@ -1940,29 +1940,29 @@ per direction; an *interval* – the distance range one cascade's rays cover; `T
 `tSMAPE` – flicker metric; `lag90` – frames until 90 % of a lighting change shows; `FLIP`, `relMSE` – image error
 metrics vs the reference.
 - **A path tracer already is GI.** The problem is cost and noise: every bounce = one ray + shading, and one random
-  direction per bounce → at 1 spp the indirect light is mostly noise. The GI techniques are **reuse shortcuts**
+  direction per bounce, so at 1 spp the indirect light is mostly noise. The GI techniques are **reuse shortcuts**
   (across pixels, space and frames), not "adding GI".
 - **Two ways they plug in** (plan.md "Shared groundwork"): **terminator** = paths trace 1–2 bounces, then read the
-  cache, which holds the rest (each update also reads the cache → infinite bounces over frames; Indiana Jones:
+  cache, which holds the rest (each update also reads the cache, which gives infinite bounces over frames; Indiana Jones:
   `SharcUpdate` ≤ 4 bounces, `TraceMain` 2 + cache); **hybrid** = the first diffuse bounce comes from the technique,
   specular stays traced.
 - **Order in the plan**: M8b = baseline (raster G-buffer primaries, NEE + temporal ReSTIR DI, 1–2 bounces at 1 spp,
-  temporal denoiser, firefly clamp) → **M8d SPWI RC = first GI technique** (hybrid) → M9 SHaRC = first cache
+  temporal denoiser, firefly clamp), then **M8d SPWI RC = first GI technique** (hybrid), then M9 SHaRC = first cache
   (terminator).
 - **SPWI RC in one paragraph**: c0 probes every 4 px on the depth buffer (≈ 130k at 1080p), 16 octahedral
   directions; each higher cascade = spacing ×2, directions ×4, interval `0.016·4^i` m further out (penumbra
-  hypothesis → ~constant rays per cascade); each direction traces only its interval (RayQuery TMin/TMax), hits =
+  hypothesis, which gives ~constant rays per cascade); each direction traces only its interval (RayQuery TMin/TMax), hits =
   emission + the path tracer's NEE, miss = transmittance 1; top-down merge `near + T·far` with depth-aware weights over
-  4 parents (leaks otherwise); c0 → cosine-integrated irradiance → upsample → × albedo = diffuse indirect. One bounce
+  4 parents (leaks otherwise); c0 is turned into cosine-integrated irradiance, then upsample, then × albedo = diffuse indirect. One bounce
   in its basic form (more via a cache behind it); no sharp specular.
 - **Cost**: 2.36 ms at 1080p, 4 px, 16 rays, ~34 MB (RTX 3080, DX12 HW RT, Sponza); 8.66 ms at 2 px. Cheap because
   intervals are short, ray count per cascade is fixed, directions are fixed (no MC noise) and hit shading is reused.
   No 9070 XT / 3070 numbers exist (`research/followup_radiance_cascades.md` §8).
 - **Noise-free while moving?** Fully noise-free AND unbiased in real time: no (only reference mode, which resets on
   camera moves, D7). *Looking* noise-free: yes, by trading noise for bias (blur, lag, ghosting): (1) structured
-  samples (RC: blur + flicker under motion instead of noise → temporal blend via the M8b reprojection texture);
+  samples (RC: blur + flicker under motion instead of noise, so a temporal blend via the M8b reprojection texture);
   (2) temporal reuse via motion vectors (static surfaces keep converging while moving; disocclusions noisy for a few
-  frames → SVGF/NRD blur them spatially); (3) spatial reuse (ReSTIR DI/GI); (4) world-space caches (SHaRC, DDGI,
+  frames, so SVGF/NRD blur them spatially); (3) spatial reuse (ReSTIR DI/GI); (4) world-space caches (SHaRC, DDGI,
   surfels, Split RC, NRC) are already converged when the camera moves – the strongest tool for stability; cost =
   bias + lag after light changes. M8c measures exactly this: tSMAPE (flicker), lag90, FLIP/relMSE at equal time.
 
@@ -1979,7 +1979,7 @@ metrics vs the reference.
   `SHARC_PROPAGATION_DEPTH` (default 2), `SHARC_ENABLE_RESPONSIVE_LIGHTING`; LOD by camera distance
   (`logarithmBase`, `levelBias`), `sceneScale` sets voxel size.
 - Requirements: **native fp16, SM 6.2+, DXC `-enable-16bit-types`**; lock buffer when
-  `HASH_GRID_ENABLE_64_BIT_ATOMICS = 0`. Memory **40 B/voxel** (8 hash + 16 accumulation + 16 resolved) → 2^22 entries
+  `HASH_GRID_ENABLE_64_BIT_ATOMICS = 0`. Memory **40 B/voxel** (8 hash + 16 accumulation + 16 resolved), so 2^22 entries
   ≈ **160 MiB** (64 B / 256 MiB with SH); 10–20 % occupancy with a static camera.
 - Spectral: convert the path's spectral contribution to RGB/XYZ **at the cache boundary** (`SharcUpdateHit` takes RGB);
   at query, multiply the cached RGB by the path throughput (convert throughput to RGB, or upsample the cached RGB as an
@@ -2016,12 +2016,12 @@ metrics vs the reference.
 - **Schedule**: **4 Adam steps per frame**, each on a disjoint random batch of **16,384 records** (65,536 = 2^16 per
   frame). Weights smoothed with an **EMA, α = 0.99**; EMA weights serve queries. Converges in **~8 frames (~70 ms)**.
   The learning rate is not in the text read (tiny-cuda-nn default 1e-3; ~1e-2 is only a tuning start [U]).
-- **Network**: 7 FC layers = input → **5 hidden × 64 neurons, ReLU, no biases** → RGB output; fp16; fully fused CUDA
+- **Network**: 7 FC layers = input, then **5 hidden × 64 neurons, ReLU, no biases**, then RGB output; fp16; fully fused CUDA
   kernel, 128 batch elements per block; training ~4–5× slower than inference per element. **Output × (diffuse albedo
   + specular reflectance)** – the net learns radiance / (albedo + specular reflectance).
-- **Inputs (62 → padded to 64 with constant 1 = implicit bias)**: position frequency encoding, 12 sine terms at 2^d,
+- **Inputs (62, which is padded to 64 with constant 1 = implicit bias)**: position frequency encoding, 12 sine terms at 2^d,
   d = 0..11, per axis (3×12 = 36); scattered direction (spherical, one-blob 4 bins per coord = 8); surface normal (8);
-  roughness one-blob of `1 − e^{−r}` (4); diffuse (3) + specular (3) reflectance as-is → 36+8+8+4+3+3 = 62. Gaussian
+  roughness one-blob of `1 − e^{−r}` (4); diffuse (3) + specular (3) reflectance as-is, which gives 36+8+8+4+3+3 = 62. Gaussian
   and sine kernels replaced by a quartic kernel and a triangle wave (saves ~0.25 ms).
 - **Loss**: relative L2 with a stop-gradient denominator `sg(ŷ)² + ε`, **ε = 0.01**, normalized per channel by squared
   luminance. Adam beat SGD/Novograd; Shampoo converged slightly faster but cost 0.3 ms.
@@ -2030,7 +2030,7 @@ metrics vs the reference.
   1.54/1.12, Zero Day 1.41/1.09); **13.6× speedup at equal MRSE vs PT+ReSTIR**; slightly slower than DDGI but less
   biased and handles glossy.
 - **Failure cases**: contact shadows and caustics (absent from inputs), axis-aligned stripes from the frequency
-  encoding, low-frequency flicker, little benefit for glass/branching specular chains → **matters for the ocean**.
+  encoding, low-frequency flicker, little benefit for glass/branching specular chains, which **matters for the ocean**.
 - Later NRC uses the Instant-NGP hash grid (sharper detail; "predicts outgoing radiance at the first non-specular
   vertex"). NRC SDK v0.16 internals differ from the 2021 paper (not surveyed).
 
@@ -2038,7 +2038,7 @@ metrics vs the reference.
 
 | Step | Build | Purpose / check |
 |---|---|---|
-| a | **CPU MLP** (C++): fit an image (2D → RGB) with hand-written forward, backprop, Adam, EMA, relative L2 | Gradient check (finite differences), loss curve, fitted image |
+| a | **CPU MLP** (C++): fit an image (2D → RGB) (the arrow means: the network takes a 2D pixel position and gives an RGB color) with hand-written forward, backprop, Adam, EMA, relative L2 | Gradient check (finite differences), loss curve, fitted image |
 | b | Same in **HIP and CUDA** from one source (naive kernels, fp32) | Bit-near-identical results HIP vs CUDA vs CPU |
 | c | **Offline fit** of radiance records dumped from the tracer (position, normal, direction, albedo, roughness, radiance) | ML bugs isolated from rendering bugs; compare with tiny-cuda-nn/PyTorch on the 3070 |
 | d | **Online NRC** in EV via `.External()`: query records + self-training records written from HLSL, inference + training per frame, resolve pass | `DirectCacheView`-style debug view; converges in ~8 frames |
@@ -2053,7 +2053,7 @@ Prerequisites (plan.md): persistent bindless heap (M8a), `.External()` (M6), per
 - **Forward** (no biases; the constant-1 input acts as bias): `z_1 = W_1 x`, `a_l = ReLU(z_l)`, `z_{l+1} = W_{l+1} a_l`,
   output `ŷ = W_L a_{L−1}` (linear; NRC multiplies by reflectance outside, optionally an exp/softplus is used in other
   setups [T]). Shapes for NRC: W_1 64×64, 4 × (64×64), W_out 64×3 (pad to 16 rows for tensor tiles).
-  Parameters ≈ 5·4096 + 64·3 ≈ 20.7k → fp16 ~41 KB; fp32 master + Adam m, v + EMA ≈ 330 KB – tiny [I].
+  Parameters ≈ 5·4096 + 64·3 ≈ 20.7k, which is fp16 ~41 KB; fp32 master + Adam m, v + EMA ≈ 330 KB – tiny [I].
 - **Backward** [T]: `δ_L = ∂L/∂ŷ`; `∂L/∂W_l = δ_l a_{l−1}ᵀ` (summed over the batch); `δ_{l−1} = (W_lᵀ δ_l) ⊙ ReLU'(z_{l−1})`
   (ReLU' = 1 if z > 0 else 0). Batch gradient = mean over records.
 - **Relative L2** [T + paper]: `L = (1/N) Σ (ŷ − y)² / (sg(ŷ)² + ε)` per channel, or with the NRC luminance variant the
@@ -2072,11 +2072,11 @@ Prerequisites (plan.md): persistent bindless heap (M8a), `.External()` (M6), per
 - **Hash grid** (Instant NGP, Müller, Evans, Schied, Keller 2022, [arXiv 2201.05989](https://arxiv.org/abs/2201.05989)):
   L levels, F features per level, table size T per level, resolutions `N_l = ⌊N_min · b^l⌋` with
   `b = exp((ln N_max − ln N_min)/(L−1))`; per level: the 8 voxel corners around x, hash
-  `h(c) = (c_x·1 ⊕ c_y·2654435761 ⊕ c_z·805459861) mod T` (dense indexing where `(N_l+1)³ ≤ T`), trilinear weights →
+  `h(c) = (c_x·1 ⊕ c_y·2654435761 ⊕ c_z·805459861) mod T` (dense indexing where `(N_l+1)³ ≤ T`), trilinear weights, then
   concatenate L·F features (+ other encodings) as MLP input. Values L = 16, F = 2, T = 2^14–2^24, primes from
   memory [U – verify in the paper]; tiny-cuda-nn example config: n_levels 16, n_features_per_level 2,
   log2_hashmap_size 19, base_resolution 16, per_level_scale 2.0.
-  **Backward**: `∂L/∂feature(corner) += w_corner · ∂L/∂enc` → scatter with atomics (collisions accumulate – that is
+  **Backward**: `∂L/∂feature(corner) += w_corner · ∂L/∂enc`, so scatter with atomics (collisions accumulate – that is
   intended); Adam on table entries too (sparse updates; Instant NGP's special optimizer details [U]).
 - **Self-training record flow** [I]: (1) the update pass writes, per training vertex, its encoded/raw inputs, the
   radiance collected **after** that vertex so far, and the throughput to the suffix end; (2) the query pass writes query
@@ -2113,10 +2113,10 @@ Prerequisites (plan.md): persistent bindless heap (M8a), `.External()` (M6), per
   [NRC guide](https://raw.githubusercontent.com/NVIDIA-RTX/RTXGI/main/Docs/NrcGuide.md)): ships `NRC_D3D12.dll`,
   `NRC_Vulkan.dll`, CUDA 13 runtime DLLs, `Nrc.hlsli`, `NrcD3d12.h`. CPU: `nrc::d3d12::Initialize(GlobalSettings)`,
   `Context::Create(ID3D12Device5*, ctx)`, `Configure(ContextSettings{frameDimensions, trainingDimensions, …}, Buffers*)`
-  (may hitch), per frame `BeginFrame(cmdList4, FrameSettings)` → `PopulateShaderConstants` → (update + query passes in
-  your shaders) → `QueryAndTrain(cmdList4, float* trainingLoss)` → `Resolve(cmdList4, output)` → `EndFrame(queue)`
+  (may hitch), per frame `BeginFrame(cmdList4, FrameSettings)`, then `PopulateShaderConstants`, then (update + query passes in
+  your shaders), then `QueryAndTrain(cmdList4, float* trainingLoss)`, then `Resolve(cmdList4, output)`, then `EndFrame(queue)`
   (**same queue**); helpers `computeIdealTrainingDimensions`, `VerifySignature`. Shader:
-  `NrcIsUpdateMode`, `NrcCreateContext`, `NrcSetSampleIndex`, `NrcCreatePathState`, `NrcUpdateOnHit` (→
+  `NrcIsUpdateMode`, `NrcCreateContext`, `NrcSetSampleIndex`, `NrcCreatePathState`, `NrcUpdateOnHit` (returns
   `TerminateImmediately` / `TerminateAfterDirectLighting`), `NrcUpdateOnMiss`, `NrcSetBrdfPdf`,
   `NrcWriteFinalPathInfo`; custom resolve via `NrcGetPathInfoIndex`, `NrcUnpackQueryPathInfo`, `NrcUnpackRadiance`.
   Debug: `ResolveMode::DirectCacheView` (recommended), training-bounce heat maps, `selfTrainingAttenuation` to disable
@@ -2126,7 +2126,7 @@ Prerequisites (plan.md): persistent bindless heap (M8a), `.External()` (M6), per
   &loss)`, `network->inference(in, out)`, batch sizes multiples of `tcnn::BATCH_SIZE_GRANULARITY`; NRC building blocks
   Composite, TriangleWave, OneBlob, HashGrid encodings + `RelativeL2Luminance` loss (no full NRC config ships). For cc
   8.6: FullyFusedMLP width 64 needs forward `2·(16+16·8)·(64+8)` = 20,736 B, backward 18,432 B shared memory (width 128:
-  39,168 B) → well below 99 KB → **runs on sm_86** despite the README's "RTX 3090 / 2080 Ti or higher" warning
+  39,168 B), which is well below 99 KB, so it **runs on sm_86** despite the README's "RTX 3090 / 2080 Ti or higher" warning
   (both are cc 8.6) [I]; CutlassMLP fallback for wide inputs ([fully_fused_mlp.cu](https://raw.githubusercontent.com/NVlabs/tiny-cuda-nn/master/src/fully_fused_mlp.cu)).
   Build: `TCNN_CUDA_ARCHITECTURES=86`, CUDA 13.5, VS 2022 (README lists 2019/2022 only; VS 2026 undocumented),
   `git submodule update --init --recursive` (CUTLASS); CMake 3.21+; JIT fusion `set_jit_fusion(supports_jit_fusion())`
@@ -2141,14 +2141,14 @@ Prerequisites (plan.md): persistent bindless heap (M8a), `.External()` (M6), per
   ([RTXNS SimpleTraining](https://github.com/NVIDIA-RTX/RTXNS/blob/main/docs/SimpleTraining.md)). Keep SHaRC as the
   fallback (tiered capability).
 - Spectral: no published wavelength-conditioned radiance cache. **Cache RGB/XYZ first** (both SDKs and the paper are
-  RGB; loss normalized by luminance → Y): training targets = per-path `Σ c(λ_i) L(λ_i)/p(λ_i)` projected to RGB/XYZ; at
+  RGB; loss normalized by luminance, so use Y): training targets = per-path `Σ c(λ_i) L(λ_i)/p(λ_i)` projected to RGB/XYZ; at
   query multiply by the spectral throughput via RGB conversion (tristimulus approximation; fine for diffuse indirect,
   wrong for strong dispersion). Research options: λ as an extra encoded input with scalar output, or spectral-basis
   output coefficients. The reflectance factorization carries over (spectral albedo at the query λ).
 - Follow-ups worth knowing: prefiltered-radiance NRC for specular (Klepikov & Frolov, arXiv 2610.11702), reliability-
   weighted EMA (WSCG 2026), GSCache for volumes (arXiv 2507.19718), Neural Parametric Mixtures path guiding.
 
-**Legend**: `λ_i` – the path's wavelengths; `L(λ_i)` – radiance at each; `c(λ_i)` – the colour-matching weights that
+**Legend**: `λ_i` – the path's wavelengths; `L(λ_i)` – radiance at each; `c(λ_i)` – the color-matching weights that
 turn it into RGB/XYZ (4.5); `p(λ_i)` – the wavelength pdfs; `Σ` – sum over the lanes; `Y` – luminance.
 
 ---
@@ -2197,7 +2197,7 @@ Teach the developer to **predict** the result before each run ("this should cut 
 | Item | RX 9070 XT (main PC) | RTX 3070 | Source |
 |---|---|---|---|
 | Build / runtime | Release, debug layer + GBV off, vsync off, fixed window, same driver noted, AC power, other GPU apps closed | same | [I] |
-| Clock locking for A/B | Radeon Developer Panel **Device Clocks → Stable** (lower fixed clock; RDP CLI `--clock-mode stable`); note: an **RGP capture switches to peak clocks** during capture | `nvidia-smi --lock-gpu-clocks=<MHz>` + `--lock-memory-clocks=<MHz>` (admin console; "Volta+"), reset with `--reset-gpu-clocks` / `--reset-memory-clocks`; Nsight GPU Trace "Lock Clocks to Base" | [RDP manual](https://gpuopen.com/manuals/rdp_manual/system/), [NVIDIA](https://developer.nvidia.com/blog/advanced-api-performance-setstablepowerstate), [nvidia-smi](https://docs.nvidia.com/deploy/nvidia-smi/index.html) |
+| Clock locking for A/B | Radeon Developer Panel **Device Clocks set to Stable** (lower fixed clock; RDP CLI `--clock-mode stable`); note: an **RGP capture switches to peak clocks** during capture | `nvidia-smi --lock-gpu-clocks=<MHz>` + `--lock-memory-clocks=<MHz>` (admin console; "Volta+"), reset with `--reset-gpu-clocks` / `--reset-memory-clocks`; Nsight GPU Trace "Lock Clocks to Base" | [RDP manual](https://gpuopen.com/manuals/rdp_manual/system/), [NVIDIA](https://developer.nvidia.com/blog/advanced-api-performance-setstablepowerstate), [nvidia-smi](https://docs.nvidia.com/deploy/nvidia-smi/index.html) |
 | `SetStablePowerState(TRUE)` | Only behind an off-by-default `--stable-power` switch: needs Windows **Developer Mode** (else **device removal**), affects the whole system, clocks "significantly lower" than normal; NVIDIA: does **not** lock the memory clock – don't rely on it alone | same | [MS Learn](https://learn.microsoft.com/en-us/windows/win32/api/d3d12/nf-d3d12-id3d12device-setstablepowerstate) |
 | Warm-up | ≥ 300 frames or ~30 s (thermals, shader caches, AS compaction readbacks done) [E] | same | [I] |
 | Sample size | ≥ 500 measured frames; report **median + p95** (and min); 3 runs, median of medians; interleave A/B (A, B, A, B) to cancel thermal drift | same | [I] |
@@ -2221,7 +2221,7 @@ compute, overlapping scopes no longer sum to the frame time; divide ticks by fre
 
 | Metric | How | Where |
 |---|---|---|
-| Per-pass GPU ms (displace, BLAS refit/build, TLAS, trace, sort, shade, NEE/shadow, accumulate, pack, denoise, NRC) | `GpuTimer` scopes → CSV | benchmark CSV, Render Graph panel |
+| Per-pass GPU ms (displace, BLAS refit/build, TLAS, trace, sort, shade, NEE/shadow, accumulate, pack, denoise, NRC) | `GpuTimer` scopes written to CSV | benchmark CSV, Render Graph panel |
 | Frame ms (median, p95) | CPU frame time + GPU frame scope | CSV |
 | **Samples/s** = pixels × spp / s; **rays/s** per type (camera, extension, shadow) | debug counter buffer run (separate, untimed) + timed run | CSV |
 | Average path length, active paths per bounce | debug counters / wavefront counts (M5c) | CSV |
@@ -2230,7 +2230,7 @@ compute, overlapping scopes no longer sum to the frame time; divide ticks by fre
 | Occupancy, VGPRs/registers, spills | RGP Pipeline + Wavefront occupancy tabs / Nsight GPU Trace + shader profiler | screenshots in `performance.md` |
 | Divergence | RGP 2.7 **Average active lanes** (Instruction timing; needs shader instrumentation in RDP; RX 9000+) / Nsight warp-state stats | same |
 | Traversal cost | RRA traversal-counter heatmap + histogram (box/triangle tests per pixel; > ~2000 "a likely framerate risk") | screenshots |
-| **Quality per time** | equal-time EXR → relMSE, MSE, HDR-FLIP mean vs reference; log-log error-vs-time curve | `performance.md` |
+| **Quality per time** | equal-time EXR compared by relMSE, MSE, HDR-FLIP mean vs reference; log-log error-vs-time curve | `performance.md` |
 
 **Legend** (error metrics below): `x` – a pixel of the image under test, `ref` – the same pixel in the reference,
 `ε` – a small constant so dark pixels don't divide by ~0, `mean` – average over all pixels and channels.
@@ -2259,7 +2259,7 @@ in `performance.md` = new baseline.
 |---|---|---|
 | Which pass is slow? | Render Graph panel / CSV; PIX timing capture (AMD counters built in) | same; PIX |
 | Why is the PT dispatch slow (occupancy, VGPRs, spills, stalls, divergence)? | **RGP 2.7**: Pipeline tab (theoretical occupancy + limiter), Wavefront occupancy, Instruction timing (+ HLSL source view if compiled with `-Zi` or `-Zs -Qsource_in_debug_module`; Average active lanes) ([GPUOpen](https://gpuopen.com/learn/radeon-developer-tool-suite-shader-source-code/)) | **Nsight Graphics GPU Trace** (Turing+; **Real-Time Shader Profiler on Ampere+** works on the 3070; Ray Tracing Live State view; the Hardware Events / Compute row is Blackwell-only) ([GPU Trace overview](https://docs.nvidia.com/nsight-graphics/UserGuide/gpu-trace-overview.html)) |
-| Is the BVH bad (overlap, empty space, refit decay)? | **RRA** traversal counters, SAH colour mode, geometry filter (1.11) ([RRA guide](https://gpuopen.com/learn/improving-rt-perf-with-rra)) | Nsight / PIX AS viewer (structure only, no traversal heatmap found [U]) – use RRA results as the BVH reference |
+| Is the BVH bad (overlap, empty space, refit decay)? | **RRA** traversal counters, SAH color mode, geometry filter (1.11) ([RRA guide](https://gpuopen.com/learn/improving-rt-perf-with-rra)) | Nsight / PIX AS viewer (structure only, no traversal heatmap found [U]) – use RRA results as the BVH reference |
 | HIP / CUDA kernel (M6+) | RGP **Dispatch** capture mode for pure compute ([RGP 2.4](https://gpuopen.com/learn/radeon_gpu_profiler_2-4_support_rx9000_series_pure-compute_applications/)); **rocprofv3 is not native on Windows** (WSL2 experimental, needs Linux KFD) ([rocprofv3 WSL](https://rocm.docs.amd.com/projects/rocprofiler-sdk/en/develop/how-to/using-rocprofv3-on-wsl.html)) | **Nsight Compute** (occupancy, memory, warp stalls; can lock to boost on Ampere+ [U option name]) |
 | CPU↔GPU / interop stalls, async overlap | RGP timeline (queues), PIX timing capture | Nsight Systems |
 
@@ -2306,11 +2306,11 @@ kept. "Measure" names the main metric; quality-affecting rows also need the equa
 
 | Strategy | Expected impact | Measure | Vendor notes | Source |
 |---|---|---|---|---|
-| **Reduce live state / VGPRs** (pack, fp16 where safe, recompute instead of keep, fewer values alive across `Proceed()`) | Indiana Jones: spills 222 → 84 B, pass −15 % | VGPRs/spills (RGP Pipeline tab, Nsight live state), trace ms | RDNA 4: full 16 waves only at ≤ 96 VGPRs; Ampere: 48 warps only at ≤ ~40 regs; RDNA 4 dynamic VGPRs do not apply to inline RayQuery [I from AMD/LLVM sources, §6.6] | [NVIDIA Indiana Jones SER](https://developer.nvidia.com/blog/path-tracing-optimization-in-indiana-jones-shader-execution-reordering-and-live-state-reductions/), [C&C](https://chipsandcheese.com/p/dynamic-register-allocation-on-amds) |
+| **Reduce live state / VGPRs** (pack, fp16 where safe, recompute instead of keep, fewer values alive across `Proceed()`) | Indiana Jones: spills from 222 to 84 B, pass −15 % | VGPRs/spills (RGP Pipeline tab, Nsight live state), trace ms | RDNA 4: full 16 waves only at ≤ 96 VGPRs; Ampere: 48 warps only at ≤ ~40 regs; RDNA 4 dynamic VGPRs do not apply to inline RayQuery [I from AMD/LLVM sources, §6.6] | [NVIDIA Indiana Jones SER](https://developer.nvidia.com/blog/path-tracing-optimization-in-indiana-jones-shader-execution-reordering-and-live-state-reductions/), [C&C](https://chipsandcheese.com/p/dynamic-register-allocation-on-amds) |
 | Group size per vendor (8×4 AMD, 8×8/16×8 NVIDIA) as a compile-time define | few % [E] | PT ms | §6.6 | §6.6 |
 | Uber-shader branch structure: uniform branches first, evaluate shared work (frame, NEE) outside material switches, keep the switch flat | divergence ↓ | active lanes, shade ms | NVIDIA: avoid divergent shading with inline RT | [NVIDIA](https://developer.nvidia.com/blog/best-practices-for-using-nvidia-rtx-ray-tracing-updated/) |
 | **Material sorting / wavefront (M5c)** | scene-dependent: 0 or negative with 1 cheap material, positive with many divergent ones; Cycles sort *refinements* 0–25 % (partitioning, local atomics; device-dependent); Laine 2013 wavefront +36–221 % (Kepler, software traversal); SER 20–50 % (RTX 40) | the M5c 1/4/16/64 benchmark | no SER reorder on either PC | M5c |
-| fp16 (`-enable-16bit-types`, `float16_t`) for throughput, pdfs, BSDF intermediates; positions/t/accumulation stay fp32 | VGPR + bandwidth ↓ on both; ALU ↓ only where packed fp16 is faster (RDNA [T]) | VGPRs, shade ms, FLIP (colour shift), NaN check | Ampere GA10x: non-tensor FP16 = FP32 rate (RTX 3070: 20.3 TFLOPS both; Turing was 2×) → gain on the 3070 is registers/bandwidth only ([GA102 whitepaper](https://www.nvidia.com/content/PDF/nvidia-ampere-ga-102-gpu-architecture-whitepaper-v2.pdf)); RDNA 4 packed fp16 [T] | [I] |
+| fp16 (`-enable-16bit-types`, `float16_t`) for throughput, pdfs, BSDF intermediates; positions/t/accumulation stay fp32 | VGPR + bandwidth ↓ on both; ALU ↓ only where packed fp16 is faster (RDNA [T]) | VGPRs, shade ms, FLIP (color shift), NaN check | Ampere GA10x: non-tensor FP16 = FP32 rate (RTX 3070: 20.3 TFLOPS both; Turing was 2×), so the gain on the 3070 is registers/bandwidth only ([GA102 whitepaper](https://www.nvidia.com/content/PDF/nvidia-ampere-ga-102-gpu-architecture-whitepaper-v2.pdf)); RDNA 4 packed fp16 [T] | [I] |
 | Wave intrinsics: `WaveActiveAllTrue`/`WaveActiveAnyTrue` to skip whole-wave work, wave-aggregated atomics for counters/queues | atomics contention ↓ | pass ms | wave32 on both | [T] |
 | Occupancy is not a goal in itself: only helps latency-bound shaders; higher occupancy can thrash caches | – | measure, don't assume | RGP shows the limiter | [GPUOpen occupancy](https://gpuopen.com/learn/occupancy-explained/) |
 
@@ -2355,12 +2355,12 @@ kept. "Measure" names the main metric; quality-affecting rows also need the equa
 - **Files** (by function name – line numbers drift, search for the name): `OceanRenderer/source/main.cpp`
   (`EV_AGILITY_SDK_EXPORTS`, done); `header/core/agility_sdk.h` (done); app `.vcxproj` post-build copy to
   `$(OutDir)D3D12\` (done); `source/core/application.cpp`: `Application::QueryRenderCaps` (caps + adapter LUID /
-  VendorId + log line, called at the end of `Initialize`; done 2026-11-23), `Application::CreateDevice` (base device → `As<ID3D12Device13>`, done 2026-11-23),
+  VendorId + log line, called at the end of `Initialize`; done 2026-11-23), `Application::CreateDevice` (base device, converted with `As<ID3D12Device13>`, done 2026-11-23),
   `Application::CheckFeatureSupport` (the wrapper every caps query must use), static `GetBreadcrumbOpName` (DRED names),
   the commented-out `++Application::m_frameCount` inside `Application::OnWndProc`, `Application::ReleaseStaleDescriptors`
   (reads the frame count); `header/core/application.h` (`m_device` / `GetDevice` / `CreateDevice` = Device13; caps
   member + getter next to `m_device16`); `header/DX12/command_list.h` (`GetCommandList()` and member `m_commandList`,
-  both `ID3D12GraphicsCommandList2` today) + `source/DX12/command_list.cpp` (`CommandList::CommandList` →
+  both `ID3D12GraphicsCommandList2` today) + `source/DX12/command_list.cpp` (`CommandList::CommandList`, which calls
   `CreateCommandList`); `OceanRenderer/source/ocean_scene.cpp` (new panel next to the `m_editor->AddPanel("Ocean
   Parameters", …)` calls); Agility `include` first in `IncludePath` of `EV-Engine.vcxproj` and the app projects (done).
   ShaderArt is skipped (unused).
@@ -2405,31 +2405,31 @@ kept. "Measure" names the main metric; quality-affecting rows also need the equa
     surface – lights emit from their surface and block rays like walls). Empty space = (0,0,0,0).
   - Cascade texel = **(rgb = radiance of the interval, a = transmittance β)**: β = 1 "nothing hit in this interval",
     β = 0 "hit" (research §0 "Transmittance"). (GM Shaders stores the opposite, "visibility = 1 on hit" – don't mix.)
-  - c0: a probe every **2 px** → 512² probes × **4 directions**; per cascade up: probe spacing ×2 per axis, directions
-    ×4, interval length ×4 → every cascade texture is 1024² (probe-first layout: probe i of c_k owns a
+  - c0: a probe every **2 px**, which gives 512² probes × **4 directions**; per cascade up: probe spacing ×2 per axis, directions
+    ×4, interval length ×4, so every cascade texture is 1024² (probe-first layout: probe i of c_k owns a
     2^(k+1) × 2^(k+1) block of texels, one texel per direction).
   - Direction n of N: angle = 2π (n + 0.5) / N.
-  - Intervals with t0 = 2 px, length ×4: c_k covers [t0 (4^k − 1)/3, t0 (4^(k+1) − 1)/3] → c0 [0,2], c1 [2,10],
+  - Intervals with t0 = 2 px, length ×4: c_k covers [t0 (4^k − 1)/3, t0 (4^(k+1) − 1)/3], which gives c0 [0,2], c1 [2,10],
     c2 [10,42], c3 [42,170], c4 [170,682], c5 [682,2730] px; **6 cascades** reach past the 1448-px diagonal.
   - Merge (research §0 "Merging"): L = L_near + β_near · L_far, β = β_near · β_far. Top-down: c5 first, each c_k merges
-    with c_(k+1) as it is written. Two 1024² textures ping-pong: c5→A, c4→B, c3→A, c2→B, c1→A, c0→B.
+    with c_(k+1) as it is written. Two 1024² textures ping-pong: c5 into A, c4 into B, c3 into A, c2 into B, c1 into A, c0 into B.
   - Raymarch: plain 1-px steps through the canvas (no distance field yet), stop at the first solid texel or the
     interval end; outside the canvas = nothing (black, β = 1).
-- **Teach first** (step 0, before any code): the penumbra condition (near → fine spatial / coarse angular, far → the
+- **Teach first** (step 0, before any code): the penumbra condition (near needs fine spatial / coarse angular, far needs the
   opposite), what an interval is, why cascades cost about the same each (4× directions, ¼ probes), merging = "over"
   compositing, why diffuse only needs c0's 4 wide cones, where ringing comes from (parallax between c_k and c_(k+1)
   probes).
 - **Order** (one `TODO(human)` round at a time, checkpoint after each):
-  1. **Canvas + panel + painting**: (a) create the persistent canvas texture; (b) panel shows it, mouse → canvas pixel
-     mapping; (c) `rc_paint.hlsl` brush pass (light colour/intensity, wall, eraser, radius).
+  1. **Canvas + panel + painting**: (a) create the persistent canvas texture; (b) panel shows it, mouse to canvas pixel
+     mapping; (c) `rc_paint.hlsl` brush pass (light color/intensity, wall, eraser, radius).
   2. **Brute-force reference**: `rc_reference.hlsl`, per pixel K rays per frame with a per-frame random rotation,
-     accumulated into a persistent texture (reset on paint) → converges to the "ground truth" fluence. View toggle.
-  3. **Gather one cascade**: `rc_cascade.hlsl` with a cascade-index constant: texel → (probe, direction) → interval
-     → march → (radiance, β). Visualise c0…c5 raw (no merge yet).
+     accumulated into a persistent texture (reset on paint), which converges to the "ground truth" fluence. View toggle.
+  3. **Gather one cascade**: `rc_cascade.hlsl` with a cascade-index constant: texel to (probe, direction), then interval,
+     then march, then (radiance, β). Visualise c0…c5 raw (no merge yet).
   4. **Merge**: same shader, when β > 0 merge with the 4 nearest c_(k+1) probes × the 4 child directions of this
      direction (bilinear weights, average of the 4 children = the "cone"). Six dispatches top-down, ping-pong.
   5. **Final fluence**: `rc_fluence.hlsl`: per pixel, bilinear over the 4 nearest c0 probes, average their 4
-     directions → fluence; display tonemapped (simple Reinhard), and a difference view vs the reference.
+     directions, which gives the fluence; display tonemapped (simple Reinhard), and a difference view vs the reference.
   6. **Fixes and toggles** (each an A/B against the reference): interval overlap; bilinear fix (ringing); t0;
      optional: pre-averaging, l = 2 vs 4 length scaling, a jump-flood distance field to speed up marching.
   7. **Measure + verify** (below), build-log entry, `performance.md` row (both PCs).
@@ -2439,9 +2439,9 @@ kept. "Measure" names the main metric; quality-affecting rows also need the equa
   marching a ray costs its marched length, so the cost grows ~×4 per cascade (that is the argument for the distance
   field) – but only while the interval lies inside the canvas: c5 starts at 682 px, so most of its rays start OFF the
   1024² canvas and stop on the first step (measured 2026-11-26, main PC, t0 = 2, Fix on: c4 ≈ 10.5 ms is the most
-  expensive, c5 ≈ 0; at t0 = 1 c5 starts at 341 px → 0.3 ms). (Corrected: this entry first said "expect c5 to cost
+  expensive, c5 ≈ 0; at t0 = 1 c5 starts at 341 px, so 0.3 ms). (Corrected: this entry first said "expect c5 to cost
   most".)
-- **Pitfalls**: β convention flipped (GM Shaders); off-by-one in interval starts (gaps → light leaks through thin
+- **Pitfalls**: β convention flipped (GM Shaders); off-by-one in interval starts (gaps cause light leaks through thin
   walls, research §2 "interval overlap"); merging c_k with the c_(k+1) value *already merged* (correct – that's the
   point) vs with its raw interval (wrong); bilinear weights computed from texel instead of probe-centre positions;
   merging when β = 0 (a hit must not see past the wall); forgetting the UAV barrier between cascade dispatches (the
@@ -2453,7 +2453,7 @@ kept. "Measure" names the main metric; quality-affecting rows also need the equa
     – "Observations" (all four sub-parts) and "Exploiting Observations". Local: research note §1 Takeaway, §3 row A.
   - Step 2: jason.today "Why is the previous post's approach naive?" (the noise demo = what step 2 shows before it
     converges).
-  - Step 3: m4xc "Cascades" → "Cascade Hierarchy", "Cascade Memory", "Cascade Gathering"; [GM Shaders RC part 1](https://mini.gmshaders.com/p/radiance-cascades)
+  - Step 3: m4xc "Cascades", its parts "Cascade Hierarchy", "Cascade Memory", "Cascade Gathering"; [GM Shaders RC part 1](https://mini.gmshaders.com/p/radiance-cascades)
     – "Cascade Hierarchies", "How many Cascades?", "Raymarching from Probes".
   - Step 4: m4xc "Merging" (all four: Intervals, Cones, Spatially, Algorithm); GM Shaders 1 "Merging Cascades" + "Ray
     Visibility Term and when to Merge"; [GM Shaders RC part 2](https://mini.gmshaders.com/p/radiance-cascades2) "Merging
@@ -2471,7 +2471,7 @@ per pixel per frame.
 ### M1 – Acceleration structures
 
 - **Goal**: BLAS per `Mesh` (cached), TLAS per frame from a visitor, AS build pass in the render graph with timing.
-- **Teach first**: BVH concepts (Bikker's BVH series parts 1–6: basics → SAH → binning → refit → TLAS/BLAS; the
+- **Teach first**: BVH concepts (Bikker's BVH series parts 1–6: basics, then SAH, then binning, then refit, then TLAS/BLAS; the
   developer's `FindNearest` grid walk from the BUas voxel renderer is the "before" picture, §2.9), BLAS vs TLAS,
   instance transforms, prebuild info, scratch, AS state rules (never transitioned, UAV barriers only), build vs update
   vs compaction, flag recipes (6.4). **Concept check** (optional, = M1b): build a binned-SAH BVH2 on the CPU by hand
@@ -2482,9 +2482,9 @@ per pixel per frame.
   `application.*` (`CreateAccelerationStructureBuffer`-style factory); `render_graph.h` (`RGAccess` 76-91),
   `render_graph.cpp` (state map 27-48, `ExecutePass` 630-734 barrier logic, pass kind for the panel; block capture of
   AS buffers); `scene_visitor.cpp:16-46` as template; `mesh.h` (`Source`, VB/IB getters); `upload_buffer.*` (>2 MB).
-- **Order**: (1) AS buffer creation + `SetName`; (2) one BLAS for the helmet (prebuild → allocate → build → UAV
+- **Order**: (1) AS buffer creation + `SetName`; (2) one BLAS for the helmet (prebuild, then allocate, then build, then UAV
   barrier), inspect in PIX/RRA; (3) BLAS cache keyed by `Mesh*` with `weak_ptr`, release when the mesh dies; (4)
-  `RaytracingSceneVisitor` emitting `(Mesh*, world, material)` → instance descs (transpose!) + per-instance table;
+  `RaytracingSceneVisitor` emitting `(Mesh*, world, material)`, turned into instance descs (transpose!) + per-instance table;
   (5) TLAS rebuild per frame; (6) graph accesses `AccelerationStructureWrite/Read` (UAV barrier only), scratch as a
   transient UAV buffer; (7) timing in the Render Graph panel.
 - **Verify**: RRA (AMD) / Nsight or PIX AS viewer (NVIDIA) show correct instance placement, triangle counts, no
@@ -2500,8 +2500,8 @@ per pixel per frame.
   [part 1](https://jacco.ompf2.com/2022/04/13/how-to-build-a-bvh-part-1-basics/)),
   HelloWorld sample, [RRA quickstart](https://gpuopen.com/manuals/rra_manual/quickstart/).
 - **Bikker reading per task** (decided 2026-11-26: read each part when its task comes up, Claude points to it then):
-  task 1 → part 1 (concepts only: what the driver builds into the AS buffer); task 2 → part 2 (SAH = what
-  `PREFER_FAST_TRACE` buys); tasks 4–5 → parts 5 + 6 (TLAS over BLAS boxes ≈ instance descs). Parts 1–4 are then
+  task 1 goes with part 1 (concepts only: what the driver builds into the AS buffer); task 2 goes with part 2 (SAH = what
+  `PREFER_FAST_TRACE` buys); tasks 4–5 go with parts 5 + 6 (TLAS over BLAS boxes ≈ instance descs). Parts 1–4 are then
   implemented in M1b. Skip parts 7, 8, 9b; 9a optional skim.
 
 ### M1b – Hand-built SAH BVH (optional)
@@ -2555,7 +2555,7 @@ measurement tool, not a second traversal path.
     displace buffer** at a series of frames (debug-only dump to a binary file – simpler and exact compared with
     re-implementing the FFT displacement on the CPU).
 - **Order (hints)**:
-  1. Triangle soup loader → `std::vector` of triangles + centroids; print counts and bounds.
+  1. Triangle soup loader into a `std::vector` of triangles + centroids; print counts and bounds.
   2. Node struct (Bikker part 1: 32 B – `aabbMin`, `leftFirst`, `aabbMax`, `triCount`), midpoint-split builder, a
      simple traversal, and a **brute-force check** (nearest hit over all triangles) for a few thousand random rays.
   3. SAH split evaluation (part 2) with ordered child traversal; the whole-tree SAH cost function.
@@ -2573,18 +2573,18 @@ measurement tool, not a second traversal path.
   - Traversal: identical nearest `prim` and `t` (within ~1e-5 relative) as brute force on ≥ 10k random rays; every
     triangle in exactly one leaf; every node box contains its children (assert in Debug).
   - SAH: binned SAH clearly below midpoint split (tens of % on Sponza [E]); own binned SAH within a few % of TinyBVH's
-    binned builder with matching bins/constants [E]; more bins → slightly lower cost with diminishing returns
+    binned builder with matching bins/constants [E]; more bins give slightly lower cost with diminishing returns
     (Bikker 2025: tuned bins beat 8 bins by 1.6 % on Sponza to 9.6 % on Conference on his ray-set metric); SBVH lower
     still ("25 % or more" SAH reduction in many scenes,
     [Bikker 2025](https://jacco.ompf2.com/2025/05/20/bvh-quality-beyond-sbvh/)).
-  - Refit identity: refit with unchanged vertices gives exactly the built SAH cost; frozen ocean → ratio 1.
+  - Refit identity: refit with unchanged vertices gives exactly the built SAH cost; frozen ocean gives ratio 1.
   - Ocean: ratio rises over the first frames and then **plateaus/oscillates** (waves oscillate, don't drift) [I/E – the
-    magnitude is the measurement]; choppier settings → higher plateau. A ratio that keeps growing means something
+    magnitude is the measurement]; choppier settings give a higher plateau. A ratio that keeps growing means something
     drifts (time base, accumulated positions).
   - Speed sanity: refit ≪ build (Bikker: ~0.5 ms vs ~30 ms for ~20.9k triangles; TinyBVH: < 1 ms refit, < 10 ms build
     per ~200k triangles on the CPU) – own code may be slower than TinyBVH, that's fine.
-- **Pitfalls**: binning over triangle bounds instead of centroid bounds; empty bins (infinite/negative box → area must
-  count as 0); zero centroid extent on an axis (can't split → leaf or other axis); infinite recursion when all
+- **Pitfalls**: binning over triangle bounds instead of centroid bounds; empty bins (infinite/negative box, so the area must
+  count as 0); zero centroid extent on an axis (can't split, so make a leaf or use the other axis); infinite recursion when all
   centroids coincide; comparing SAH numbers with different `C_trav`/`C_tri` constants or full vs half surface area
   (compare ratios, or match TinyBVH's definition); refitting an SBVH (impossible – spatial splits) or after the
   triangle count changed; assuming child index > parent index with a different allocation order; float precision at
@@ -2613,7 +2613,7 @@ left child / right child / parent box; `N_L, N_R` – triangles in each child; `
   (`ByteAddressBuffer` reads at stride 60), refit vs rebuild, cross-queue synchronization (why copy-queue work needs a
   GPU wait), ocean displacement math in `ocean_vertex.hlsl`.
 - **Files**: `ocean_scene.cpp` (`RecordRenderGraph` 677-835: displace pass after 734, BLAS/TLAS pass, debug pass after
-  744-745; `paramsChanged` 967-977 + `GenerateH0` 1111-1220 sync fix; ocean time static 520/525/598 → member + freeze;
+  744-745; `paramsChanged` 967-977 + `GenerateH0` 1111-1220 sync fix; ocean time static 520/525/598 becomes a member + freeze;
   point light 612); new `OceanRenderer/shaders/ocean_displace_CS.hlsl` (or an engine shader through the provider);
   `ocean_vertex.hlsl:49-57` and `ocean_pixel.hlsl:148-151` (uv convention); engine `pt_debug.hlsl` (runtime DXC,
   engine shader folder registered with `ShaderLibrary`); geometry-provider interface in the `raytracing` module.
@@ -2645,7 +2645,7 @@ left child / right child / parent box; `N_L, N_R` – triangles in each child; `
 - **Goal**: progressive, unbiased RGB path tracer over meshes (**2026-11-30: no ocean** – its BLAS is postponed
   until before M5; test scenes from S0 instead, Cornell box first), with NEE, MIS, env importance sampling and RR,
   tonemapped through EV's Tonemap.
-- **Teach first**: section 3 in order 3.1 → 3.2 → 3.3 → 3.4 → 3.5 → 3.6 → 3.8 → 3.9 → 3.10; the white furnace idea;
+- **Teach first**: section 3 in order 3.1, then 3.2, then 3.3, then 3.4, then 3.5, then 3.6, then 3.8, then 3.9, then 3.10; the white furnace idea;
   why 1/√N; staged descriptor tables (TLAS + VB/IB SRVs + material buffer + texture table under one global root
   signature).
 - **Files**: new `header/raytracing/path_tracer.h` + source; engine shaders `pt/*.hlsli` (API-agnostic path loop,
@@ -2655,15 +2655,15 @@ left child / right child / parent box; `N_L, N_R` – triangles in each child; `
   fixed ocean seed (1223); env-map CDF build (CPU or compute once per environment change, hook `SetEnvironment` 190).
 - **Order** (**2026-11-30 swap, developer:** step 4 = NEE on emissive triangles + MIS in the Cornell box, because env
   sampling shows nothing with the sky off; env IS moves to step 5): (1) camera rays + miss = env lookup (should look
-  like the skybox); (2) accumulation + reset logic; (3) Lambert-only with BSDF sampling (no NEE) → white furnace +
-  materials + Cornell box; (4) NEE on emissive triangles (emissive-triangle list, area sampling, area → solid-angle pdf,
+  like the skybox); (2) accumulation + reset logic; (3) Lambert-only with BSDF sampling (no NEE), tested with white furnace +
+  materials + Cornell box; (4) NEE on emissive triangles (emissive-triangle list, area sampling, area to solid-angle pdf,
   shadow ray; 4c+ one-sided emitters: front = the side `cross(p1 − p0, p2 − p0)` points to, the same rule for
   emission on hit and for NEE's cosLight, like pbrt's `DiffuseAreaLight` without `twoSided`) + MIS with BSDF sampling
   (power heuristic); (5) env importance sampling + MIS, sun disk + point lights
   (NEE); **(2026-12-03, developer: S0 task 1 here** – glTF emissive strength + factor × emissive texture, drop the
-  round-3d-1 "texture → ignore colour" rule, `doubleSided` emitters; see plan.md "Bokšanský test scenes"**)**; (6) GGX
-  VNDF + lobe selection (diffuse vs specular, conductor Fresnel with F0 = base colour for metals), material textures
-  through the staged table (base colour sRGB, metal-rough linear, emissive) **incl. normal maps** (TBN from the mesh
+  round-3d-1 "texture means ignore color" rule, `doubleSided` emitters; see plan.md "Bokšanský test scenes"**)**; (6) GGX
+  VNDF + lobe selection (diffuse vs specular, conductor Fresnel with F0 = base color for metals), material textures
+  through the staged table (base color sRGB, metal-rough linear, emissive) **incl. normal maps** (TBN from the mesh
   TANGENT, glTF normal `scale`; shading normal vs geometric normal for offsets and leak checks); **(6b, added
   2026-12-03) RGB dielectric BSDF**: Fresnel for dielectrics (exact, not Schlick, IOR from `KHR_materials_ior`),
   reflect vs refract chosen by Fresnel probability, Snell + TIR, entering/leaving from the side of the normal (Whitted's
@@ -2675,22 +2675,22 @@ left child / right child / parent box; `N_L, N_R` – triangles in each child; `
   at that vertex, the BSDF sample's MIS weight is 1, pdf/BSDF cancel exactly (Whitted mirror + glass at α = 0, Cornell
   and watch glass at 0.025 – decide threshold vs clamped α); test with **Walter Globe** (rough) and **Whitted** (smooth);
   M5's water later reuses this BSDF spectrally; (7) RR + bounce cap (glass scenes need 32–48 bounces); (8)
-  sampler upgrade (hash → blue noise + golden-ratio offset for the low dimensions, the step the developer knows from
-  Bikker voxel part 4, §3.9 → Sobol/Owen); (9) panel: spp/frame, max bounces, sample count, reset, freeze, debug view.
+  sampler upgrade (from hash to blue noise + golden-ratio offset for the low dimensions, the step the developer knows from
+  Bikker voxel part 4, §3.9, then to Sobol/Owen); (9) panel: spp/frame, max bounces, sample count, reset, freeze, debug view.
   Side track from step (3) on: **M3-ref** (CPU BSDF/pdf tests + tiny CPU tracer) – write each BSDF's tests there before
   trusting it on the GPU.
 - **Verify**: **white furnace** (albedo-1 Lambert sphere in a uniform env disappears at any bounce count); MSE vs spp
   slope −1 against a long reference; helmet under IBL vs raster (expect differences from shadows/interreflection and
-  Smith-Schlick vs Smith-GGX, not from colour/brightness scale); simple scene vs Mitsuba 3 `scalar_rgb` / pbrt-v4 with
+  Smith-Schlick vs Smith-GGX, not from color/brightness scale); simple scene vs Mitsuba 3 `scalar_rgb` / pbrt-v4 with
   FLIP; accumulation resets on every scene-version source (table 2.5) and on play-mode edges.
 - **Pitfalls**: double-counting the sun (env + disk); pdf in area vs solid angle; two-sided emitters (`abs(cosL)`)
   vs a one-sided reference, or one-sided in NEE but two-sided on hit (UseNee A/B disagrees); MIS weight applied on one side only;
   env direction convention mismatch with `pano_to_cubemap_CS.hlsl`; missing sinθ in the env pdf; sRGB textures sampled
-  without sRGB views (base colour must be linear); normal-map side flips; RR without dividing by q; correlated seeds
-  (frame counter not incremented); fp16 accumulation; IBL intensity factor mismatch with raster; TDR on high spp → keep
+  without sRGB views (base color must be linear); normal-map side flips; RR without dividing by q; correlated seeds
+  (frame counter not incremented); fp16 accumulation; IBL intensity factor mismatch with raster; TDR on high spp, so keep
   1 spp/dispatch; `MaterialProperties` stride 140. Step 6b (added 2026-12-03): forgetting the η² radiance scale (or
   applying it on NEE/importance paths where it doesn't belong); IOR inverted when leaving (η = n_i / n_t flips); TIR
-  not handled → NaN from `sqrt` of a negative; the rough BTDF's half vector pointing into the wrong hemisphere; NEE
+  not handled, which gives NaN from `sqrt` of a negative; the rough BTDF's half vector pointing into the wrong hemisphere; NEE
   attempted on a delta vertex (always zero contribution, wasted shadow ray) or a delta pdf put into the power
   heuristic; self-intersection offset along the wrong side (refracted rays leave through the BACK, offset along −N);
   Beer–Lambert applied on rays travelling outside the medium; the stale `.assbin` cache hiding loader changes (delete it
@@ -2715,7 +2715,7 @@ left child / right child / parent box; `N_L, N_R` – triangles in each child; `
 
 ### SKY – physical atmosphere (Hillaire 2020), started 2026-12-06
 
-- **Goal**: the sky computed from the sun's direction (Rayleigh + Mie + ozone), so sky glow, sun colour and the sun
+- **Goal**: the sky computed from the sun's direction (Rayleigh + Mie + ozone), so sky glow, sun color and the sun
   disk always agree; the same sky for raster and path tracer. Steps + checks: `plan.md` "SKY milestone steps".
 - **Teach first**: a participating medium (σs, σa, σt = σs + σa, units 1/km); density profiles (scale height:
   ∫₀^∞ e^(−h/H) dh = H, so the vertical optical depth of a layer = σ·H); Beer–Lambert T = e^(−τ), τ = ∫σt ds;
@@ -2725,9 +2725,9 @@ left child / right child / parent box; `N_L, N_R` – triangles in each child; `
   series 1/(1 − f_ms)).
 - **Files**: `EV-Engine/EV-Engine/shaders/sky/sky_common.hlsli` (constants, `SampleMedium`, `RaySphereIntersect`, LUT
   mappings) + one `.hlsl` per LUT; `ocean_scene.cpp` (`SkyLutRoot`, PSOs next to the env importance ones, one
-  render-graph pass per LUT after "Env Importance", textures named "Sky … LUT" → visible in the Textures panel).
-- **Order**: SKY-1a medium → 1b transmittance → 2 multiple scattering → 3 sky view + raster sky → 4 path tracer →
-  5 aerial perspective → 6 time of day + validation.
+  render-graph pass per LUT after "Env Importance", textures named "Sky … LUT", so they are visible in the Textures panel).
+- **Order**: SKY-1a medium, then 1b transmittance, then 2 multiple scattering, then 3 sky view + raster sky, then 4 path tracer, then
+  5 aerial perspective, then 6 time of day + validation.
 - **Verify**: hand numbers first (vertical transmittance (0.940, 0.868, 0.762) from τ = σR·8 + σM,ext·1.2 + σO·15);
   LUT pictures; raster vs PT match; white furnace unchanged.
 - **Pitfalls**: km vs m (EV's world is metres); h measured from the GROUND, the LUT's viewHeight from the planet's
@@ -2761,10 +2761,10 @@ Starts once M3 step (3) (Lambert + white furnace) exists; grows with M4 (spectra
     no amount of samples fixes. That is why these maths are tested on their own, where every number can be printed.
   - The tests, each with its expected value [T]:
     - *White furnace / energy*: for many ω_o, estimate the directional albedo `ρ(ω_o) = ∫ f cos θ_i dω_i` by averaging
-      `f · cos / pdf` over samples from `sample()`. White Lambert → 1; any BSDF → ≤ 1; smooth dielectric R + T = 1
+      `f · cos / pdf` over samples from `sample()`. White Lambert gives 1; any BSDF gives ≤ 1; smooth dielectric R + T = 1
       (before the η² radiance scaling); single-scatter rough GGX loses energy at high roughness (expected, §3.6).
     - *pdf integrates to 1*: integrate `pdf(ω_o, ω)` over the sphere with uniform sphere samples (or a fine θ/φ grid)
-      → 1; for GGX reflection the result is 1 minus the fraction of microfacet samples that reflect below the horizon
+      and it gives 1; for GGX reflection the result is 1 minus the fraction of microfacet samples that reflect below the horizon
       (and are rejected) – the test teaches where that fraction goes.
     - *Sampling matches the pdf* (chi-square): split the sphere into θ/φ cells, draw N directions with `sample()`,
       count per cell, compare with the counts the integrated `pdf()` predicts; a χ² statistic with a significance
@@ -2781,7 +2781,7 @@ Starts once M3 step (3) (Lambert + white furnace) exists; grows with M4 (spectra
     is a lesson in HLSL vs C++ semantics in itself (HLSL `lerp`/`frac`/`mul` order/`asuint`, double literals in C++).
     It is also why an external reference stays necessary.
   - **TinyBVH** ([repo](https://github.com/jbikker/tinybvh), MIT, v1.9.2 merged 2026-11-14): `bvh.Build(verts, count)`
-    with 16-B `bvhvec4` vertices (three per triangle), `tinybvh::Ray ray(O, D); bvh.Intersect(ray)` → `ray.hit.t`
+    with 16-B `bvhvec4` vertices (three per triangle), `tinybvh::Ray ray(O, D); bvh.Intersect(ray)` fills `ray.hit.t`
     (`1e30f` on a miss), `hit.prim`, `hit.u/v`; `IsOccluded` for shadow rays (~30 % faster); `BVH4_CPU` layout ≈ 3.5×
     the rays/s of the base layout but needs AVX2 (`/arch:AVX2`), otherwise a scalar fallback runs
     ([Basic Use manual](https://jacco.ompf2.com/2025/01/24/tinybvh-manual-basic-use/)). Bikker's own
@@ -2799,7 +2799,7 @@ Starts once M3 step (3) (Lambert + white furnace) exists; grows with M4 (spectra
   2. Lambert: furnace, pdf integral, histogram, consistency, reciprocity.
   3. CI: run `--tests` on the CI runner (`windows-2025-vs2026`, no GPU needed); a failing test must turn CI red.
   4. GGX VNDF (M3 step 6): same five tests per roughness (e.g. 0.05, 0.3, 0.7, 1.0) and several ω_o incl. grazing.
-  5. TinyBVH vendored; CPU camera rays → nearest hit → normal debug image; compare with the M2 GPU normal view.
+  5. TinyBVH vendored; CPU camera rays, then nearest hit, then normal debug image; compare with the M2 GPU normal view.
   6. CPU path loop (Lambert + env, then NEE/MIS like the GPU) multi-threaded; furnace sphere; helmet under a constant
      env; small resolution (128²–256²).
   7. CPU vs GPU image compare at equal (high) spp: relMSE / FLIP; same seeds + same hash RNG make per-pixel path
@@ -2814,7 +2814,7 @@ Starts once M3 step (3) (Lambert + white furnace) exists; grows with M4 (spectra
   `asin(1/n)`.
 - **Pitfalls**: the CPU tracer drifting from the GPU code when the maths is *not* shared; shared bugs when it *is*
   shared (keep Mitsuba/pbrt comparisons); HLSL vs C++ differences (`lerp` argument order is the same but `frac` ≠
-  `std::modf` for negatives, `mul(v, M)` vs `mul(M, v)`, `asuint` → `std::bit_cast`, double literals, integer
+  `std::modf` for negatives, `mul(v, M)` vs `mul(M, v)`, `asuint` becomes `std::bit_cast`, double literals, integer
   division); χ² with too few samples or cells whose expected count is < ~5 (merge them); testing a pdf on directions
   below the horizon; histogram tests on Dirac lobes; TinyBVH API churn (pinned commit), missing `/arch:AVX2` (slow, but
   works), VS 2026 + EV warning flags not verified [U]; 16-B vertex alignment for TinyBVH's SIMD builders; spending
@@ -2828,7 +2828,7 @@ Starts once M3 step (3) (Lambert + white furnace) exists; grows with M4 (spectra
 
 **Legend**: `f(ω_o, ω_i)` – the BSDF; `ω_o`, `ω_i` – outgoing / incoming direction (both away from the surface, §3.0);
 `θ_i` – angle between ω_i and the normal; `ρ(ω_o)` – *directional albedo*: the fraction of light reflected for one
-viewing direction (white Lambert → 1); `θ/φ cells` – a grid over the sphere by polar angle θ and azimuth φ; `N` –
+viewing direction (white Lambert gives 1); `θ/φ cells` – a grid over the sphere by polar angle θ and azimuth φ; `N` –
 number of samples; `χ²` (chi-square) – a statistic that says whether two histograms differ more than chance allows;
 *significance level* – how unlikely a fail must be before it counts; `R`, `T` – reflected / transmitted fraction;
 `η` – index of refraction; `F` – Fresnel; *Dirac lobe* – a perfect mirror or refraction (one exact direction);
@@ -2836,18 +2836,18 @@ number of samples; `χ²` (chi-square) – a statistic that says whether two his
 
 ### M4 – Spectral (HWSS)
 
-- **Goal**: the same tracer with 4 wavelengths per path, Jakob–Hanika upsampling, D65 illuminant, CMF → XYZ → sRGB;
+- **Goal**: the same tracer with 4 wavelengths per path, Jakob–Hanika upsampling, D65 illuminant, CMF to XYZ, then to sRGB;
   RGB/spectral toggle.
 - **Teach first**: section 4.1–4.5 (why HWSS, Eq. 5/6/11, pbrt constants, the three spectrum kinds, nm units, film
   stays RGB), the test ladder 4.8.
-- **Files**: `pt/spectrum.hlsli` (`SampledWavelengths`, `SampleVisible`, `TerminateSecondary`, `ToXYZ`, CMF fit, XYZ →
+- **Files**: `pt/spectrum.hlsli` (`SampledWavelengths`, `SampleVisible`, `TerminateSecondary`, `ToXYZ`, CMF fit, XYZ to
   sRGB), `pt/rgb2spec.hlsli` behind the swappable interface (4.6), table loader in the module (offline-generated binary
   from `rgb2spec_opt`, StructuredBuffer + zNodes CB), `path_tracer.cpp` (permutation define), panel toggle.
-- **Order**: (1) wavelength sampler + CMF integral test (4.8-1); (2) D65 + XYZ → sRGB, D65 → white test; (3) table
+- **Order**: (1) wavelength sampler + CMF integral test (4.8-1); (2) D65 + XYZ to sRGB, D65 gives white test; (3) table
   upload + lookup with grey/near-grey tests; (4) spectral throughput in the path loop (albedo kind for materials,
   illuminant kind for env/sun/lights, unbounded for emission); (5) `r_u`/`r_l` plumbing as a verified no-op; (6) toggle
   + overhead measurement.
-- **Verify**: grey/white round-trip neutral; colour chart ≈ RGB mode (single bounce ~1e-3); overhead in the Peters
+- **Verify**: grey/white round-trip neutral; color chart ≈ RGB mode (single bounce ~1e-3); overhead in the Peters
   class (< 0.3 ms at 1080p 1 spp on a 5070 Ti – compare relative cost); compare with Mitsuba 3 `scalar_spectral`
   (expect ~0.1 % luminance offset from the CIE_Y constant).
 - **Pitfalls**: λ normalized vs nm (coefficients are nm); fp16 coefficients; missing D65 on RGB lights (white light
@@ -2873,8 +2873,8 @@ number of samples; `χ²` (chi-square) – a statistic that says whether two his
   observation; (9) raster SSS calibration session.
 - **Verify**: 10 m slab ≈ **94/58/11/1 %** at 440/550/600/680 nm (compare against the offline 1 nm integral); TIR onset
   at `asin(1/n)` (48.6° for n = 1.333; 48.2° for seawater 1.3408); RGB vs spectral deep-water A/B shows the hue shift;
-  Mitsuba `homogeneous` + `tabphase` comparison; no colour fireflies in deep water (spectral MIS works); dispersion off
-  → no new colour noise.
+  Mitsuba `homogeneous` + `tabphase` comparison; no color fireflies in deep water (spectral MIS works); dispersion off
+  gives no new color noise.
 - **Pitfalls**: wrong side of the interface (normal orientation on a height field); applying 1/η² twice or never;
   absorption sampling with a red hero killing all lanes; forgetting `r_l` updates; using air-relative n where vacuum is
   expected (or vice versa); m⁻¹ vs cm⁻¹ (×100); σ data below 380 / above 727.5 nm; underwater NEE through the interface
@@ -2885,18 +2885,18 @@ number of samples; `χ²` (chi-square) – a statistic that says whether two his
 
 ### M5b (optional, after M4) – Peters' Fourier method
 
-- **Goal**: second RGB→spectrum implementation behind the same interface; A/B on a frozen shot.
+- **Goal**: second RGB to spectrum implementation behind the same interface; A/B on a frozen shot.
 - **Teach**: 4.6 (moments, bounded MESE, phase warp, Levinson); keep the wavelength sampler as a separate switch.
-- **Verify**: colour difference (ΔE / FLIP) and noise at equal spp vs Jakob–Hanika; per-hit cost.
+- **Verify**: color difference (ΔE / FLIP) and noise at equal spp vs Jakob–Hanika; per-hit cost.
 - **Pitfalls**: Peters' LUT weight already contains CMF/pdf (don't divide again); LUT index order `lut[B,G,R]`;
   8-bit sRGB input vs linear.
 - **Read**: Peters et al. 2019, `spectra.glsl`, `illuminant_spectra.py`, `fourier_srgb_conversion.py`.
 
 ### M5c – Software coherence (wavefront + material sorting)
 
-- **Goal**: a second path tracer mode next to the compute megakernel: **wavefront** passes per bounce (generate →
-  trace → sort/bin by material → shade (+ NEE) → shadow trace → compact → next bounce), with a panel toggle
-  **megakernel / wavefront-unsorted / wavefront-sorted** producing the **same image** (same seeds → FLIP ≈ 0), and a
+- **Goal**: a second path tracer mode next to the compute megakernel: **wavefront** passes per bounce (generate, then
+  trace, then sort/bin by material, then shade (+ NEE), then shadow trace, then compact, then next bounce), with a panel toggle
+  **megakernel / wavefront-unsorted / wavefront-sorted** producing the **same image** (same seeds give FLIP ≈ 0), and a
   measured answer to "from how many materials on does sorting pay off, on each GPU?".
 - **Teach first**:
   - SIMT divergence: a wave (32 lanes on both RDNA 4 wave32 and Ampere) executes every taken branch path with the other
@@ -2908,8 +2908,8 @@ number of samples; `χ²` (chi-square) – a statistic that says whether two his
     ([paper page](https://research.nvidia.com/publication/2013-07_megakernels-considered-harmful-wavefront-path-tracing-gpus)).
     Design (from the paper): pool of **1M paths** always alive, **212 B of state per path** (incl. extension + shadow
     rays and ray results) = 212 MB in DRAM (8M paths: only ≈ 5 % faster); stages **logic** (one kernel over all paths,
-    no queue) → **material** (new-path kernel + one kernel per *expensive* material, cheap materials merged into one
-    kernel) → **ray cast** (separate extension and shadow kernels); queues = preallocated index buffers (4 MB each) with
+    no queue), then **material** (new-path kernel + one kernel per *expensive* material, cheap materials merged into one
+    kernel), then **ray cast** (separate extension and shadow kernels); queues = preallocated index buffers (4 MB each) with
     one atomic counter. SoA instead of AoS: **+80 %** total; warp-coalesced queue atomics: **+40 %** total (ray casts
     +32 % from coherence alone). Tesla K20 (Kepler), software traversal: megakernel vs wavefront 42.99 vs 58.38 Mpaths/s
     (CARPAINT, 1 material, **+36 %**), 5.41 vs 9.70 (CITY, 3 complex materials, **+79 %**), 2.71 vs 8.71 (CONFERENCE,
@@ -2919,11 +2919,11 @@ number of samples; `χ²` (chi-square) – a statistic that says whether two his
     ([paper PDF](https://users.aalto.fi/~laines9/publications/laine2013hpg_paper.pdf)). The paper never measures a case
     where the megakernel wins; these are Kepler-era numbers, not an expectation for EV.
   - Bikker's version ([Wavefront PT, 2019](https://jacco.ompf2.com/2019/07/18/wavefront-path-tracing/), Lighthouse 2):
-    four kernels **Generate** (primary rays + count) → **Extend** (nearest hit) → **Shade** (writes continuation rays
+    four kernels **Generate** (primary rays + count), then **Extend** (nearest hit), then **Shade** (writes continuation rays
     *and* NEE shadow rays to separate buffers, survivors appended with atomic counters = compaction, counters stay on
-    the GPU) → **Connect** (any-hit shadow test, shadow rays traced as one separate batch); 32-B rays (origin and
+    the GPU), then **Connect** (any-hit shadow test, shadow rays traced as one separate batch); 32-B rays (origin and
     direction padded to 16 B for single 128-bit loads); ≈ 224 MB of buffers at 1080p. A reader comment warns that
-    per-material queues sized to the full image explode memory → sort one buffer (EV's counting sort) instead. No
+    per-material queues sized to the full image explode memory, so sort one buffer (EV's counting sort) instead. No
     benchmark numbers and no MIS in the post. A good starting structure; TinyBVH's `kernels/wavefront.cl` /
     `wavefront2.cl` are concrete OpenCL references [not read].
   - The trade-off in pbrt-v4's words: wavefront kernels start converged and each gets **its own register
@@ -2955,9 +2955,9 @@ number of samples; `χ²` (chi-square) – a statistic that says whether two his
   - **Two kinds of benefit** [I]: (a) *coherence* – sorted hits + one uber shade kernel (lanes in a wave mostly run
     one case of the `switch`); (b) *register allocation* – one dispatch **per material bin** (`ExecuteIndirect` with
     GPU-written dispatch args), each PSO compiled for one material. (a) alone does not lower VGPRs.
-  - Counting sort for ≤ 64 keys [I]: histogram (groupshared `InterlockedAdd`, one global atomic per non-empty bin) →
-    exclusive prefix sum over bins (one wave, `WavePrefixSum`) → scatter (path index into a permutation buffer at
-    `offset[key] + atomic`) → shade reads `perm[i]`. Wave-aggregated atomics (`WavePrefixCountBits` per key) cut
+  - Counting sort for ≤ 64 keys [I]: histogram (groupshared `InterlockedAdd`, one global atomic per non-empty bin), then
+    exclusive prefix sum over bins (one wave, `WavePrefixSum`), then scatter (path index into a permutation buffer at
+    `offset[key] + atomic`), then shade reads `perm[i]`. Wave-aggregated atomics (`WavePrefixCountBits` per key) cut
     contention. Dead-path **compaction** is the same scan with key alive/dead. Indirect dispatch sizes come from the
     counts, never read back to the CPU.
   - SER is the hardware version of this (reorder threads by a key before shading): 20–50 % in UE5's path tracer on RTX
@@ -2970,7 +2970,7 @@ number of samples; `χ²` (chi-square) – a statistic that says whether two his
   (histogram / scan / scatter), `pt/wf_shade.hlsl` (includes the same API-agnostic BSDF/light/spectral `.hlsli` as the
   megakernel – no copy of material code), `pt/wf_shadow.hlsl`, `pt/wf_compact.hlsl`; `render_graph.h:88`
   `RGAccess::IndirectArgument` already maps to `INDIRECT_ARGUMENT` (`render_graph.cpp:43`) but EV has **no command
-  signature / `ExecuteIndirect` wrapper** in `CommandList` yet → new; the test scene `materials_N.evscene` +
+  signature / `ExecuteIndirect` wrapper** in `CommandList` yet, so it is new; the test scene `materials_N.evscene` +
   synthetic material types in the material struct (debug-only); panel toggle + per-bounce timings; `GpuTimer` scopes
   per pass and per bounce.
 - **Order (hints)**: (1) path-state + hit-record layout on paper (SoA, packed; size per path, VRAM at 1080p/1440p;
@@ -2988,7 +2988,7 @@ number of samples; `χ²` (chi-square) – a statistic that says whether two his
     runs a different procedural pattern / lobe combination with a fixed instruction budget (e.g. a loop of K different
     ALU ops + one texture fetch), so total work is constant and only divergence changes. A control set with N materials
     that share one code path and differ only in parameters must show ~no sorting gain.
-  - Material assignment **incoherent** (hash of primitive ID → type, so neighbouring pixels differ) and **coherent**
+  - Material assignment **incoherent** (hash of primitive ID gives the type, so neighbouring pixels differ) and **coherent**
     (large blocks per type) – the megakernel only suffers in the incoherent case; bounce 0 is coherent anyway, so
     report per bounce.
   - Fixed: resolution (1080p + 1440p), 1 spp/frame, max bounces 8 with RR off for the timing runs (RR on for a final
@@ -3004,12 +3004,12 @@ number of samples; `χ²` (chi-square) – a statistic that says whether two his
     because of their different occupancy limits (RDNA 4: 16 waves/SIMD at ≤ 96 VGPRs; Ampere: 48 warps/SM at ≤ ~40
     regs).
 - **Verify**: FLIP(megakernel, wavefront) ≈ 0 at equal seeds in every mode; active-path counts drop monotonically per
-  bounce; sort correctness check (debug view colouring by material bin, and a CPU readback test that the permutation
+  bounce; sort correctness check (debug view coloring by material bin, and a CPU readback test that the permutation
   is a permutation and bins are contiguous); results table for N = 1/4/16/64 × coherent/incoherent × 3 modes × 2 GPUs
   in `performance.md` with the break-even N per GPU; memory cost recorded.
 - **Pitfalls**: comparing modes with different seeds/sample sequences (images differ, timings meaningless); synthetic
   materials whose cost grows with N (measures cost, not divergence); timing with debug counters compiled in; forgetting
-  a UAV barrier between histogram → scan → scatter → shade; atomics on one global counter per key (contention – use
+  a UAV barrier between histogram, then scan, then scatter, then shade; atomics on one global counter per key (contention – use
   wave aggregation); reading the counts on the CPU (stall); per-material queues sized W×H each (memory explodes – use
   one permutation buffer + offsets); AoS path state (uncoalesced); state growing past ~128 B/path (VRAM on the 8 GB
   3070 at 1440p); TDR from too many paths per dispatch on WARP; a groupshared-heavy sort inside the trace kernel
@@ -3032,9 +3032,9 @@ number of samples; `χ²` (chi-square) – a statistic that says whether two his
   HIP vs CUDA differences (7.4), external memory/semaphores (7.5), the frame split (7.6), Windows submission batching.
 - **Files**: new projects `EV-Hip/` and `EV-Cuda/` (not app dependencies); `header/DX12/command_queue.h` +
   `command_queue.cpp` (`Signal/Wait(fence, value)`; current fence `FLAG_NONE` at 27); `render_graph.*` (`Execute` takes
-  the queue; `.External()`); `resource.cpp` shared-heap path; `application.cpp` vendor/LUID → DLL loading.
+  the queue; `.External()`); `resource.cpp` shared-heap path; `application.cpp` vendor/LUID based DLL loading.
 - **Order**: (1) install HIP SDK 7.2, `hipInfo`; PMPP vector add / reduction through the compat header in a scratch
-  project; (2) DLL skeleton + C ABI + LUID match; (3) **spike**: D3D12 compute writes a pattern → HIP adds 1 → D3D12
+  project; (2) DLL skeleton + C ABI + LUID match; (3) **spike**: D3D12 compute writes a pattern, then HIP adds 1, then D3D12
   checks bit-exact, with GPU-side waits; (4) `CommandQueue` helpers; (5) `.External()` pass; (6) resize/teardown loop;
   (7) same source on the 3070 as `EV-Cuda.dll`; (8) first useful kernels.
 - **Verify**: bit-exact round trip; RGP / Nsight Systems timeline without CPU stalls; 100× resize/teardown without
@@ -3054,7 +3054,7 @@ number of samples; `χ²` (chi-square) – a statistic that says whether two his
 
 - **Goal**: `IDenoiser` with OIDN (HIP on AMD, CUDA on NVIDIA), OptiX AOV on NVIDIA, accumulate-only fallback; pack/
   unpack passes; denoise every N frames or on camera stop.
-- **Teach first**: what learned denoisers need (HDR linear colour, albedo/normal guides, why RGB albedo), OIDN and
+- **Teach first**: what learned denoisers need (HDR linear color, albedo/normal guides, why RGB albedo), OIDN and
   OptiX APIs (8.2, 8.3), evaluation with FLIP.
 - **Files**: `header/raytracing/denoiser.h`; pack/unpack HLSL passes (texture ↔ shared linear buffers,
   FLOAT4/HALF4); OIDN + OptiX code inside the DLLs; guide AOV outputs from the path tracer (first non-specular hit
@@ -3074,12 +3074,12 @@ number of samples; `χ²` (chi-square) – a statistic that says whether two his
 - **Goal**: highest **quality per second** for reference mode (everything up to M7: AS, megakernel/wavefront, spectral,
   water, NEE/MIS, accumulation, denoiser cadence) on both GPUs – measured as equal-time error against a fixed ground
   truth, with a before/after row in `performance.md` for every kept change and no image regression.
-- **Teach first**: the optimisation loop (profile → pick the biggest cost → one change → re-measure → keep/revert,
+- **Teach first**: the optimisation loop (profile, then pick the biggest cost, then one change, then re-measure, then keep/revert,
   Procedure A in 10.1); Amdahl (a 2× win on a 10 % pass is 5 %); MC efficiency 1/(variance × time) and why equal-time
   error is the fair test; reading RGP (occupancy limiter, VGPRs, Instruction timing hot spots, Average active lanes)
   and Nsight GPU Trace (throughput units, shader profiler, RT live state); RRA traversal heatmaps; occupancy is not a
   goal in itself ([GPUOpen](https://gpuopen.com/learn/occupancy-explained/)); occupancy arithmetic for both GPUs
-  (RDNA 4: 1536 VGPRs per SIMD lane-column → 16 waves ≤ 96, 12 at 128, 8 at 192 VGPRs; Ampere: 64K regs/SM → 48 warps
+  (RDNA 4: 1536 VGPRs per SIMD lane-column, which gives 16 waves ≤ 96, 12 at 128, 8 at 192 VGPRs; Ampere: 64K regs/SM, which gives 48 warps
   ≤ ~40, 32 at 64, 16 at 128 regs/thread) ([C&C RDNA 4](https://chipsandcheese.com/p/dynamic-register-allocation-on-amds),
   [CUDA Ampere tuning](https://docs.nvidia.com/cuda/ampere-tuning-guide/index.html)).
 - **Files**: whatever the profile points at – typically `pt/*.hlsli` (path loop, BSDFs, NEE, spectral), the PT entry
@@ -3110,7 +3110,7 @@ number of samples; `χ²` (chi-square) – a statistic that says whether two his
   bias floor); both GPUs measured; the final summary lists the speed-up per shot per GPU at normal clocks.
 - **Pitfalls**: optimising without a profile; changing two things at once; trusting one run (thermal drift) or locked
   clocks only; rendering the reference with the optimised build; comparing spp instead of equal time; fp16 causing
-  colour shifts or NaNs in deep water (absorption e^-σd underflows); "faster" because a bug skips work (furnace and
+  color shifts or NaNs in deep water (absorption e^-σd underflows); "faster" because a bug skips work (furnace and
   slab tests from M3/M5 must still pass); optimising for one vendor only (always re-check the other PC); occupancy
   chasing that thrashes caches; forgetting that RGP captures run at peak clocks.
 - **Read**: 10.1, 10.2; [NVIDIA RTX best practices (updated)](https://developer.nvidia.com/blog/best-practices-for-using-nvidia-rtx-ray-tracing-updated/);
@@ -3142,7 +3142,7 @@ number of samples; `χ²` (chi-square) – a statistic that says whether two his
 
 - **Goal**: raster G-buffer primaries + motion vectors (incl. ocean), 1–2 bounces at 1 spp, temporal denoiser (NRD or
   own SVGF), firefly clamp, ocean time running.
-- **Teach first**: hybrid rendering (industry recipe: G-buffer → direct (ReSTIR DI later) → short indirect → cache →
+- **Teach first**: hybrid rendering (industry recipe: G-buffer, then direct (ReSTIR DI later), then short indirect, then cache, then
   denoiser), motion vectors for a displaced surface (previous-frame displacement), demodulation, temporal reprojection,
   NRD inputs (8.4).
 - **Files**: new G-buffer / motion passes in `RecordRenderGraph`, `path_tracer.cpp` mode switch, ocean previous
@@ -3155,11 +3155,11 @@ number of samples; `χ²` (chi-square) – a statistic that says whether two his
 
 ### M9 – SHaRC
 
-- **Goal**: SHaRC update (~4 % of pixels) / resolve / query; spectral → RGB at the cache boundary.
+- **Goal**: SHaRC update (~4 % of pixels) / resolve / query; spectral to RGB at the cache boundary.
 - **Teach first**: world-space hashing, voxel LOD by distance, update/resolve/query, bias of caches (9.1).
 - **Files**: `pt/sharc_*.hlsl` (SHaRC headers vendored under `thirdparty/`), DXC `-enable-16bit-types`, cache buffers
   (~160 MiB) imported in the graph, panel debug view.
-- **Verify**: cache debug view (voxel colours stable, sensible LOD); bias vs reference; performance both PCs.
+- **Verify**: cache debug view (voxel colors stable, sensible LOD); bias vs reference; performance both PCs.
 - **Pitfalls**: 64-bit atomics availability (lock buffer otherwise); `sceneScale` wrong for a 1024 m ocean (voxels
   too big/small); caching spectral values; stale entries after scene changes (tie resets to the scene version).
 - **Read**: [SHaRC guide](https://raw.githubusercontent.com/NVIDIA-RTX/RTXGI/main/Docs/SharcGuide.md),
@@ -3168,7 +3168,7 @@ number of samples; `χ²` (chi-square) – a statistic that says whether two his
 ### M10 – Own NRC
 
 - **Goal**: plan.md (a)–(g) (table 9.3).
-- **Teach first**: 9.2 numbers, 9.4 math in order (forward → backward → loss → Adam → EMA → encodings → hash grid →
+- **Teach first**: 9.2 numbers, 9.4 math in order (forward, then backward, then loss, then Adam, then EMA, then encodings, then hash grid, then
   mixed precision), then the record flow; Karpathy-style backprop by hand before any GPU code.
 - **Files**: CPU MLP in a tool/test project first; then kernels in the shared GPU source (`nrc_*.h`), HLSL record
   writers in the path tracer, `.External()` pass for query+train, resolve pass.
@@ -3211,7 +3211,7 @@ number of samples; `χ²` (chi-square) – a statistic that says whether two his
   4. Denoiser cost: resolution of the denoiser inputs, number of passes/iterations, half-res guides; check ghosting on
      crests.
   5. SHaRC: update fraction, voxel size (`sceneScale` for a 1024 m ocean), resolve cost; measure bias vs reference.
-  6. NRC kernels: (a) naive → (b) fp16 → (c) fused layers in shared memory/LDS → (d) WMMA (RDNA 4) / Tensor Cores
+  6. NRC kernels: (a) naive, then (b) fp16, then (c) fused layers in shared memory/LDS, then (d) WMMA (RDNA 4) / Tensor Cores
      (3070) – on the 3070 step (b) only saves memory/bandwidth (non-tensor fp16 = FP32 rate on GA10x), the arithmetic
      speed-up comes from (d); profile with RGP Dispatch capture (HIP) and Nsight Compute (CUDA); training batch size vs cache quality.
   7. Re-apply O1 items that matter more at 1 spp (shadow-ray flags, live state, ray offsets) and the M5c verdict.
@@ -3243,7 +3243,7 @@ number of samples; `χ²` (chi-square) – a statistic that says whether two his
   [MS SER post](https://devblogs.microsoft.com/directx/shader-execution-reordering/)), so SER needs `DispatchRays`, not
   a compute pass. `HitObject::FromRayQuery` wraps a RayQuery's committed hit (NOP-HitObject if none), so a raygen
   shader can keep inline RayQuery + uber-shader shading and still reorder; which stages allow `FromRayQuery` is [U]
-  (check the proposal's stage table). **No reorder on either PC** (RX 9070 XT accepts the API, RTX 30 no-op) → speed-up
+  (check the proposal's stage table). **No reorder on either PC** (RX 9070 XT accepts the API, RTX 30 no-op), so speed-up
   measurable only on RTX 40+ / Intel Arc B; WARP 1.0.21+ really reorders (CPU, correctness only); verify "no regression".
   Measurable on both PCs instead: **software coherence** – sort/bin hits by material (or by ray direction) in compute
   before shading (wavefront path tracing); teaches the same divergence problem SER solves – now its own milestone
@@ -3252,9 +3252,9 @@ number of samples; `χ²` (chi-square) – a statistic that says whether two his
 - **Spectral sky**: Hosek–Wilkie 2012 ([project](https://cgg.mff.cuni.cz/projects/SkylightModelling/) [U]) or Bruneton
   precomputed scattering ([repo](https://github.com/ebruneton/precomputed_atmospheric_scattering) [U]); note
   `atmosphere-scatter` branch has old atmosphere code.
-- **Cluster-template ocean** (CLAS, preview): 16×16-quad tiles = 512 tris → two CLAS per tile (≤ 256 tris/verts per
+- **Cluster-template ocean** (CLAS, preview): 16×16-quad tiles = 512 tris, which means two CLAS per tile (≤ 256 tris/verts per
   CLAS), "comparable with traditional refit" ([DXR Part 2](https://microsoft.github.io/DirectX-Specs/d3d/Raytracing2.html));
-  Microsoft sample on RX 9070: 788 ms → 3.11 ms build, 7.5 GiB → 774 MiB (rebuild comparison, not refit).
+  Microsoft sample on RX 9070: from 788 ms to 3.11 ms build, from 7.5 GiB to 774 MiB (rebuild comparison, not refit).
 - **Caustics**: photon pass / MNEE (5.8).
 
 ### Ideas not (yet) chosen
@@ -3288,7 +3288,7 @@ Unverified URLs are marked [U] (known canonical locations, not fetched by the re
 | | Heitz 2018 VNDF [jcgt 0007/04/01](https://jcgt.org/published/0007/04/01/) [U]; Eto & Tokuyoshi 2023 bounded VNDF [U]; Burley 2020 Owen [jcgt 0009/04/01](https://jcgt.org/published/0009/04/01/) [U]; Jarzynski & Olano 2020 GPU hashes [jcgt 0009/03/02](https://jcgt.org/published/0009/03/02/) [U] | Sampling |
 | | [Ray Tracing Gems I/II](https://www.realtimerendering.com/raytracinggems/) [U] | RTG1 ch. 6 self-intersection, RTG2 ch. 30 caustics, ch. 42 GPU spectral |
 | | [NVIDIA RTXPT](https://github.com/NVIDIA-RTX/RTXPT), [Capsaicin](https://github.com/GPUOpen-LibrariesAndSDKs/Capsaicin), [kajiya](https://github.com/EmbarkStudios/kajiya) (archived) | Production/research DX12/Vulkan path tracers |
-| | Jacco Bikker (BUas CMGT founder, §2.9): [How to build a BVH, 10 parts (1–9b)](https://jacco.ompf2.com/articles/) (basics → SAH → binning → **refit** → TLAS → TLAS+BLAS → shading → Whitted → OpenCL GPU ×2; [part 1](https://jacco.ompf2.com/2022/04/13/how-to-build-a-bvh-part-1-basics/)), [Probability theory for PBR 1](https://jacco.ompf2.com/2019/12/11/probability-theory-for-physically-based-rendering/)/[2](https://jacco.ompf2.com/2019/12/13/probability-theory-for-physically-based-rendering-part-2/) (MC, pdfs, importance sampling, light picking; no MIS/RR), voxel series [3](https://jacco.ompf2.com/2024/05/08/ray-tracing-with-voxels-in-c-series-part-3/)/[4](https://jacco.ompf2.com/2024/05/15/ray-tracing-with-voxels-in-c-series-part-4/)/[5](https://jacco.ompf2.com/2024/05/22/ray-tracing-with-voxels-in-c-series-part-5/)/[6](https://jacco.ompf2.com/2024/05/29/ray-tracing-with-voxels-in-c-series-part-6/) (stochastic AA/soft shadows, stratification + **blue noise + golden-ratio offset**, reprojection, path tracing with cosine sampling), [Wavefront PT](https://jacco.ompf2.com/2019/07/18/wavefront-path-tracing/), [BVH Quality: Beyond SBVH](https://jacco.ompf2.com/2025/05/20/bvh-quality-beyond-sbvh/) (SAH predicts CPU, ray sets predict GPU) | The developer's own BUas teacher; matches M1–M5c, M1b, M3-ref |
+| | Jacco Bikker (BUas CMGT founder, §2.9): [How to build a BVH, 10 parts (1–9b)](https://jacco.ompf2.com/articles/) (basics, then SAH, then binning, then **refit**, then TLAS, then TLAS+BLAS, then shading, then Whitted, then OpenCL GPU ×2; [part 1](https://jacco.ompf2.com/2022/04/13/how-to-build-a-bvh-part-1-basics/)), [Probability theory for PBR 1](https://jacco.ompf2.com/2019/12/11/probability-theory-for-physically-based-rendering/)/[2](https://jacco.ompf2.com/2019/12/13/probability-theory-for-physically-based-rendering-part-2/) (MC, pdfs, importance sampling, light picking; no MIS/RR), voxel series [3](https://jacco.ompf2.com/2024/05/08/ray-tracing-with-voxels-in-c-series-part-3/)/[4](https://jacco.ompf2.com/2024/05/15/ray-tracing-with-voxels-in-c-series-part-4/)/[5](https://jacco.ompf2.com/2024/05/22/ray-tracing-with-voxels-in-c-series-part-5/)/[6](https://jacco.ompf2.com/2024/05/29/ray-tracing-with-voxels-in-c-series-part-6/) (stochastic AA/soft shadows, stratification + **blue noise + golden-ratio offset**, reprojection, path tracing with cosine sampling), [Wavefront PT](https://jacco.ompf2.com/2019/07/18/wavefront-path-tracing/), [BVH Quality: Beyond SBVH](https://jacco.ompf2.com/2025/05/20/bvh-quality-beyond-sbvh/) (SAH predicts CPU, ray sets predict GPU) | The developer's own BUas teacher; matches M1–M5c, M1b, M3-ref |
 | | Bikker optimization series: [OPT#1 Profiling](https://jacco.ompf2.com/2020/03/18/opt1profiling/), [OPT#2 Low-level](https://jacco.ompf2.com/2020/03/24/opt2lowlevel/), [OPT#3 SIMD 1](https://jacco.ompf2.com/2020/05/12/opt3simd-part-1-of-2/), [OPT#4 SIMD 2](https://jacco.ompf2.com/2020/05/18/opt4simd-part-2-of-2/) | Profiling discipline (O1), SIMD for the CPU side (M1b, M3-ref) |
 | | Utrecht INFOMAGR "Advanced Graphics" 2022/23 slides by Bikker ([course](https://ics-websites.science.uu.nl/docs/vakken/magr/2022-2023/index.html)): [04 path tracing](https://ics-websites.science.uu.nl/docs/vakken/magr/2022-2023/slides/lecture%2004%20-%20path%20tracing.pdf), [10 GPU ray tracing (2)](https://ics-websites.science.uu.nl/docs/vakken/magr/2022-2023/slides/lecture%2010%20-%20GPU%20ray%20tracing%20(2)%20v2.pdf) (wavefront), [13 bidirectional](https://ics-websites.science.uu.nl/docs/vakken/magr/2022-2023/slides/lecture%2013%20-%20bidirectional.pdf) (MIS), [15 filtering](https://ics-websites.science.uu.nl/docs/vakken/magr/2022-2023/slides/lecture%2015%20-%20filtering.pdf) (PDFs found via search, not opened [U contents]) | Lecture-style M3/M5c/M7 material |
 | | [Lighthouse 2](https://github.com/jbikker/lighthouse2) (Apache 2.0; OptiX 7 wavefront, OptiX Prime, Vulkan and BDPT cores; SVGF + specular SVGF) | Research framework; wavefront + denoiser reference (M5c, M8b) |
@@ -3344,7 +3344,7 @@ lecture 10 with M5c; OPT#1–4 before O1.
 17. Enhanced-barrier enum names for AS build/read.
 18. `XMStoreFloat3x4` transposing for DXR instance transforms.
 19. GPU-based validation coverage of inline RayQuery and AS.
-20. SER API names (`dx::HitObject`, `MaybeReorderThread`) and the RayQuery → HitObject path.
+20. SER API names (`dx::HitObject`, `MaybeReorderThread`) and the RayQuery to HitObject path.
 21. OIDN filter-setter names and the 16-byte-pixel-stride FLOAT3 trick; OIDN normal-space expectations.
 22. HIP device-side behaviour of `amdhip64_7.dll` vs the open `clr` source (closed runtime); D3D12 ↔ HIP minimum driver.
 23. OptiX in a CUDA-in-Graphics (CIG) context; CIG support on Ampere.
@@ -3352,7 +3352,7 @@ lecture 10 with M5c; OPT#1–4 before O1.
 
 **Theory / data**
 25. The pbrt ↔ HWSS Eq. 11 mapping derivation (inference; double-check before M5).
-26. Slope-variance → GGX α mapping for Bruneton-style sub-pixel roughness.
+26. Slope-variance to GGX α mapping for Bruneton-style sub-pixel roughness.
 27. Walter 2007 BTDF formula as written in 3.7 (training knowledge) – check vs pbrt-v4 `DielectricBxDF`.
 28. NRC Adam learning rate / β values; Instant-NGP hash-grid parameters and primes; Instant-NGP optimizer details.
 29. Whether `sky4k.hdr` contains a sun (double counting); direction convention of `pano_to_cubemap_CS.hlsl`.

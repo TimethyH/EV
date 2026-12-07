@@ -22,7 +22,7 @@ EV is a DX12 C++ engine (static lib `EV-Engine`) with apps on top (`OceanRendere
 ## Patroni boards (MCP server `patroni`)
 Configured per PC in that PC's `~/.claude.json`. Laptop: sessions started in `C:\Projects` or in this repo
 (`C:\Projects\DX12\EV`, also `EV-Engine\`) have the tools. Main PC: sessions started in `T:\Projects` have the tools.
-Without Patroni tools → queue the update below instead. Ids (from `get_outline`, 2026-12-01; `get_outline` is
+Without Patroni tools, you should queue the update below instead. Ids (from `get_outline`, 2026-12-01; `get_outline` is
 ~54k characters, so use these or `search`):
 | Board | Id |
 |---|---|
@@ -34,15 +34,15 @@ Without Patroni tools → queue the update below instead. Ids (from `get_outline
 | Practice board "Understanding EV's path tracer" | `01a22910-f161-701d-ab6c-2fe2b3a7d0a0` |
 | PAPER · Write-up board | `01a23698-2c5b-7645-b115-2347b5b4a2e1` |
 
-Routine that worked (2026-12-01): `get_guide` once → `get_board` on the target (and on a recent milestone board as
-the layout template, e.g. M9c-rc) → `add_items` (a milestone = a node on the Roadmap with nested sections
-"1 · What we build + why", "2 · Knowledge + reading", visual, "3 · Tasks", "4 · Verify / pitfalls") →
-`look_at_board` until `overlapping` and `cut_off` are empty → `move_items` / `update_items` to fix. Rules from
+Routine that worked (2026-12-01): first `get_guide` once, then `get_board` on the target (and on a recent milestone board as
+the layout template, e.g. M9c-rc), then `add_items` (a milestone = a node on the Roadmap with nested sections
+"1 · What we build + why", "2 · Knowledge + reading", visual, "3 · Tasks", "4 · Verify / pitfalls"), then
+`look_at_board` until `overlapping` and `cut_off` are empty, then `move_items` / `update_items` to fix. Rules from
 `plan.md` "Patroni board": no overlapping items, notes = a title line + bullets, never a text blob.
 
 Layout gotchas (2026-12-02): notes and tasks render taller than the `h` that `add_items` reports, so the check can say
-"no overlap" while they touch → give long notes an explicit `h` and leave ~40 px gaps; a `flow` section with two
-separate link chains mixes them up → place the lanes by hand with `move_items`.
+"no overlap" while they touch, so give long notes an explicit `h` and leave ~40 px gaps; a `flow` section with two
+separate link chains mixes them up, so place the lanes by hand with `move_items`.
 
 ## Work in progress (pushed unfinished on purpose)
 - 2026-12-06: round **SKY-1a** is pushed as a skeleton: `TODO(human) SKY-1a` in `SampleMedium` (`shaders/sky/sky_common.hlsli`)
@@ -52,7 +52,7 @@ separate link chains mixes them up → place the lanes by hand with `move_items`
   SKY course hub on Patroni (under the practice board).
 
 ## Pending Patroni updates (do these first; remove each item once it's done)
-- 2026-12-06: M3 milestone board (task 5 / step 5 card) still says 5c → set to "5d-1 + 5d-2 ✓ (5c13ac2), 5d-3 point
+- 2026-12-06: M3 milestone board (task 5 / step 5 card) still says 5c, so set it to "5d-1 + 5d-2 ✓ (5c13ac2), 5d-3 point
   lights ✓, NOW the SKY milestone (open sun-lit scene check after SKY-4)". S9, S8, Roadmap, Resources ▶ NOW and the
   SKY course (hub under the practice board) are up to date.
 

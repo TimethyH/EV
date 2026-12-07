@@ -1,7 +1,7 @@
 // SKY-1: the transmittance LUT. One thread per texel; the texel stands for a height + a view direction
 // (UvToTransmittanceLutParams). Compiled at runtime by ShaderLibrary::LoadSource("sky_transmittance", L"cs_6_6"),
 // rebuilt by the "Sky Transmittance LUT" pass in ocean_scene.cpp whenever this file or sky_common.hlsli is saved.
-// Look at it in the Textures panel → "Sky Transmittance LUT" (top row = the ground, bottom row = 100 km up).
+// Look at it in the Textures panel, then "Sky Transmittance LUT" (top row = the ground, bottom row = 100 km up).
 
 #include "sky_common.hlsli"
 

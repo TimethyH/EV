@@ -66,7 +66,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
     }
     else if (ViewMode == ViewRayDirection)
     {
-        color = ray.Direction * 0.5 + 0.5; // −1…1 → 0…1 per axis
+        color = ray.Direction * 0.5 + 0.5; // from −1…1 to 0…1 per axis
     }
     else if (ViewMode == ViewEnvWarp || ViewMode == ViewEnvPdfCheck || ViewMode == ViewEnvPdfRoundTrip)
     {
@@ -83,7 +83,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
         }
         else if (ViewMode == ViewEnvPdfRoundTrip)
         {
-            // 5c-1: direction → EnvironmentPdf must give back SampleEnvironment's own pdf (same texel → ratio 1).
+            // 5c-1: direction passed to EnvironmentPdf must give back SampleEnvironment's own pdf (same texel means ratio 1).
             // green = within 2 %, red = EnvironmentPdf too small (0, or a darker texel), blue = too big.
             // A few dots on texel edges are fine (float rounding lands in the neighbour).
             const float ratio = EnvironmentPdf(envSample.direction) / envSample.pdf;
@@ -179,7 +179,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
         }
         else if (ViewMode == ViewInstance)
         {
-            // A stable, distinct colour per InstanceID (integer hash → 3 bytes).
+            // A stable, distinct color per InstanceID (integer hash gives 3 bytes).
             uint h = info.instanceID * 747796405u + 2891336453u;
             h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u;
             color = float3(h & 0xFF, (h >> 8) & 0xFF, (h >> 16) & 0xFF) / 255.0;

@@ -91,7 +91,7 @@ namespace
     };
     static_assert(sizeof(PtEmissiveLight) == 16, "must match pt_common.hlsli's EmissiveLight");
 
-    // A raw (ByteAddressBuffer) view of a whole buffer; nullptr → a null view (reads return 0).
+    // A raw (ByteAddressBuffer) view of a whole buffer; nullptr gives a null view (reads return 0).
     D3D12_SHADER_RESOURCE_VIEW_DESC RawBufferSrvDesc(uint64_t sizeInBytes)
     {
         D3D12_SHADER_RESOURCE_VIEW_DESC desc = {};
@@ -107,8 +107,8 @@ namespace
     // column-major packing + mul(matrix, vector) then equals DirectXMath's vector * matrix.
     struct PtDebugConstants
     {
-        XMMATRIX inverseView;       // view → world
-        XMMATRIX inverseProjection; // clip → view
+        XMMATRIX inverseView;       // from view to world
+        XMMATRIX inverseProjection; // from clip to view
         uint32_t outputSize[2];
         uint32_t viewMode;
         uint32_t frameIndex;  // +1 every frame: seeds the random numbers (M3)
@@ -230,7 +230,7 @@ namespace
     // The built-in presets, each a different sea. 'defaults' is the look the application starts with. Wind speed in
     // m/s and fetch in m go into JONSWAP: stronger wind over a longer fetch gives higher and longer waves. Swell
     // narrows the spreading around the wind direction, a low spread blend widens it into a confused, two-way sea.
-    // The scatter colour (lighter than the ocean colour) glows through crests lit from behind, so most suns sit low in
+    // The scatter color (lighter than the ocean color) glows through crests lit from behind, so most suns sit low in
     // front of the default view; heightMod is larger for smaller waves, it scales the wave height into that glow.
     std::vector<OceanPreset> BuiltInOceanPresets(const OceanPreset& defaults)
     {
@@ -789,7 +789,7 @@ bool Ocean::LoadContent()
     m_skybox = commandList->CreateCube(1.0f, true);
     // Turned into the skybox cubemap and image based lighting by SetEnvironment, once the PSOs exist.
     auto skyPanorama = commandList->LoadTextureFromFile(std::filesystem::path(g_defaultSkybox).wstring(), true);
-    // Linear data, not colour.
+    // Linear data, not color.
     m_foamDetailTexture = commandList->LoadTextureFromFile(L"assets/ocean/foam.png", false);
 
     // m_cubeMesh = commandList->CreateCube();
@@ -797,7 +797,7 @@ bool Ocean::LoadContent()
     m_boat = commandList->LoadSceneFromFile(L"assets/kenny/ship-large.obj");
 
 
-    // The ocean is a built-in object: placed like a model (Assets panel → "Ocean"), saved in scene files by type,
+    // The ocean is a built-in object: placed like a model (Assets panel, then "Ocean"), saved in scene files by type,
     // at most one (there is one wave simulation). m_oceanPlane only holds the plane's mesh; every placed ocean is a
     // new Scene sharing that mesh, so placing one costs no GPU work. The default scene starts with one.
     m_editor->RegisterBuiltInObject("Ocean", [this]()
@@ -1251,7 +1251,7 @@ bool Ocean::PathTracerSceneChanged()
     changed |= current.environment != m_ptLastSnapshot.environment;
     changed |= current.shaderReloadCount != m_ptLastSnapshot.shaderReloadCount;
     changed |= memcmp(current.sun, m_ptLastSnapshot.sun, sizeof(current.sun)) != 0; // M3 5d: sun moved / resized
-    // M3 5d-3: a point light added, removed, moved or recoloured (same count first, as for the instances).
+    // M3 5d-3: a point light added, removed, moved or recolored (same count first, as for the instances).
     changed |= current.pointLights.size() != m_ptLastSnapshot.pointLights.size() ||
         memcmp(current.pointLights.data(), m_ptLastSnapshot.pointLights.data(),
             current.pointLights.size() * sizeof(PtPointLight)) != 0;
@@ -1304,7 +1304,7 @@ void Ocean::BindPathTracingResources(CommandList& commandList, const std::shared
         data.indexSize = indexBuffer->GetIndexFormat() == DXGI_FORMAT_R16_UINT ? 2u : 4u;
         data.vertexStride = static_cast<uint32_t>(vertexBuffer->GetVertexStride());
 
-        // The instance's material (no material → mid grey). The emissive colour only counts without an emissive texture:
+        // The instance's material (no material means mid grey). The emissive color only counts without an emissive texture:
         // glTF reports factor 1 next to a texture, which would light up the whole mesh (same rule as ModelPreview).
 		const auto& material = m_rtInstanceTable[i].material;
 		data.baseColor = material ? material->GetDiffuseColor() : XMFLOAT4(0.7f, 0.7f, 0.7f, 1.0f);
@@ -1369,7 +1369,7 @@ void Ocean::BindPathTracingResources(CommandList& commandList, const std::shared
 
 std::vector<Ocean::PtPointLight> Ocean::GetPtPointLights() const
 {
-    // Colour × intensity = I per channel; disabled lights are left out (the shader only loops over what it gets).
+    // Color × intensity = I per channel; disabled lights are left out (the shader only loops over what it gets).
     std::vector<PtPointLight> lights;
     for (const PtPointLightSettings& settings : m_ptPointLights)
     {
@@ -1675,7 +1675,7 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
         });
 
     // M2 path tracer debug view: one camera ray per Scene panel pixel, traced against the TLAS with RayQuery.
-    // SideEffects keeps it when the viewport doesn't show it; otherwise look at it in Render Graph → Texture Viewer.
+    // SideEffects keeps it when the viewport doesn't show it; otherwise look at it in Render Graph, then Texture Viewer.
     RGTexture ptDebug;
     if (tlas.IsValid())
     {
@@ -2265,7 +2265,7 @@ void Ocean::DrawPathTracingPanel()
     ImGui::Text("Emissive lights: %u (%u triangles)", m_ptEmissiveLightCount, m_ptEmissiveTriangleCount);
     ImGui::Text("Env importance map: %u x %u, built %u x", g_envImportanceSize, g_envImportanceSize,
         m_envImportanceBuilds);
-    // M3 5d: the sun disk. Direction + colour come from the Directional Light panel. Turn it off for a sky HDR that
+    // M3 5d: the sun disk. Direction + color come from the Directional Light panel. Turn it off for a sky HDR that
     // already contains a sun (sky4k has none), or that sun is counted twice.
     ImGui::Checkbox("Sun disk", &m_ptSunEnabled);
     ImGui::DragFloat("Sun radius (deg)", &m_ptSunRadiusDegrees, 0.01f, 0.05f, 20.0f, "%.4f");

@@ -182,7 +182,7 @@ void BlasCache::Retire(Blas blas)
 // Ocean calls this at the start of every frame, before anything asks the cache for a BLAS.
 void BlasCache::CollectGarbage()
 {
-	// Dead mesh → hand its BLAS to the retired list and drop the entry (map items are key/value pairs).
+	// Dead mesh, so hand its BLAS to the retired list and drop the entry (map items are key/value pairs).
 	std::erase_if(m_entries, [this](const auto& e)
 		{
 			if (e.second.mesh.expired())

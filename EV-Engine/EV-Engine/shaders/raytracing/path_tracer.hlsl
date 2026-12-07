@@ -6,7 +6,7 @@
 
 #include "pt_common.hlsli"
 
-// Every surface is Lambert with its instance's base colour + emission (3d); lights = the sky, the sun disk, emissive
+// Every surface is Lambert with its instance's base color + emission (3d); lights = the sky, the sun disk, emissive
 // surfaces and point lights.
 // Hot reload: edit and save.
 static const uint MaxBounces = 8; // path length cap (Russian roulette comes in step 7)
@@ -52,7 +52,7 @@ float3 EnvironmentRadiance(float3 direction)
 }
 
 // MIS weight (4d) of a sample taken with strategy A when strategy B could have made the same light path (Veach's power
-// heuristic, β = 2). pdfA, pdfB: both per solid angle, for the SAME direction; (x, 0) → 1, (0, 0) → 0.
+// heuristic, β = 2). pdfA, pdfB: both per solid angle, for the SAME direction; (x, 0) gives 1, (0, 0) gives 0.
 float PowerHeuristic(float pdfA, float pdfB)
 {
     if (pdfA + pdfB <= 1e-10)
@@ -134,7 +134,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
             // Emitters are one-sided (4c+): light only leaves their front, here and in NEE below (same rule in both,
             // or UseNee on/off converge to different images).
             // MIS (4d): a light found by a bounce ray could also have been found by NEE at the previous surface, so it
-            // counts with the bounce's share; NEE below gets the other share. Camera ray: only this way exists → 1.
+            // counts with the bounce's share; NEE below gets the other share. Camera ray: only this way exists, so the weight is 1.
             if (surface.frontFace == true)
             {
                 if (UseNee)
@@ -212,7 +212,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
             }
 
             // Point lights (5d-3): NEE only, one shadow ray to EVERY point light (no random pick). A point has no size, so
-            // a bounce ray or the camera can never hit it: NEE is the only strategy → no MIS, weight 1. Point lights are
+            // a bounce ray or the camera can never hit it: NEE is the only strategy, so no MIS, weight 1. Point lights are
             // inside the scene (like the lamp), so they stay on with SkyOff; off in the furnace, like lamp NEE.
             if (!WhiteFurnace)
             {
@@ -231,7 +231,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                     }
                 }
             }
-            // Emitted light leaves the surface, so it is added BEFORE this surface's albedo colours the throughput.
+            // Emitted light leaves the surface, so it is added BEFORE this surface's albedo colors the throughput.
             throughput = throughput * albedo;
 
             // Off the triangle along the geometric normal; the light's direction around the smooth shading normal.
@@ -250,7 +250,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
     
     
     // Running average: start at the stored average, step 1/(n+1) toward this sample (n = SampleCount, 0 after a reset
-    // → the old contents count zero times).
+    // so the old contents count zero times).
     float3 accumulated = (Accumulation[pixel].xyz + (radiance - Accumulation[pixel].xyz) / (SampleCount + 1));
     Accumulation[pixel] = float4(accumulated, 1.0);
 }

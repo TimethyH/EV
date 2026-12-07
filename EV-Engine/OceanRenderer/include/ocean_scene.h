@@ -169,7 +169,7 @@ private:
 	std::shared_ptr<EV::Scene> m_scene;
 	EV::BlasCache m_blasCache;              // M1 task 3: one BLAS per mesh
 	std::vector<D3D12_RAYTRACING_INSTANCE_DESC> m_rtInstances;     // per frame, input of the TLAS
-	std::vector<EV::RaytracingInstanceInfo>     m_rtInstanceTable; // InstanceID → mesh + material
+	std::vector<EV::RaytracingInstanceInfo>     m_rtInstanceTable; // InstanceID gives the mesh + material
 	EV::Tlas m_tlas;                                               // rebuilt every frame
 	EV::TlasBuild m_tlasBuild;                                     // recorded by the "Build TLAS" pass
 	std::vector<EV::BlasBuild> m_blasBuilds;                       // this frame's new BLASes, "Build BLASes" pass
@@ -301,10 +301,10 @@ private:
 	uint32_t m_ptEmissiveTriangleCount = 0;           // M3 4a: their triangles together (panel)
 	bool     m_ptResetRequested = true;               // set by resize / the Reset button; read once per frame
 
-	// M3 5d: the sun disk (D17), Path Tracing panel. Direction + colour: m_directionalLights[0].
+	// M3 5d: the sun disk (D17), Path Tracing panel. Direction + color: m_directionalLights[0].
 	bool  m_ptSunEnabled = true;
 	float m_ptSunRadiusDegrees = 0.2666f; // angular RADIUS (the real sun is ≈ 0.53° wide)
-	float m_ptSunIrradiance = 5.0f;       // E facing the sun, per unit of the light's colour
+	float m_ptSunIrradiance = 5.0f;       // E facing the sun, per unit of the light's color
 	// The 8 floats of the shader's Sun* constants (direction, cos θ_max, radiance, padding).
 	void GetPtSunConstants(float sun[8]) const;
 
@@ -315,7 +315,7 @@ private:
 		bool              enabled = true;
 		DirectX::XMFLOAT3 position = { -0.15f, 5.0f, -12.9f }; // the middle of cornellBox.evscene's box
 		DirectX::XMFLOAT3 color = { 1.0f, 1.0f, 1.0f };
-		float             intensity = 1.0f; // I in W/sr per unit of colour (≈ the ceiling lamp's power at 0.76)
+		float             intensity = 1.0f; // I in W/sr per unit of color (≈ the ceiling lamp's power at 0.76)
 	};
 	std::vector<PtPointLightSettings> m_ptPointLights;
 	// StructuredBuffer<PointLight> in pt_common.hlsli, one per ENABLED light (32 bytes).
@@ -323,7 +323,7 @@ private:
 	{
 		DirectX::XMFLOAT3 position;  // world space
 		float             padding0;
-		DirectX::XMFLOAT3 intensity; // I = colour × intensity (W/sr): irradiance at distance d facing it = I / d²
+		DirectX::XMFLOAT3 intensity; // I = color × intensity (W/sr): irradiance at distance d facing it = I / d²
 		float             padding1;
 	};
 	std::vector<PtPointLight> GetPtPointLights() const;

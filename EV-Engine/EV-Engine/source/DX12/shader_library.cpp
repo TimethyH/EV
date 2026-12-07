@@ -82,7 +82,7 @@ void ShaderLibrary::AddSourceDirectory(const std::filesystem::path& directory)
 
 std::shared_ptr<Shader> ShaderLibrary::LoadSource(const std::string& name, const std::wstring& target)
 {
-    // Same name + profile → the shader already loaded (also one loaded from a .cso by Load).
+    // Same name + profile returns the shader already loaded (also one loaded from a .cso by Load).
     for (const auto& s : m_shaders)
     {
         if (s->GetName() == name && s->GetTarget() == target)

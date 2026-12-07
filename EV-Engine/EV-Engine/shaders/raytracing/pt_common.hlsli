@@ -21,7 +21,7 @@ struct InstanceInfo
     uint padding;
     float4 baseColor;  // M3 3d: Lambert albedo (rgb)
     float4 emission;   // M3 3d: light the surface gives off itself (rgb), 0 for most surfaces
-    float4 objectToWorld[3]; // M3 4b: the instance transform's 3 rows (object → world), see InstanceToWorld
+    float4 objectToWorld[3]; // M3 4b: the instance transform's 3 rows (from object to world), see InstanceToWorld
 };
 StructuredBuffer<InstanceInfo> InstanceData : register(t2);
 
@@ -32,8 +32,8 @@ SamplerState LinearClampSampler : register(s0);
 // Same layout as PtDebugConstants in ocean_scene.cpp (192 bytes = 48 root DWORDs; the root signature has 64).
 cbuffer Constants : register(b0)
 {
-    float4x4 InverseView;       // view space → world space
-    float4x4 InverseProjection; // clip space → view space
+    float4x4 InverseView;       // from view space to world space
+    float4x4 InverseProjection; // from clip space to view space
     uint2    OutputSize;        // Scene panel size in pixels (= the output texture size)
     uint     ViewMode;          // PT Debug: g_ptDebugViews in ocean_scene.cpp
     uint     FrameIndex;        // +1 every frame: seeds the random numbers
@@ -66,7 +66,7 @@ struct PointLight
 {
     float3 position;  // world space
     float  padding0;
-    float3 intensity; // I per colour channel (W/sr)
+    float3 intensity; // I per color channel (W/sr)
     float  padding1;
 };
 StructuredBuffer<PointLight> PointLights : register(t6);
@@ -99,7 +99,7 @@ struct HitInfo
     uint   instanceID;     // D3D12_RAYTRACING_INSTANCE_DESC::InstanceID = index in Ocean's m_rtInstanceTable (M1)
     uint   primitiveIndex; // triangle index inside that instance's BLAS
     float2 barycentrics;   // (b1, b2) of the hit inside that triangle; b0 = 1 − b1 − b2
-    float3x4 objectToWorld; // the instance's transform (object space → world space), rows like the instance desc
+    float3x4 objectToWorld; // the instance's transform (from object space to world space), rows like the instance desc
 };
 
 // Traces the ray against the TLAS (Scene) and returns its closest hit.
@@ -151,7 +151,7 @@ uint3 LoadTriangleIndices(uint instanceID, uint primitiveIndex)
 }
 
 // The world-space normal at the hit: the triangle's 3 vertex normals (+12 bytes into each vertex), blended with the
-// barycentrics (x → vertex 1, y → vertex 2, rest → vertex 0), rotated by the instance's 3×3 (no translation).
+// barycentrics (x goes to vertex 1, y goes to vertex 2, rest goes to vertex 0), rotated by the instance's 3×3 (no translation).
 // Assumes uniform scale; non-uniform scale needs the inverse transpose.
 float3 HitWorldNormal(HitInfo info)
 {
@@ -304,7 +304,7 @@ void LoadTrianglePositions(uint instanceID, uint primitiveIndex, out float3 p0, 
     p2 = asfloat(InstanceVertices[NonUniformResourceIndex(instanceID)].Load3(indices.z * stride));
 }
 
-// An object-space point → world space with the instance's transform (3 rows: dot with (p, 1) = rotate + move).
+// An object-space point is converted to world space with the instance's transform (3 rows: dot with (p, 1) = rotate + move).
 float3 InstanceToWorld(uint instanceID, float3 p)
 {
     const float4 point4 = float4(p, 1.0);
@@ -431,7 +431,7 @@ float Luminance(float3 color)
     return dot(color, float3(0.2126, 0.7152, 0.0722));
 }
 
-// (u, v) → unit direction: φ = 2π·u around +y, θ = π·v down from +y. Shared by the map build and SampleEnvironment.
+// (u, v) is turned into a unit direction: φ = 2π·u around +y, θ = π·v down from +y. Shared by the map build and SampleEnvironment.
 float3 EquirectDirection(float2 uv)
 {
     const float phi = 2.0 * Pi * uv.x;
@@ -509,7 +509,7 @@ float EnvironmentPdf(float3 direction)
     {
         return 0.0;
     }
-    // atan2(sin side, cos side): EquirectDirection has z = sinθ·sinφ, x = sinθ·cosφ. Result is in (−π, π] → wrap to [0, 2π).
+    // atan2(sin side, cos side): EquirectDirection has z = sinθ·sinφ, x = sinθ·cosφ. Result is in (−π, π], so wrap to [0, 2π).
     float phi = atan2(direction.z, direction.x);
     phi = phi < 0.0 ? phi + 2.0 * Pi : phi;
     float u = phi / (2.0 * Pi);
@@ -541,7 +541,7 @@ SunSample SampleSun(float2 xi)
         return result;
     }
 
-    // cos θ linear in xi.x (1 at the centre → cos θ_max at the rim) = uniform per solid angle.
+    // cos θ linear in xi.x (from 1 at the centre to cos θ_max at the rim) = uniform per solid angle.
     float cosTheta = 1.0 - (xi.x * (1.0 - SunCosThetaMax));
     float sinTheta = sqrt(max(0.0,1.0 - cosTheta * cosTheta));
     float phi = 2.0 * Pi * xi.y;
