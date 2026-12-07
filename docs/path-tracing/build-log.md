@@ -2104,3 +2104,42 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   the Texture Viewer, checkpoint 2 (L₂ × 50) before "review SKY-2b". DXC clean.
 - Comments cut to a minimum (segment integral + L₂ one-liners with the [H] line reference), highlights cleared.
   Patroni: ④ status + mistakes card, ticks. UNCOMMITTED (all of SKY-2). Next: SKY-2c (ground bounce + Ψ_ms).
+
+## 2026-12-07 – Teaching format v1 (developer's questionnaire)
+- The developer did not enjoy SKY-2b's round ("I lost sight of the bigger picture … blindly following the steps").
+  Claude built a questionnaire page (artifact "How I learn EV"); the answers became round format v1 (EV CLAUDE.md
+  "How we work"): big picture first, a "What I added for you" card for every helper in the skeleton, math derived in
+  guided steps + bridged to code, at most 4 blanks with their context shown (board + code comments), spoilers folded in
+  a "🔒 When stuck" node per blank, check-in questions after each review.
+
+## 2026-12-07 – SKY-2c issued (ground bounce + Ψ_ms), first round in format v1
+- **Plumbing (Claude, shaders only, hot reload):** `GroundAlbedo = 0.1` in `sky_common.hlsli` ([B17] demo.cc
+  kGroundAlbedo; [H]'s Earth preset sets 0). `sky_multiscattering.hlsl`: `CheckViewShowsFms` replaced by TEMP
+  `CheckViewScale = 20` (the LUT now holds Ψ_ms; set to 1 when done). Skeleton with compiling placeholders (no bounce,
+  psiMs = L₂), so checkpoint 1 shows L₂. DXC clean.
+- **TODO(human) SKY-2c:** after the march in `IntegrateRay`: A `endsOnGround` + `groundPoint`, B ground normal, sun T at
+  the ground (SKY-1 LUT) + irradiance E = T · saturate(n · sun), C `L2 += throughput · albedo / π · E`; in `main`:
+  D `psiMs = L2 / (1 − fms)`. Ground bounce only into L₂, not f_ms, as [H] lines 240–254.
+- **Expected (Python ms_ref.py, albedo 0.1, LUT × 20):** L₂ ground row, sun up (0.41, 0.47, 0.58) (was 0.11, 0.20, 0.34);
+  100 km (0.25, 0.26, 0.32). Ψ_ms ground sun up (0.44, 0.55, 0.77) = (0.0218, 0.0275, 0.0385); 100 km (0.26, 0.28, 0.38);
+  sun at the horizon (texel 16) ≈ 0.07 grey. f_ms unchanged.
+- **Patroni (SKY-2 board):** 2b round cards replaced by the 2c round in ④ (status, ticks, big-picture flow, "What I added
+  for you", cards A–D each with a 🔒 node: sibling, checks, rule, formula, code; order graph for D; checkpoints);
+  ③ cards 7 (Lambert ground, derive) + 8 (geometric series, derive); ⑤ SKY2.Q4–Q5, SKY2.4–2.5 + answers on the key;
+  ② readings for 2c (pbr-book 5.4.1 + 8.3, [H] §5.5.3; anchors checked 2026-12-07).
+
+## 2026-12-07 – SKY-2c DONE (ground bounce + Ψ_ms) → passed in 2 rounds (laptop)
+- **First try:** A + D right. B: `groundUp` left at the placeholder (0, 1, 0) (the origin's up, not the ground
+  point's), the height passed as `groundPoint.y` (a coordinate, not the distance from the centre), cos not clamped.
+  C: `GroundAlbedo * SkyPi * rayLength * E * throughput` (× π instead of / π, and a length on a surface term).
+  Python with that code (× 20, sun up): ground row (0.22, 0.34, 0.55) vs (0.44, 0.55, 0.77); 100 km row
+  (375, 303, 224) vs (0.26, 0.28, 0.38): rayLength (km) grows with the distance to the ground.
+- **Second try:** `normalize(groundPoint)`, `length(groundPoint)`, `max(0, dot)`, `GroundAlbedo / SkyPi * E *
+  throughput`: the same math as ms_ref.py. DXC clean. TODO + placeholder comments replaced by short ones, highlights
+  cleared for sky_multiscattering.hlsl + sky_common.hlsli.
+- **Owed by the developer:** checkpoint 2 in the Texture Viewer, then `CheckViewScale = 1.0` (TEMP, line 23) before
+  commit. Check-in questions about format v1 asked (answers go into the teaching profile).
+- Patroni: SKY-2 ④ ticks, status, mistakes card (2c rows + 2 rules), Resume. Next: SKY-3.
+- **Checkpoint 2 matched** (developer, Texture Viewer). The TEMP × 20 check view (`CheckViewScale`) removed: the LUT now
+  holds the true Ψ_ms. Check-in on format v1: context good, big picture clear, "the code can give me a little bit less
+  pre-written" (v1.1 from SKY-3). Committed + pushed with this entry (imgui.ini left out).

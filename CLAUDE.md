@@ -8,6 +8,13 @@ EV is a DX12 C++ engine (static lib `EV-Engine`) with apps on top (`OceanRendere
   then reviews the developer's change (`git diff`). Exception: tasks the developer explicitly hands to Claude.
 - Every step is issued in three parts: (1) what we build + why, (2) the knowledge, with concrete reading pointers
   (section / page / paragraph + what to look for), (3) the `TODO(human)` task.
+- **Round format v1 (developer's questionnaire, 2026-12-07; full profile in Claude's memory `ev-teaching-profile`):**
+  big-picture diagram first (where the function sits, what each blank adds); a "What I added for you" card + header
+  comment listing every helper/variable the skeleton gives (signature, return value, units); math derived by the
+  developer in guided steps, then a math-to-code bridge; at most 4 blanks (~45 min), each with its meaning, why, picture,
+  tools and a deep link shown beside it (board + 1–3 line code comment); sibling example, checks, rule, formula and code
+  folded in a "🔒 When stuck · <letter>" node per blank. Stuck: one guiding question, then the line + why. Review: the
+  line + why it's wrong, the developer fixes it. After each review: 3 check-in questions to keep tuning the format.
 - After a review passes, Claude removes the `TODO(human)` line and instruction-only comments (explanations stay).
 - **Before every commit/push**: comments of finished tasks are cut to a minimum (short headers, one-liners for
   non-obvious lines; the explanations live on the Patroni boards + `knowledge.md`), and temp checkpoint lines, debug
@@ -48,7 +55,8 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
 
 ## Work in progress (pushed unfinished on purpose)
 - 2026-12-07: **SKY-1 done** (pushed d8e8dc7). **SKY-2a + 2b done**: `shaders/sky/sky_multiscattering.hlsl`
-  writes a *check view* (f_ms or L₂ × 50, `CheckViewShowsFms`); next 2c: ground bounce + Ψ_ms (no TODO yet).
+  writes the finished Ψ_ms. **SKY-2 done** (2c: ground bounce + Ψ_ms, `GroundAlbedo` in sky_common.hlsli).
+  Next: SKY-3 sky view LUT.
   New C++ pass "Sky Multiple Scattering LUT" in `ocean_scene.cpp`. Resume point: last build-log entry + the SKY-2 board
   under the SKY course hub on Patroni (under the practice board).
 

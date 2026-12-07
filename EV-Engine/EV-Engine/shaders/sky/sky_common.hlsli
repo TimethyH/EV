@@ -30,6 +30,9 @@ static const float3 OzoneAbsorption = float3(0.000650, 0.001881, 0.000085); // �
 static const float  OzonePeakHeight = 25.0; // km
 static const float  OzoneHalfWidth  = 15.0; // km: the tent runs from 25 − 15 to 25 + 15
 
+// The ground: a grey Lambert surface. [B17] demo.cc kGroundAlbedo = 0.1 ([H]'s Earth preset sets 0, a black planet).
+static const float3 GroundAlbedo = float3(0.1, 0.1, 0.1); // unitless, 0 … 1: the share of light the ground reflects
+
 // The transmittance LUT (SKY-1): x = the view direction, y = the height. Size as in [B17]; must match ocean_scene.cpp.
 static const uint2 TransmittanceLutSize = uint2(256, 64);
 

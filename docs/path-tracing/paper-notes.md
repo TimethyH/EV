@@ -103,6 +103,9 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
   1/(1 − f_ms) 1.33 vs 1.42 (+7 % multiple scattered blue). Hillaire recommends it (§5.5.3, after eq. 8; code "MSint").
   Also found: [H]'s LUT row 0 sits at 1 km (`saturate(uv.y + 0.01)` adds km to a 0 … 1 fraction) while §5.5.2 reads it
   as 0 km; EV uses max(v · 100 km, 0.01 km). Python reference, not a GPU measurement. (2026-12-07, "SKY-2b DONE")
+- Ground bounce in Ψ_ms (SKY-2c): a grey ground of albedo 0.1 ([B17]; [H]'s Earth preset uses 0) makes Ψ_ms at the ground
+  with the sun overhead (0.0218, 0.0275, 0.0385) instead of (0.0057, 0.0115, 0.0224): red ×3.8, blue ×1.7. So the
+  albedo choice matters more than the order count. Only into L₂, as [H]. Python reference. (2026-12-07, "SKY-2c DONE")
 
 ### GI track research
 - Surfel radiance cascades: no paper exists; only SRC-DGI (BUAS student project 2025, Vulkan/Slang) → candidate C3.
@@ -152,6 +155,11 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
   as black (same lesson as 4c+: right picture, wrong value). The first fix then mixed a ground coefficient with a
   height-scaled one (`MieExtinction − mieScatter`), right at h = 0 only: **check a second point**, and only add or
   subtract quantities at the same height. (build log 2026-12-07)
+- Heights and units (SKY-2b/2c): a height is the distance from the planet's centre (`length(p)`), never one coordinate
+  (`p.y`), and the up vector belongs to each point. A unit check per term would have caught `× rayLength` on the ground
+  term (surface terms carry no length; air terms do): it made the 100 km row 1000× too bright. (build log 2026-12-07)
+- Teaching format v1 (2026-12-07, after a questionnaire): the developer asked for the big picture first, a list of every
+  helper the skeleton adds, and folded spoilers. First round in it (SKY-2c): 2 review rounds, no code asked for.
 - To add when each milestone ends: the Patroni "Where I struggled" cards.
 
 ## 6. Figures already captured

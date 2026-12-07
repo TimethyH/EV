@@ -1,5 +1,5 @@
-// SKY-2: the multiple scattering LUT. Each texel = a sun direction (x: cos of its zenith angle) + a height (y); it will
-// store Ψ_ms, the light that reaches a point after 2 or more bounces, for a sun of illuminance 1.
+// SKY-2: the multiple scattering LUT. Each texel = a sun direction (x: cos of its zenith angle) + a height (y); it
+// stores Ψ_ms, the light that reaches a point after 2 or more bounces, for a sun of illuminance 1.
 // Rebuilt by the "Sky Multiple Scattering LUT" pass on save, and whenever the transmittance LUT is rebuilt.
 // Source: [H] §5.5 (https://sebh.github.io/publications/egsr2020.pdf#page=5) + NewMultiScattCS:
 // https://github.com/sebh/UnrealEngineSkyAtmosphere/blob/183ead5bdacc701b3b626347a680a2f3cd3d4fbd/Resources/RenderSkyRayMarching.hlsl#L414-L537
@@ -17,9 +17,6 @@ static const uint SqrtDirections = 8; // an 8 × 8 grid of directions, as in [H]
 static const uint Directions = SqrtDirections * SqrtDirections; // 64: must match numthreads below
 static const float MultiScatSteps = 20.0;      // segments per ray, as in [H] NewMultiScattCS (SampleCountIni)
 static const float PlanetRadiusOffset = 0.01;  // km: the lowest row sits 10 m up, [H] PLANET_RADIUS_OFFSET
-
-// SKY-2b check view (2c replaces it): true = f_ms (unitless, 0 … 1), false = L₂ × 50 (it is small: about 0.01).
-static const bool CheckViewShowsFms = false;
 
 groupshared float3 SumL2[Directions];
 groupshared float3 SumFms[Directions];
@@ -72,6 +69,18 @@ MultiScatRay IntegrateRay(float3 origin, float3 direction, float3 sunDirection)
         result.L2 += throughput * earthShadow * sunT * scattering / (4.0 * SkyPi) * segmentIntegral;
 
         throughput *= segmentT; // the next segment sees less
+    }
+
+    // A ray that ends on the ground sees it lit by the sun: a Lambert surface sends albedo / π · E back, dimmed by the
+    // whole ray (throughput). Only into L₂, not f_ms, as [H] lines 240–254.
+    const bool endsOnGround = ground.x > 0.0;
+    if (endsOnGround)
+    {
+        const float3 groundPoint = origin + direction * rayLength;
+        const float3 groundUp = normalize(groundPoint);
+        const float3 sunTGround = SampleTransmittanceLut(length(groundPoint), dot(sunDirection, groundUp));
+        const float3 groundIrradiance = sunTGround * max(0.0, dot(groundUp, sunDirection)); // E for a sun of 1
+        result.L2 += GroundAlbedo / SkyPi * groundIrradiance * throughput;
     }
     return result;
 }
@@ -128,6 +137,9 @@ void main(uint3 groupID : SV_GroupID, uint threadIndex : SV_GroupIndex)
         // The mean over 64 uniform directions = the integral over the sphere × p_u = 1/(4π) ([H] eq. 5 + 7; why: 2c).
         const float3 L2 = SumL2[0] / Directions;
         const float3 fms = SumFms[0] / Directions;
-        MultiScatLut[texel] = float4(CheckViewShowsFms ? fms : L2 * 50.0, 1.0);
+
+        // Ψ_ms = all orders from 2 on: L₂ (1 + f + f² + …) = L₂ / (1 − f_ms), [H] eq. 10 + lines 530–533.
+        const float3 psiMs = L2 / (1.0 - fms);
+        MultiScatLut[texel] = float4(psiMs, 1.0);
     }
 }
