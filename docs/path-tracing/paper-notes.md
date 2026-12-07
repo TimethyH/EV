@@ -95,6 +95,14 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
   Sample position inside a segment matters for the fast-falling haze: zenith Rayleigh+Mie+ozone τ_R start +24 %,
   0.3 (Hillaire's constant, tuned for his non-linear t² segments) +7 %, midpoint −1.6 %. Zenith T from the ground
   (0.940, 0.866, 0.760), horizon (0.099, 0.0085, 2·10⁻⁵): the red sunset in one row. (2026-12-07, "SKY-1b DONE")
+- Multiple scattering LUT directions (SKY-2a): 8 × 8 stratified cell centres, cos θ = 1 − 2v, φ = 2πu (pole +y; Hillaire
+  uses +z and acos). Every cell = 4π/64 sr exactly; the check view (mean d.y²) gives 0.328 vs 1/3 for a perfect sphere,
+  and 0.5 for the naive θ = πv (poles oversampled). Cheap, visible test for a sphere-sampling bug. (2026-12-07, "SKY-2a DONE")
+- Multiple scattering per-ray march (SKY-2b): integrating each segment exactly, (1 − e^(−σt·dt)) / σt instead of dt,
+  matters with 20 segments: f_ms at the ground blue 0.246 vs 0.297 (+21 %) with σs·dt, so the series factor
+  1/(1 − f_ms) 1.33 vs 1.42 (+7 % multiple scattered blue). Hillaire recommends it (§5.5.3, after eq. 8; code "MSint").
+  Also found: [H]'s LUT row 0 sits at 1 km (`saturate(uv.y + 0.01)` adds km to a 0 … 1 fraction) while §5.5.2 reads it
+  as 0 km; EV uses max(v · 100 km, 0.01 km). Python reference, not a GPU measurement. (2026-12-07, "SKY-2b DONE")
 
 ### GI track research
 - Surfel radiance cascades: no paper exists; only SRC-DGI (BUAS student project 2025, Vulkan/Slang) → candidate C3.

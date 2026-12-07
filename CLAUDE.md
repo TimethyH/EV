@@ -12,8 +12,10 @@ EV is a DX12 C++ engine (static lib `EV-Engine`) with apps on top (`OceanRendere
 - **Before every commit/push**: comments of finished tasks are cut to a minimum (short headers, one-liners for
   non-obvious lines; the explanations live on the Patroni boards + `knowledge.md`), and temp checkpoint lines, debug
   returns, commented-out experiments and scratch files are removed.
-- After every step: `docs/path-tracing/build-log.md` entry, Patroni milestone board (task ticks + a card in the
-  "Where I struggled" section under the task list), and `plan.md` / `knowledge.md` if the plan changed.
+- After every step: `docs/path-tracing/build-log.md` entry, the step's Patroni topic board (its ④ column holds the
+  current round: task, steps, ticks, "My mistakes vs how it should be"; no separate stepper board, no per-round
+  Resources / milestone-board cards: developer's choice 2026-12-07), and `plan.md` / `knowledge.md` if the plan changed.
+  Roadmap + milestone boards stay a general path, updated only when a milestone starts or ends.
 - **Paper tracking** (developer's request, 2026-12-02): the work ends in a paper (`plan.md` row PAPER). After every
   step, add what is paper-worthy to `docs/path-tracing/paper-notes.md` (finding + number + build-log pointer,
   decision + why, lesson, figure path). When a milestone ends, copy its "Where I struggled" cards in as lessons.
@@ -45,9 +47,10 @@ Layout gotchas (2026-12-02): notes and tasks render taller than the `h` that `ad
 separate link chains mixes them up, so place the lanes by hand with `move_items`.
 
 ## Work in progress (pushed unfinished on purpose)
-- 2026-12-07: **SKY-1a done** (`SampleMedium` in `shaders/sky/sky_common.hlsli`, reviewed + verified). `sky_transmittance.hlsl`
-  still writes the density *check view* instead of transmittance; SKY-1b replaces it with the real transmittance march.
-  Resume point: last build-log entry + the SKY course hub on Patroni (under the practice board).
+- 2026-12-07: **SKY-1 done** (pushed d8e8dc7). **SKY-2a + 2b done**: `shaders/sky/sky_multiscattering.hlsl`
+  writes a *check view* (f_ms or L₂ × 50, `CheckViewShowsFms`); next 2c: ground bounce + Ψ_ms (no TODO yet).
+  New C++ pass "Sky Multiple Scattering LUT" in `ocean_scene.cpp`. Resume point: last build-log entry + the SKY-2 board
+  under the SKY course hub on Patroni (under the practice board).
 
 ## Pending Patroni updates (do these first; remove each item once it's done)
 (none)

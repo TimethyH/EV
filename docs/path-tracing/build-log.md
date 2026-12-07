@@ -2038,3 +2038,69 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   there looks DOWN (μ ≈ −0.17) through the whole atmosphere to the horizon point (T ≈ 0.017 red). Fixed on the SKY-1b board.
 - TODO removed, comments cut to a header + one line on the midpoint choice, highlights cleared. UNCOMMITTED.
   Next: SKY-2 (multiple scattering LUT).
+- Comments trimmed further on request (short Sources block + one line per constant group; derivations moved to
+  paper-notes.md). Committed + pushed d8e8dc7.
+
+## 2026-12-07 – SKY-2 started: round SKY-2a issued (64 directions over the sphere)
+- **Split (Claude):** 2a uniform sphere directions (the developer's weak spot: cos θ / sin θ + deriving a pdf),
+  2b the march per direction (L₂ + f_ms, Hillaire eq. 5–8), 2c Ψ_ms = L₂ / (1 − f_ms) + an energy check.
+- **Plumbing (Claude, C++: VS Release build needed):** `ocean_scene.cpp` `SkyMultiScatRoot` (u0 output, t0 transmittance
+  LUT) + static linear-clamp sampler s0, `g_skyMultiScatLutSize = 32`, texture "Sky Multiple Scattering LUT" 32×32
+  RGBA32F, pass after the transmittance pass (`.Read(skyTransmittance)`, `Dispatch(32, 32, 1)`), rebuilt when its shader
+  is saved or the transmittance LUT is rebuilt (`m_skyMultiScatDirty`). Members in `ocean_scene.h`.
+- **Shader (Claude):** `shaders/sky/sky_multiscattering.hlsl`: `numthreads(1, 1, 64)`, one group per texel, groupshared
+  tree sum 64 to 1 (Hillaire `NewMultiScattCS` unrolls it; here a loop). 2a check view: R = |mean d|, G = mean |d|²,
+  B = mean d.y². `sky_common.hlsli`: `MultiScatLutSize = 32`, `SkyPi` (own name: pt_common.hlsli has `Pi`). DXC clean.
+- **Decision:** EV keeps +y as the pole (as SKY-1b and M3 5a); Hillaire uses +z. Cell centres (i + 0.5)/8 like Hillaire.
+- **Expected (Python, by Claude):** uniform cos θ = 1 − 2v gives (0, 1, 0.328125); θ = π·v gives (0, 1, 0.5).
+- **TODO(human) SKY-2a:** `SphereSampleDirection(sampleIndex)`: index to cell (i, j), to (u, v), to φ and cos θ / sin θ,
+  to a unit vector with y = up. Boards: SKY-2 course board (hub node) + SKY-2a read/reason/build board; Resources
+  ▶ NOW + 4 checklist rows + a [H] NewMultiScattCS source card. Readings: pbr-book 3ed 13.6.1, MathWorld Sphere Point
+  Picking (θ/φ names swapped there), Hillaire lines 448–463 (links checked 2026-12-07).
+
+## 2026-12-07 – SKY-2a DONE (64 sphere directions) → passed first try (laptop)
+- **What** (developer): `i = index % 8`, `j = index / 8`, cell centre + 0.5, φ = 2π·u/8, cos θ = 1 − 2·v/8,
+  sin θ = √(1 − cos²θ), `float3(sinθ cos φ, cosθ, sinθ sin φ)`: uniform per solid angle, +y pole, no `acos`.
+- **Verify (Claude):** DXC clean; Python copy: R = |mean d| = 5·10⁻¹⁷, G = 1, B = 0.328125 (θ = πv would give 0.5);
+  lengths 1 ± 2·10⁻¹⁶; each cell 4π/64 = 0.19635 sr. |cos θ| ≤ 0.875 so the sqrt can't go negative (no clamp needed).
+- **Naming point (not blocking):** `u`, `v` hold 0.5 … 7.5 (grid units) and the / 8 comes later, so they are not the
+  (0, 1) fractions their names suggest. Developer's choice whether to move the / 8 up.
+- Owed by the developer: step 2–5 answers + SKY2.3 (not in the review message).
+- TODO removed, highlights cleared for `sky_multiscattering.hlsl`. Patroni: SKY-2a ticks, ④ status + mistakes card,
+  SKY milestone struggle card (2254, 1010). UNCOMMITTED. Next: SKY-2b (the march per direction: L₂ + f_ms).
+- Developer skipped the step answers + predictions ("lets skip the predictions"); the 2b board has no predict step.
+
+## 2026-12-07 – SKY-2b issued (the march per direction: L₂ + f_ms)
+- **Skeleton (Claude, shader only):** `main` maps the texel to the sun direction (x = cos zenith, sun in the xy plane)
+  and the height (sub-uv so the first/last texel centres hit the range ends, [H] `fromSubUvsToUnit`), marches
+  `IntegrateRay` per direction, sums L₂ and f_ms, writes the mean. Check view: `CheckViewShowsFms` (f_ms, or L₂ × 50).
+  `SampleTransmittanceLut` (SKY-1's LUT via `TransmittanceLutParamsToUv`), `MultiScatSteps = 20`,
+  `PlanetRadiusOffset = 0.01` km. DXC clean; a private solution copy also compiles.
+- **Decision:** height = Bottom + max(v · 100 km, 0.01 km). [H]'s code writes `saturate(uv.y + PLANET_RADIUS_OFFSET)`,
+  adding 0.01 km to a 0 … 1 fraction, so its lowest row sits at 1 km while the lookup (§5.5.2) reads it as 0 km.
+- **Noticed in [H]'s march (fixed step count):** `dt = NewT − t` with NewT = tMax (s + 0.3) / N makes the first segment
+  0.3·tMax/N and the march end at 19.3/20 of tMax (my reading of lines 138–144, not measured). EV: equal midpoint segments.
+- **Expected (Python copy, scratchpad ms_ref.py, ground albedo 0):** f_ms ground (0.070, 0.136, 0.246), 100 km
+  (0.033, 0.068, 0.148), the same for every sun angle; L₂ at the ground, sun overhead (0.0053, 0.0099, 0.0169), 0 with the
+  sun far below the horizon. Ψ_ms (2c) at the ground, sun overhead: (0.0057, 0.0115, 0.0224); with albedo 0.1:
+  (0.0218, 0.0275, 0.0385).
+- **TODO(human) SKY-2b:** `IntegrateRay`: ray length (ground hit or top), march frame + throughput, exact segment
+  integral for f_ms, L₂ with sun T + earth shadow + phase 1/(4π). Board: SKY-2b (node on the SKY-2 board, 1925, 2700).
+  Ground albedo for 2c: [B17] demo.cc kGroundAlbedo = 0.1 ([H] SetupEarthAtmosphere sets 0).
+- **Format change (developer, same day):** no separate step-by-step board ("the stepper makes me tunnelvision"); the
+  round lives in the SKY-2 board's ④ column. After "the instructions have not been clear to me at all": a picture of
+  what one call does + the function as a code shape with `___` blanks (parts A–D) + hints per letter + two checkpoints.
+  The SKY-2b sub-board was deleted (trash). Per-round Resources / milestone-board updates stopped (memory ev-patroni-scope).
+
+## 2026-12-07 – SKY-2b DONE (the march per direction) → passed (laptop)
+- **Questions:** "how can the ray hit the ground if we're above it?" (half the 64 directions point down; slightly-down
+  rays high up can still miss the curved ground), "what's wrong with C?" (derived ∫₀^dt e^(−σt·s) ds on the chat),
+  and the code of D was given on request (sunT with the local up, earth shadow ray, f_ms term × sunT × shadow × 1/(4π)).
+- **Mistakes:** (A) `ground.y` (length INSIDE the planet: a path through the Earth, heights ≈ −6000 km, NaN) instead of
+  `ground.x`; the hit test `ground.y > 0` itself was valid. (C) `scattering · throughput · dt` (no dimming inside the
+  segment): f_ms at the ground (0.072, 0.147, 0.297) vs exact (0.070, 0.136, 0.246), blue +21 %, so 1/(1 − f_ms) 1.42 vs
+  1.33 (Python). Both fixed by the developer.
+- **Result:** identical to the Python reference algorithm (ms_ref.py); checkpoint 1 (f_ms) confirmed by the developer in
+  the Texture Viewer, checkpoint 2 (L₂ × 50) before "review SKY-2b". DXC clean.
+- Comments cut to a minimum (segment integral + L₂ one-liners with the [H] line reference), highlights cleared.
+  Patroni: ④ status + mistakes card, ticks. UNCOMMITTED (all of SKY-2). Next: SKY-2c (ground bounce + Ψ_ms).

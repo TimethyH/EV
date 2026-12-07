@@ -63,6 +63,13 @@ namespace
     }
     constexpr uint32_t g_skyTransmittanceLutWidth = 256; // view zenith cos
     constexpr uint32_t g_skyTransmittanceLutHeight = 64; // height above the ground
+    // SKY-2: the multiple scattering LUT reads the transmittance LUT (t0 + linear clamp s0) and writes u0.
+    namespace SkyMultiScatRoot
+    {
+        enum { Output, TransmittanceLut, Count };
+    }
+    constexpr uint32_t g_skyMultiScatLutSize = 32; // x = cos sun zenith, y = height ([H] §5.5: 32 × 32)
+    constexpr uint32_t g_skyMultiScatDirections = 64; // threads per texel = sphere directions; numthreads(1, 1, 64)
 
     // Per instance (index = InstanceID), for fetching a hit's vertices: a fixed-size SRV table until the bindless heap
     // (M8a). Must match MaxRtInstances in pt_debug.hlsl.
@@ -937,6 +944,14 @@ bool Ocean::LoadContent()
     m_skyTransmittanceShader = app.GetShaderLibrary().LoadSource("sky_transmittance", L"cs_6_6");
     m_skyTransmittancePSO = std::make_shared<OceanCompute>(m_skyTransmittanceShader, skyLutRootParameters,
         _countof(skyLutRootParameters));
+    // SKY-2: u0 = the multiple scattering LUT, t0 = the transmittance LUT, s0 = linear clamp (the LUT is filtered).
+    CD3DX12_DESCRIPTOR_RANGE1 skyMultiScatTransmittanceRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0); // t0
+    CD3DX12_ROOT_PARAMETER1 skyMultiScatRootParameters[SkyMultiScatRoot::Count];
+    skyMultiScatRootParameters[SkyMultiScatRoot::Output].InitAsDescriptorTable(1, &skyLutOutputRange);
+    skyMultiScatRootParameters[SkyMultiScatRoot::TransmittanceLut].InitAsDescriptorTable(1, &skyMultiScatTransmittanceRange);
+    m_skyMultiScatShader = app.GetShaderLibrary().LoadSource("sky_multiscattering", L"cs_6_6");
+    m_skyMultiScatPSO = std::make_shared<OceanCompute>(m_skyMultiScatShader, skyMultiScatRootParameters,
+        _countof(skyMultiScatRootParameters), &ptLinearClamp, 1);
     // Committed resources start zeroed, as the shader expects.
     m_mipChainCounters = Application::Get().CreateBuffer(
         CD3DX12_RESOURCE_DESC::Buffer(m_oceanCascadesNumber * sizeof(uint32_t), D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS));
@@ -1006,6 +1021,10 @@ bool Ocean::LoadContent()
         g_skyTransmittanceLutHeight, 1, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     m_skyTransmittanceLut = Application::Get().CreateTexture(skyTransmittanceDesc);
     m_skyTransmittanceLut->SetName(L"Sky Transmittance LUT");
+    auto skyMultiScatDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R32G32B32A32_FLOAT, g_skyMultiScatLutSize,
+        g_skyMultiScatLutSize, 1, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+    m_skyMultiScatLut = Application::Get().CreateTexture(skyMultiScatDesc);
+    m_skyMultiScatLut->SetName(L"Sky Multiple Scattering LUT");
     ResizeViewport(m_editor->GetViewportWidth(), m_editor->GetViewportHeight());
 
     auto convolutionFence = computeQueue.ExecuteCommandList(computeCommandList);
@@ -1579,11 +1598,12 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
     }
 
     // SKY-1: the transmittance LUT, rebuilt only when sky_transmittance.hlsl or sky_common.hlsli was saved (the
-    // atmosphere itself doesn't change yet). Kept although nothing reads it yet: it writes an imported texture.
+    // atmosphere itself doesn't change yet). SKY-2's pass reads it.
     const RGTexture skyTransmittance = rg.Import("Sky Transmittance LUT", m_skyTransmittanceLut);
     const uint64_t skyTransmittanceSerial = m_skyTransmittanceShader->GetReloadSerial();
     if (m_skyTransmittanceDirty || skyTransmittanceSerial != m_skyTransmittanceShaderSerial)
     {
+        m_skyMultiScatDirty = true; // the multiple scattering LUT reads this one
         rg.AddPass("Sky Transmittance LUT")
             .Write(skyTransmittance)
             .Execute([this, skyTransmittance, skyTransmittanceSerial](RGPassContext& context)
@@ -1594,6 +1614,28 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
                 commandList.Dispatch((g_skyTransmittanceLutWidth + 7) / 8, (g_skyTransmittanceLutHeight + 7) / 8, 1);
                 m_skyTransmittanceDirty = false;
                 m_skyTransmittanceShaderSerial = skyTransmittanceSerial;
+            });
+    }
+
+    // SKY-2: the multiple scattering LUT, one thread group (64 sphere directions) per texel. Rebuilt when its shader
+    // was saved or the transmittance LUT was rebuilt (the graph orders the two passes by the read).
+    const RGTexture skyMultiScat = rg.Import("Sky Multiple Scattering LUT", m_skyMultiScatLut);
+    const uint64_t skyMultiScatSerial = m_skyMultiScatShader->GetReloadSerial();
+    if (m_skyMultiScatDirty || skyMultiScatSerial != m_skyMultiScatShaderSerial)
+    {
+        rg.AddPass("Sky Multiple Scattering LUT")
+            .Read(skyTransmittance, RGAccess::NonPixelShaderRead)
+            .Write(skyMultiScat)
+            .Execute([this, skyTransmittance, skyMultiScat, skyMultiScatSerial](RGPassContext& context)
+            {
+                CommandList& commandList = context.GetCommandList();
+                m_skyMultiScatPSO->SetPipelineState(commandList);
+                commandList.SetUnorderedAccessView(SkyMultiScatRoot::Output, 0, context.GetTexture(skyMultiScat), 0);
+                commandList.SetShaderResourceView(SkyMultiScatRoot::TransmittanceLut, 0,
+                    context.GetTexture(skyTransmittance), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                commandList.Dispatch(g_skyMultiScatLutSize, g_skyMultiScatLutSize, 1);
+                m_skyMultiScatDirty = false;
+                m_skyMultiScatShaderSerial = skyMultiScatSerial;
             });
     }
 

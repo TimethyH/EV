@@ -33,6 +33,12 @@ static const float  OzoneHalfWidth  = 15.0; // km: the tent runs from 25 − 15 
 // The transmittance LUT (SKY-1): x = the view direction, y = the height. Size as in [B17]; must match ocean_scene.cpp.
 static const uint2 TransmittanceLutSize = uint2(256, 64);
 
+// The multiple scattering LUT (SKY-2): x = cos of the sun's zenith angle, y = the height. 32 × 32 as in [H] §5.5;
+// must match ocean_scene.cpp.
+static const uint MultiScatLutSize = 32;
+
+static const float SkyPi = 3.14159265358979; // own name: pt_common.hlsli already has Pi, and SKY-5 includes both
+
 // What the air does at one height. Everything per km of path.
 struct MediumSample
 {
