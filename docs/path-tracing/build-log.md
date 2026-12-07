@@ -1993,3 +1993,22 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   because it writes an imported texture). DXC clean.
 - **TODO(human) SKY-1a:** `SampleMedium(h)` in `sky_common.hlsli`. Docs: plan.md "SKY milestone steps" (SKY-1a … 6),
   knowledge.md §10 "SKY" tutor entry.
+
+## 2026-12-07 – SKY-1a DONE (the medium, `SampleMedium`) → passed after 3 rounds (laptop)
+- **Sources (developer's request):** every constant in `sky_common.hlsli` now names its source with a clickable
+  permalink: [H] Hillaire 2020 paper §4 + Table 1 (PDF p. 3) + reference code `SetupEarthAtmosphere`, [B17] Bruneton
+  2017 `demo.cc` / `constants.h` / `GetLayerDensity`, [B08] (values not checked). Checked against the files themselves.
+  **Finding:** Hillaire's Table 1 prints Mie absorption 4.40·10⁻⁶ /m; his code and Bruneton's give 0.444·10⁻⁶ /m
+  (extinction 4.44 − scattering 3.996). EV follows the code (paper-notes).
+- **Teaching change (developer):** the SKY-1a stepper board was reshaped to read, then reason, then build: deep links to the
+  exact sections, Reason questions without answers, and a concrete Build spec (variables, types, inputs, expected result).
+- **Rounds:** (1) densities + ozone tent right (the tent from both named constants, no hand-typed 2/3 and 8/3), but the
+  Mie term of `extinction` used Mie *scattering*, so absorption missing; the check view could not show it (the blue channel went
+  NEGATIVE near the ground, the viewer shows that as black, and ozone is 0 there anyway). (2) added absorption as
+  `MieExtinction − mieScatter`: a ground value minus a value at height h, so the Mie extinction became constant with
+  height (right only at h = 0). (3) `(MieExtinction · densityMie) − mieScatter` ✓.
+- **Verify (Claude):** DXC cs_6_6 clean; a Python copy of `SampleMedium` matches Hillaire §4's formulas
+  (exp(−h/8), exp(−h/1.2), max(0, 1 − |h − 25|/15)) at 10 heights 0–100 km to 1.7·10⁻¹⁸. Extinction at the ground
+  = (0.010242, 0.017998, 0.037540) /km. EV itself not run by Claude (the developer looked at the check view).
+- TODO + guide comment removed, highlights cleared for `sky_common.hlsli`. UNCOMMITTED. Next: SKY-1b (the transmittance
+  march replaces the check view).

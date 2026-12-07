@@ -77,6 +77,12 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
   spp/s, 1852×941, Cornell box), noise per sample only ≈ 13 % lower in the Cornell box (sky enters through the front
   only) → env IS pays off in open, sun-lit scenes, not in closed rooms. (2026-12-06, "M3 round 5c-2b DONE")
 
+### SKY (Hillaire 2020 atmosphere)
+- Reference check: Hillaire 2020 Table 1 (PDF p. 3) prints Mie absorption σma = 4.40·10⁻⁶ /m, but his reference code
+  (`SetupEarthAtmosphere`: extinction 4.440, scattering 3.996) and Bruneton 2017's demo (β 5.328·10⁻³ / 1.2 km,
+  albedo 0.9) both give 0.444·10⁻⁶ /m. EV follows the code (two independent sources agree + the numbers add up).
+  `SampleMedium` matches §4's formulas at 10 heights to 1.7·10⁻¹⁸. (2026-12-07, "SKY-1a DONE")
+
 ### GI track research
 - Surfel radiance cascades: no paper exists; only SRC-DGI (BUAS student project 2025, Vulkan/Slang) → candidate C3.
   (2026-12-01, "GI track: surfel radiance cascades researched")
@@ -120,6 +126,11 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
   2026-12-06, "M3 round 5c-1 DONE")
 - MIS conditions: the "weight 1" side must be the exact negation of the NEE side's condition. `!a && b` instead of
   `!a || b` (De Morgan) passed the furnace with NEE on and would only fail in the NEE-off A/B. (M3 5c-2b)
+- Participating media (SKY-1a): extinction = ALL scattering + ALL absorption; leaving out the aerosols' absorption is
+  silent. The density check view could not show it, because the error came out as a NEGATIVE value that the texture viewer shows
+  as black (same lesson as 4c+: right picture, wrong value). The first fix then mixed a ground coefficient with a
+  height-scaled one (`MieExtinction − mieScatter`), right at h = 0 only: **check a second point**, and only add or
+  subtract quantities at the same height. (build log 2026-12-07)
 - To add when each milestone ends: the Patroni "Where I struggled" cards.
 
 ## 6. Figures already captured
