@@ -82,6 +82,19 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
   (`SetupEarthAtmosphere`: extinction 4.440, scattering 3.996) and Bruneton 2017's demo (β 5.328·10⁻³ / 1.2 km,
   albedo 0.9) both give 0.444·10⁻⁶ /m. EV follows the code (two independent sources agree + the numbers add up).
   `SampleMedium` matches §4's formulas at 10 heights to 1.7·10⁻¹⁸. (2026-12-07, "SKY-1a DONE")
+- Where Hillaire's Earth values come from (checked by hand against Bruneton 2017's `demo.cc`, 2026-12-07; moved here
+  from the code comments): Rayleigh = kRayleigh / λ⁴ = 1.24062·10⁻⁶ / λ⁴ (λ in µm) at 680 / 550 / 440 nm gives
+  5.802 / 13.558 / 33.100 ·10⁻⁶ /m; Mie σt = kMieAngstromBeta / kMieScaleHeight = 5.328·10⁻³ / 1.2 km = 0.00444 /km
+  (Ångström α = 0, so grey), σs = 0.9 · σt (kMieSingleScatteringAlbedo); ozone = kOzoneCrossSection (233 K, Bremen IUP
+  "o3spectra2011") × kMaxOzoneNumberDensity (300 Dobson units over the 15 km tent area); how Bruneton's spectrum became
+  Hillaire's 3 RGB ozone numbers is not stated in either code. Tent 10–25–40 km: Bruneton's "approximate profile" from
+  an atmospheric chemistry course PDF (demo.cc lines 242–245). Top of the atmosphere: Hillaire 6460 km ("contain 99.99%
+  of the atmosphere medium", Kármán line), Bruneton 6420 km. LUT size 256×64: Bruneton `constants.h`. Bruneton &
+  Neyret 2008 is named by Hillaire §4 as the model's origin; its own values are not checked.
+- Transmittance LUT (256×64, 40 equal segments, midpoint): max |ΔT| = 0.0028 vs a 20 000-step integral at 9 texels.
+  Sample position inside a segment matters for the fast-falling haze: zenith Rayleigh+Mie+ozone τ_R start +24 %,
+  0.3 (Hillaire's constant, tuned for his non-linear t² segments) +7 %, midpoint −1.6 %. Zenith T from the ground
+  (0.940, 0.866, 0.760), horizon (0.099, 0.0085, 2·10⁻⁵): the red sunset in one row. (2026-12-07, "SKY-1b DONE")
 
 ### GI track research
 - Surfel radiance cascades: no paper exists; only SRC-DGI (BUAS student project 2025, Vulkan/Slang) → candidate C3.

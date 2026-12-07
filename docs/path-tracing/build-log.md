@@ -2010,5 +2010,31 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
 - **Verify (Claude):** DXC cs_6_6 clean; a Python copy of `SampleMedium` matches Hillaire §4's formulas
   (exp(−h/8), exp(−h/1.2), max(0, 1 − |h − 25|/15)) at 10 heights 0–100 km to 1.7·10⁻¹⁸. Extinction at the ground
   = (0.010242, 0.017998, 0.037540) /km. EV itself not run by Claude (the developer looked at the check view).
-- TODO + guide comment removed, highlights cleared for `sky_common.hlsli`. UNCOMMITTED. Next: SKY-1b (the transmittance
-  march replaces the check view).
+- TODO + guide comment removed, highlights cleared for `sky_common.hlsli`. Committed + pushed 4206c61.
+
+## 2026-12-07 – SKY-1b issued (the transmittance march)
+- **Skeleton (Claude, shader only, hot reload):** `sky_transmittance.hlsl` no longer writes the density check view;
+  `main` writes `TransmittanceToTop(viewHeight, viewZenithCos)`, which returns 1 (white LUT) until done.
+  `TransmittanceSteps = 40` (Hillaire `RenderTransmittanceLutPS`, sources + permalinks in the header). DXC clean.
+- **TODO(human) SKY-1b:** in `TransmittanceToTop`: the ray (origin on +y at viewHeight, unit direction with
+  y = viewZenithCos), its length to the top (`RaySphereIntersect` with `TopRadius`), the march (τ = Σ σt(h)·dt, h from
+  the GROUND = length(point) − BottomRadius), then T = exp(−τ).
+- Patroni: SKY-1b board (read, reason, build; node on the SKY-1 board next to 1a), Resources ▶ NOW + 3 checklist rows.
+  Highlights step "SKY / SKY-1b – Transmittance march".
+- **Verify after the review (Claude):** a Python copy of the march vs the exact integral; straight up from the ground
+  ≈ (0.940, 0.868, 0.762); the LUT white at the bottom rows, red to black toward the horizon column.
+
+## 2026-12-07 – SKY-1b DONE (the transmittance march) → passed (laptop)
+- **Help at step 3 (developer asked):** step 2 had two slips. The origin was `BottomRadius + viewHeight` (viewHeight is
+  already from the centre: SKY-1a's ground-vs-centre mix in reverse), and the direction was `(0, μ, 0)`, which is not unit length, while
+  `RaySphereIntersect` assumes a = 1. Explained with the unit-circle picture (y = cos θ, x² + y² = 1); fixed by the developer.
+- **Result:** origin (0, viewHeight, 0), direction (√(1 − μ²), μ, 0), length = `.y` of `RaySphereIntersect` with
+  TopRadius, 40 equal segments sampled at the MIDPOINT, h = length(p) − BottomRadius, T = exp(−τ). DXC clean.
+- **Verify (Claude):** Python copy of the mapping + march at 9 texels vs a 20 000-step integral: max |ΔT| = 0.0028
+  (ground, straight up: 0.940 / 0.866 / 0.760 vs 0.939 / 0.865 / 0.758; ground, horizon: 0.099 / 0.0085 / 0.00002).
+  Where to sample in a segment (zenith τ_R, exact 0.0615): start 0.0765 (+24 %), Hillaire's 0.3 0.0657 (+7 %),
+  midpoint 0.0605 (−1.6 %); with equal steps the midpoint rule wins (Hillaire's 0.3 is tuned for his t² spacing).
+- **Correction to the board:** the bottom rows (≈ 100 km) are NOT white across the whole width: the right column
+  there looks DOWN (μ ≈ −0.17) through the whole atmosphere to the horizon point (T ≈ 0.017 red). Fixed on the SKY-1b board.
+- TODO removed, comments cut to a header + one line on the midpoint choice, highlights cleared. UNCOMMITTED.
+  Next: SKY-2 (multiple scattering LUT).

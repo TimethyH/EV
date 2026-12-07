@@ -1,11 +1,37 @@
-// SKY-1: the transmittance LUT. One thread per texel; the texel stands for a height + a view direction
-// (UvToTransmittanceLutParams). Compiled at runtime by ShaderLibrary::LoadSource("sky_transmittance", L"cs_6_6"),
-// rebuilt by the "Sky Transmittance LUT" pass in ocean_scene.cpp whenever this file or sky_common.hlsli is saved.
-// Look at it in the Textures panel, then "Sky Transmittance LUT" (top row = the ground, bottom row = 100 km up).
+// SKY-1: the transmittance LUT. Each texel = a height + a view direction; it stores T = exp(−τ), the light per channel
+// that survives the straight path to the top of the atmosphere. Rebuilt by the "Sky Transmittance LUT" pass on save.
+// Source: Hillaire 2020 §5.2 (https://sebh.github.io/publications/egsr2020.pdf#page=4) + RenderTransmittanceLutPS:
+// https://github.com/sebh/UnrealEngineSkyAtmosphere/blob/183ead5bdacc701b3b626347a680a2f3cd3d4fbd/Resources/RenderSkyRayMarching.hlsl#L547-L567
 
 #include "sky_common.hlsli"
 
 RWTexture2D<float4> TransmittanceLut : register(u0);
+
+static const float TransmittanceSteps = 40.0; // segments per path, as in Hillaire's RenderTransmittanceLutPS
+
+// T from a point viewHeight km from the planet's CENTRE, looking along viewZenithCos, to the top of the atmosphere.
+float3 TransmittanceToTop(float viewHeight, float viewZenithCos)
+{
+    // The point straight above the centre, the ray in the xy plane (the LUT only depends on height + angle).
+    float3 rayOrigin = float3(0.0, viewHeight, 0.0);
+    float3 rayDirection = float3(sqrt(1.0 - viewZenithCos * viewZenithCos), viewZenithCos, 0.0); // a2 + b2 = 1.0
+    float rayLength = RaySphereIntersect(rayOrigin, rayDirection, float3(0.0, 0.0, 0.0), TopRadius).y;
+    
+    // Optical depth τ = Σ σt · dt over equal segments, sampled at their midpoint (more accurate here than Hillaire's 0.3).
+    float t = 0.0;
+    float3 opticalDepth = 0.0;
+    float segmentLength = rayLength / TransmittanceSteps;
+    for (int i = 0; i < TransmittanceSteps; i++)
+    {
+        float3 p = rayOrigin + rayDirection * (t + segmentLength * 0.5); // midpoint of the segment
+        float h = length(p) - BottomRadius; // height above the ground
+        MediumSample medium = SampleMedium(h);
+        t += segmentLength;
+        opticalDepth += medium.extinction * segmentLength;
+    }
+    
+    return exp(-opticalDepth);
+}
 
 [numthreads(8, 8, 1)]
 void main(uint3 dispatchThreadID : SV_DispatchThreadID)
@@ -21,12 +47,5 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
     float viewZenithCos; // cos of the angle between up and the view direction
     UvToTransmittanceLutParams(uv, viewHeight, viewZenithCos);
 
-    // SKY-1a check view (replaced by the real transmittance in SKY-1b): the three DENSITIES of this row's height, read
-    // back out of SampleMedium. Red = Rayleigh, green = Mie, blue = ozone, each 1 at its densest.
-    const MediumSample medium = SampleMedium(viewHeight - BottomRadius);
-    const float densityRayleigh = medium.scatteringRayleigh.b / RayleighScattering.b;
-    const float densityMie = medium.scatteringMie / MieScattering;
-    const float densityOzone = (medium.extinction.g - medium.scatteringRayleigh.g - densityMie * MieExtinction)
-        / OzoneAbsorption.g;
-    TransmittanceLut[texel] = float4(densityRayleigh, densityMie, densityOzone, 1.0);
+    TransmittanceLut[texel] = float4(TransmittanceToTop(viewHeight, viewZenithCos), 1.0);
 }
