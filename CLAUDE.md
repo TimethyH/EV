@@ -83,8 +83,10 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   `resource_state_tracker.cpp` (untouched subresources were assumed COMMON; Debug broke with #527); Debug rerun
   passed 2026-12-08 (debug layer silent). **Fix B phase 3** (Claude, uncommitted, needs a VS build): specular
   prefilter mip 0 = 1 sample, mips 1–4 = 1024 (`g_specularSampleCount`), 16× less GPU work (build log "Fix B phase
-  3"); developer rebuilt: "indeed better". Pushed as work in progress 2026-12-08. **Resume fix B here:** task file
-  status line (measure the spike, then phase 2, then remove the TEMP timer).
+  3"); developer rebuilt: "indeed better". Pushed as work in progress 2026-12-08. **Fix B DONE** (2026-12-08,
+  Claude, uncommitted): phase 2 = two persistent physical sky sets (`m_physicalSkyMaps`) + a direct-queue COMMON
+  release before the compute rewrite; tested (worst frame after a sun change ~5–12 ms, build start 0.2–0.6 ms CPU,
+  Debug silent), TEMP timer removed; build log "Fix B phase 2: tests". Next: SKY-6.
   Resume point: last build-log entry + the SKY-5 board under the SKY course hub on Patroni
   (under the practice board).
 
@@ -95,11 +97,6 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
 - **Persistent render-graph textures ("option C")**: `docs/tasks/persistent-render-graph-textures.md` – the graph
   owns textures that live across frames (`CreatePersistent`), flags derived from passes; migrate EV's own
   `CreateTexture` call sites. Handed to Claude by the developer 2026-11-23.
-- **Environment bake without frame stalls ("fix B")**: `docs/tasks/async-environment-bake.md` – remove the two CPU
-  waits in the physical sky bake (Flush + compute fence wait), swap the new environment in when its fence completes;
-  then optionally persistent double-buffered textures and a cheaper specular convolution. Handed to Claude (another
-  session) by the developer 2026-12-08; best before or with SKY-6. May run while the developer develops other things,
-  but they do the VS builds. **Phase 1 built 2026-12-08** (needs the VS build + Claude's tests, see the task file).
 
 ## Where things are (read these instead of searching)
 | What | Where |

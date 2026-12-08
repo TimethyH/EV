@@ -149,6 +149,7 @@ public:
 	// the GPU (HDR files, unticking "Physical sky", IBL shader reload). generateMips: fill its mip chain first.
 	void BuildEnvironment(const std::shared_ptr<Texture>& panorama, bool generateMips);
 	// Fix B: record + submit a build on the compute queue without waiting; returns its compute fence value.
+	// maps: empty = new textures (HDR files), filled = rewrite them (phase 2: the physical sky's persistent sets).
 	uint64_t StartEnvironmentBuild(const std::shared_ptr<Texture>& panorama, bool generateMips, EnvironmentMaps& maps);
 	// Make finished maps the environment (skybox, IBL PSOs, importance map rebuilt by the next "Env Importance" pass).
 	void ApplyEnvironment(const EnvironmentMaps& maps);
@@ -391,8 +392,9 @@ private:
 	// Fix B: the build running on the compute queue (it reads m_skyPanorama, so no new bake until it's swapped in).
 	EnvironmentMaps m_pendingEnvironment;
 	uint64_t        m_pendingEnvironmentFence = 0;          // compute queue fence value; 0 = nothing pending
-	float m_envUpdateLastMs = 0.0f; // TEMP fix B: CPU time of UpdatePhysicalSkyEnvironment, panel (remove after)
-	float m_envUpdateMaxMs = 0.0f;  // TEMP fix B: its maximum since the panel's reset button
+	// Fix B phase 2: two persistent sets for the physical sky (no allocations per bake); a build rewrites the one that
+	// isn't the environment, so frames in flight keep reading the other.
+	EnvironmentMaps m_physicalSkyMaps[2];
 	// SKY-3c: the raster sky from the sky view LUT (sky_raster_vs.hlsl + sky_raster.hlsl, hot reload), drawn instead of
 	// the skybox cube while m_physicalSky is on (SKY-4: the environment cube is the physical sky's then too).
 	std::shared_ptr<EV::Shader>              m_skyRasterVS;

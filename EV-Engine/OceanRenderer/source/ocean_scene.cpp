@@ -7,7 +7,6 @@
 #include "core/EV.h"
 
 #include <DirectXColors.h>
-#include <chrono> // TEMP fix B timer
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -711,7 +710,6 @@ void Ocean::SetEnvironment(const std::shared_ptr<Texture>& panorama)
 // panorama the build is reading).
 void Ocean::UpdatePhysicalSkyEnvironment()
 {
-    const auto cpuStart = std::chrono::steady_clock::now(); // TEMP fix B timer
     auto& directQueue = Application::Get().GetCommandQueue(D3D12_COMMAND_LIST_TYPE_DIRECT);
     auto& computeQueue = Application::Get().GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE);
     if (!m_physicalSky)
@@ -734,8 +732,21 @@ void Ocean::UpdatePhysicalSkyEnvironment()
 
     if (m_physicalSky && m_skyPanoramaBakePending)
     {
+        // Phase 2: rewrite the set that isn't the environment. Frames already submitted may still read it, and its
+        // state (PIXEL_SHADER_RESOURCE) is one a compute list can't transition from, so a direct list moves it to
+        // COMMON after those frames. The Wait below then covers both: the panorama's bake and that list.
+        EnvironmentMaps& target = m_physicalSkyMaps[m_physicalSkyMaps[0].cubemap == m_skyboxCubemap ? 1 : 0];
+        if (target.cubemap)
+        {
+            auto releaseList = directQueue.GetCommandList();
+            releaseList->TransitionBarrier(target.cubemap, D3D12_RESOURCE_STATE_COMMON);
+            releaseList->TransitionBarrier(target.diffuseIrradiance, D3D12_RESOURCE_STATE_COMMON);
+            releaseList->TransitionBarrier(target.specularIrradiance, D3D12_RESOURCE_STATE_COMMON);
+            directQueue.ExecuteCommandList(releaseList);
+        }
         computeQueue.Wait(directQueue); // GPU-side: the build starts after the frame that baked the panorama
-        m_pendingEnvironmentFence = StartEnvironmentBuild(m_skyPanorama, true, m_pendingEnvironment);
+        m_pendingEnvironmentFence = StartEnvironmentBuild(m_skyPanorama, true, target);
+        m_pendingEnvironment = target;
         m_skyPanoramaBakePending = false;
     }
     else if (!m_physicalSky && m_physicalSkyEnvironmentActive && m_hdrPanorama)
@@ -744,10 +755,6 @@ void Ocean::UpdatePhysicalSkyEnvironment()
         m_physicalSkyEnvironmentActive = false;
         BuildEnvironment(m_hdrPanorama, false); // rare and user-triggered, so it may wait
     }
-
-    // TEMP fix B timer
-    m_envUpdateLastMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - cpuStart).count();
-    m_envUpdateMaxMs = std::max(m_envUpdateMaxMs, m_envUpdateLastMs);
 }
 
 void Ocean::BuildEnvironment(const std::shared_ptr<Texture>& panorama, bool generateMips)
@@ -773,56 +780,52 @@ uint64_t Ocean::StartEnvironmentBuild(const std::shared_ptr<Texture>& panorama, 
         commandList->GenerateMips(panorama);
     }
 
-    // Convert the 2D panorama to a cubemap.
-    auto cubemapDesc = panorama->GetD3D12ResourceDesc();
-    cubemapDesc.Width = cubemapDesc.Height = g_skyboxCubemapSize;
-    cubemapDesc.DepthOrArraySize = 6;
-    cubemapDesc.MipLevels = 0;
+    // The textures + views, once per set (phase 2: the physical sky's sets are reused, HDR files get new ones).
+    if (!maps.cubemap)
+    {
+        auto cubemapDesc = panorama->GetD3D12ResourceDesc();
+        cubemapDesc.Width = cubemapDesc.Height = g_skyboxCubemapSize;
+        cubemapDesc.DepthOrArraySize = 6;
+        cubemapDesc.MipLevels = 0;
+        maps.cubemap = app.CreateTexture(cubemapDesc);
+        maps.cubemap->SetName(L"Skybox Cubemap");
 
-    auto skyboxCubemap = app.CreateTexture(cubemapDesc);
-    skyboxCubemap->SetName(L"Skybox Cubemap");
-    commandList->PanoToCubemap(skyboxCubemap, panorama, 0); // tweak mip quality to blur HDR
+        D3D12_SHADER_RESOURCE_VIEW_DESC cubemapSRVDesc = {};
+        cubemapSRVDesc.Format = cubemapDesc.Format;
+        cubemapSRVDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        cubemapSRVDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
+        cubemapSRVDesc.TextureCube.MipLevels = (UINT)-1;  // Use all mips.
+        maps.cubemapSRV = app.CreateShaderResourceView(maps.cubemap, &cubemapSRVDesc);
 
-    D3D12_SHADER_RESOURCE_VIEW_DESC cubemapSRVDesc = {};
-    cubemapSRVDesc.Format = cubemapDesc.Format;
-    cubemapSRVDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    cubemapSRVDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
-    cubemapSRVDesc.TextureCube.MipLevels = (UINT)-1;  // Use all mips.
-    auto skyboxCubemapSRV = app.CreateShaderResourceView(skyboxCubemap, &cubemapSRVDesc);
+        // Diffuse and specular irradiance cubemaps.
+        DXGI_FORMAT irradianceFormat = DXGI_FORMAT_R16G16B16A16_FLOAT; // TODO: less precision might also be fine
+        auto irradianceDesc = CD3DX12_RESOURCE_DESC::Tex2D(irradianceFormat, m_convolutionPlaneSize, m_convolutionPlaneSize, 6);
+        irradianceDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+        auto specularDesc = CD3DX12_RESOURCE_DESC::Tex2D(irradianceFormat, g_brdfTextureSize, g_brdfTextureSize, 6, g_specularMipLevels);
+        specularDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+        maps.diffuseIrradiance = app.CreateTexture(irradianceDesc);
+        maps.diffuseIrradiance->SetName(L"Diffuse Irradiance Texture");
+        maps.specularIrradiance = app.CreateTexture(specularDesc);
+        maps.specularIrradiance->SetName(L"Specular Irradiance Texture");
 
-    // Diffuse and specular irradiance cubemaps.
-    DXGI_FORMAT irradianceFormat = DXGI_FORMAT_R16G16B16A16_FLOAT; // TODO: less precision might also be fine
-    auto irradianceDesc = CD3DX12_RESOURCE_DESC::Tex2D(irradianceFormat, m_convolutionPlaneSize, m_convolutionPlaneSize, 6);
-    irradianceDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-    auto specularDesc = CD3DX12_RESOURCE_DESC::Tex2D(irradianceFormat, g_brdfTextureSize, g_brdfTextureSize, 6, g_specularMipLevels);
-    specularDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-
-    auto diffuseIrradianceMap = app.CreateTexture(irradianceDesc);
-    diffuseIrradianceMap->SetName(L"Diffuse Irradiance Texture");
-    auto specularIrradianceMap = app.CreateTexture(specularDesc);
-    specularIrradianceMap->SetName(L"Specular Irradiance Texture");
-
-    D3D12_SHADER_RESOURCE_VIEW_DESC irradianceSRVDesc = {};
-    irradianceSRVDesc.Format = irradianceFormat;
-    irradianceSRVDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    irradianceSRVDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
-    irradianceSRVDesc.TextureCube.MipLevels = 1;
-    auto diffuseCubemapSRV = app.CreateShaderResourceView(diffuseIrradianceMap, &irradianceSRVDesc);
-    irradianceSRVDesc.TextureCube.MipLevels = g_specularMipLevels;
-    auto specularCubemapSRV = app.CreateShaderResourceView(specularIrradianceMap, &irradianceSRVDesc);
-
-    m_convolutionPSO->Dispatch(commandList, skyboxCubemapSRV, diffuseIrradianceMap, m_convolutionPlaneSize, m_convolutionSampleCount);
-    m_specularConvolutionPSO->DispatchSpecular(commandList, skyboxCubemapSRV, specularIrradianceMap, g_brdfTextureSize, g_specularSampleCount, g_specularMipLevels);
-
-    // New textures, touched only by the compute queue until ApplyEnvironment; the direct queue's first use after the
-    // swap transitions them to PIXEL_SHADER_RESOURCE (a compute queue can't).
+        D3D12_SHADER_RESOURCE_VIEW_DESC irradianceSRVDesc = {};
+        irradianceSRVDesc.Format = irradianceFormat;
+        irradianceSRVDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        irradianceSRVDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
+        irradianceSRVDesc.TextureCube.MipLevels = 1;
+        maps.diffuseSRV = app.CreateShaderResourceView(maps.diffuseIrradiance, &irradianceSRVDesc);
+        irradianceSRVDesc.TextureCube.MipLevels = g_specularMipLevels;
+        maps.specularSRV = app.CreateShaderResourceView(maps.specularIrradiance, &irradianceSRVDesc);
+    }
     maps.panorama = panorama;
-    maps.cubemap = skyboxCubemap;
-    maps.cubemapSRV = skyboxCubemapSRV;
-    maps.diffuseIrradiance = diffuseIrradianceMap;
-    maps.specularIrradiance = specularIrradianceMap;
-    maps.diffuseSRV = diffuseCubemapSRV;
-    maps.specularSRV = specularCubemapSRV;
+
+    // Convert the 2D panorama to a cubemap, then the two convolutions.
+    commandList->PanoToCubemap(maps.cubemap, panorama, 0); // tweak mip quality to blur HDR
+    m_convolutionPSO->Dispatch(commandList, maps.cubemapSRV, maps.diffuseIrradiance, m_convolutionPlaneSize, m_convolutionSampleCount);
+    m_specularConvolutionPSO->DispatchSpecular(commandList, maps.cubemapSRV, maps.specularIrradiance, g_brdfTextureSize, g_specularSampleCount, g_specularMipLevels);
+
+    // Touched only by the compute queue until ApplyEnvironment; the direct queue's first use after the swap
+    // transitions them to PIXEL_SHADER_RESOURCE (a compute queue can't).
     return computeQueue.ExecuteCommandList(commandList);
 }
 
@@ -2872,10 +2875,6 @@ void Ocean::DrawPathTracingPanel()
     ImGui::Checkbox("Physical sky", &m_physicalSky);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Off = the HDR file. On = Hillaire's sky for the background, the ocean's reflections and the path tracer.");
     ImGui::Text("Physical sky bakes: %u%s", m_skyPanoramaBakes, m_pendingEnvironmentFence != 0 ? " (building)" : "");
-    // TEMP fix B: CPU time of UpdatePhysicalSkyEnvironment (goal < 0.5 ms, also on the frames a build starts / swaps in).
-    ImGui::Text("Env update CPU: %.3f ms, max %.3f ms", m_envUpdateLastMs, m_envUpdateMaxMs);
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Reset max")) m_envUpdateMaxMs = 0.0f;
     // SKY-5: the air between the camera and the ocean / models (raster only; the path tracer has none yet).
     ImGui::BeginDisabled(!m_physicalSky);
     ImGui::Checkbox("Aerial perspective", &m_skyAerialPerspectiveEnabled);
@@ -2956,6 +2955,8 @@ void Ocean::UnloadContent()
     m_skyboxCubemapSRV.reset();
     m_pendingEnvironment = {}; // Application::Run flushed every queue before UnloadContent, so the build is done
     m_pendingEnvironmentFence = 0;
+    m_physicalSkyMaps[0] = {};
+    m_physicalSkyMaps[1] = {};
     m_skyboxSignature.reset();
     m_HDRRootSignature.reset();
     m_SDRRootSignature.reset();

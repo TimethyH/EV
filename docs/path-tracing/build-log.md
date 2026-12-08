@@ -2735,3 +2735,67 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   textures 75 to 84); not checked whether that is a leak or the viewer/readback holding references.
 - **Evidence** (`C:\Projects\DX12\Resources\Screenshots\PathTracing\Sky\`): `fixB_phase3_err_256_vs_4096_photoHDR.png`,
   `fixB_phase3_err_1024_vs_4096_photoHDR.png`, `fixB_phase3_err_1024_vs_4096_physsky.png`.
+
+### 2026-12-08 · Fix B after phase 3: the sun-drag spike measured, phase 2 built (Claude, laptop RTX 3070 Ti)
+- **Measured** (Release with phase 3, ocean scene, physical sky; same method as "Fix B phase 1: tests": one screenshot
+  per sun change at a set delay, Stats max = worst of the last 120 frames, `suntest.ps1`):
+
+  | delay after the change | bakes | worst frame, phase 1 | worst frame, phase 3 |
+  |---|---|---|---|
+  | 150 ms | done | 89.8 ms | 15.6 / 16.9 ms |
+  | 300 ms | done | 95.8 ms | 18.1 / 19.0 ms |
+  | 450 ms | done | 57.7 ms | 5.6 / 5.3 ms |
+  | 600 ms – 2.5 s | done | 4.3–5.0 ms | 5.4–6.0 ms |
+  | control (same value, no bake) | – | 4.7 ms | 3.6–5.2 ms |
+
+  The bake is now finished by 150 ms (phase 1: still "(building)"). The spike went from ~60–95 ms to ~16–19 ms, one
+  frame. "Env update CPU" max = 8.5–9.3 ms (running max: the Reset click missed, the button sat at the clipped end of
+  the line), so most of what's left is the build START on the CPU: the per-bake allocations, ~85 MB (cube 1024² × 6
+  with 11 mips in RGBA16F ≈ 67 MB, specular 512² × 6 × 5 mips ≈ 17 MB, diffuse, views) = phase 2's target.
+- **Phase 2 change** (`ocean_scene.cpp/.h` only, no engine change): two persistent sets `m_physicalSkyMaps[2]`
+  {cube, diffuse, specular, their SRVs}, made on first use; `StartEnvironmentBuild` allocates only when the maps it gets
+  are empty (HDR files, unticking, IBL reload: new textures as before). A physical sky build rewrites the set that
+  isn't `m_skyboxCubemap`. Before that, a small **direct** list transitions that set to COMMON: frames already
+  submitted may still read it, and it sits in PIXEL_SHADER_RESOURCE, which a compute list's barriers can't name (EV
+  resolves pending barriers on the submitting queue). `computeQueue.Wait(directQueue)` then covers the bake and that
+  list, so no CPU-side "retired at fence N" bookkeeping is needed (the task file's plan had one). The cube already had
+  `ALLOW_UNORDERED_ACCESS` (copied from the panorama's desc), so `PanoToCubemap` never used its staging texture for
+  the physical sky. Side effect: the Textures list no longer grows by one set per bake.
+- **TEMP panel:** "Reset max" moved in front of the "Env update CPU" text (it was clipped at the panel's edge).
+- **Check:** `cl /Zs` on `ocean_scene.cpp` clean. **The developer must VS-build OceanRenderer (Release + Debug; the
+  engine is unchanged).** Then Claude: sun sweep (spike + CPU max, goal < 0.5 ms), Debug run with the OutputDebugString
+  listener (the new COMMON transition is exactly what the debug layer judges), untick during a build, PT env NEE A/B.
+
+### 2026-12-08 · Fix B phase 2: tests, TEMP timer removed, task DONE (Claude, laptop RTX 3070 Ti on AC power)
+- **Caveat on the phase 3 numbers above:** the developer plugged the laptop in during that test, so part of it ran on
+  battery (lower GPU clocks). Everything below is on AC power, viewport 1452 × 1013 (the right dock was widened
+  so the timer line wasn't clipped), so the table compares only roughly with the earlier ones (1852 px wide).
+- **Release, sun sweep** (same `suntest.ps1` method, "Reset max" now working):
+
+  | delay after the change | worst frame (120 frames) | env update CPU max |
+  |---|---|---|
+  | 150 ms | 12.5 ms (first change: makes set 2) / 11.0 ms | 5.05 ms (first) / 0.22 ms |
+  | 300 ms | 4.5 / 7.8 ms | 0.26 / 0.24 ms |
+  | 450 ms | 4.0 / 4.8 ms | 0.62 / 0.25 ms |
+  | 600 ms – 2.5 s | 4.5–5.5 ms | 0.27–0.59 ms |
+  | control (same value, no bake) | 5.0–5.4 ms | 0.000–0.001 ms |
+
+  Build start on the CPU: ~9 ms to 0.2–0.6 ms (goal < 0.5 ms: met on most bakes, 0.59/0.62 on two). The one-off 5 ms
+  is the second set being made. Worst frames are mostly at the control's level; a bump of up to ~6–8 ms over the
+  control is still seen in some 150–300 ms shots: the GPU convolution sharing the GPU with the frame, not the CPU.
+  Whole story (worst frame after a sun change): 339 ms CPU stall (sync) to 60–95 ms (phase 1) to ~16–19 ms (phase 3) to
+  ~5–12 ms (phase 2).
+- **Untick during a build:** the sync HDR rebuild now takes 44–49 ms (was 339–437 ms before phase 3); HDR sky +
+  reflections back, tick again rebakes (counter +1). The builds are now so short that the click (~60 ms after the
+  change) always landed after the swap, so the "drop the pending build" path wasn't hit again (unchanged code, passed
+  in phase 1).
+- **Debug build, OutputDebugString listener:** 11 bakes (9 of them rewrite an existing set, so the direct-queue COMMON
+  release ran 9 times; one after an untick/tick, the case where neither set is the environment), 0 D3D12
+  errors/warnings in the log, process alive throughout (Debug breaks on warnings). Debug build start: ~1.0 ms CPU.
+- **Not rerun:** the PT env NEE on/off A/B. Phase 2 doesn't touch the swap order (cube, IBL maps and the importance
+  map still change in the same frame); the PT's reset compares the cube's SRV pointer, which alternates between the
+  two sets, so it still changes on every swap.
+- **TEMP removed:** the "Env update CPU" line + "Reset max", `m_envUpdateLastMs/MaxMs`, `#include <chrono>` (`cl /Zs`
+  clean). **The developer must VS-build OceanRenderer again** (only the panel line goes away).
+- **Fix B is DONE** (phases 1, 2, 3). Possible later step if the leftover bump matters with SKY-6's moving sun: split
+  the specular convolution over a few frames (one mip or face per frame) or lower the compute queue's priority.

@@ -1,14 +1,15 @@
 # Claude task: an environment bake that doesn't stall the frame ("fix B")
 
-**Status**: phase 1 BUILT + TESTED 2026-12-08 (uncommitted, build log "Fix B phase 1: tests"): CPU stall gone, but the
+**Status: DONE 2026-12-08** (phases 1, 2, 3; build log "Fix B phase 2: tests, TEMP timer removed, task DONE"):
+worst frame after a sun change 60–95 ms (phase 1) to ~5–12 ms, build start CPU ~9 ms to 0.2–0.6 ms, Debug silent.
+History: phase 1 BUILT + TESTED 2026-12-08 (uncommitted, build log "Fix B phase 1: tests"): CPU stall gone, but the
 spike stays (frames of 60–95 ms: the convolution starves the graphics queue) and a build start costs ~6 ms CPU. Debug
 failed on a pre-existing ResourceStateTracker bug, fixed the same day (build log "ResourceStateTracker: subresources
 …"); Debug rerun passed (debug layer silent). Phase 3 CODE DONE 2026-12-08 (build log "Fix B phase 3"): mip 0 one
 sample, mips 1–4 1024 samples, 16× less GPU work, max display difference 0.018 vs 4096; developer rebuilt: "indeed
-better". Phases 1 + 3 pushed as work in progress (TEMP timer still in). **NEXT (resume here):** 1) measure the
-sun-drag spike after phase 3 (`suntest.ps1`-style single shots, same table as the phase 1 tests), 2) phase 2 (the
-~6 ms CPU per build start: persistent double-buffered sets), measured with the TEMP timer, 3) remove the TEMP timer +
-`<chrono>`, then "When done" below. Queued 2026-12-08 by the
+better". Phases 1 + 3 pushed as work in progress (TEMP timer still in). Spike after phase 3 MEASURED: 60–95 ms to
+16–19 ms, one frame; build start ~9 ms CPU. Phase 2 CODE DONE (build log "Fix B after phase 3"): two persistent sets,
+direct-queue COMMON release before a compute rewrite; tested, TEMP timer removed. Queued 2026-12-08 by the
 developer ("write the plan for B, I'll let another session do it"). **Owner**:
 Claude (engine plumbing, handed over explicitly: the "developer writes all code" rule does NOT apply here). **When**:
 best before or with SKY-6 (time of day moves the sun, so bakes get frequent). Start with `git status` on

@@ -117,6 +117,11 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
   0.435 at slices 5 / 10 / 25 / 31 vs 0.0204 / 0.0720 / 0.342 / 0.462 for sea-level air (the ray rises into thinner
   air). The horizon artefact is the scene, not the AP: an ~8 px dark band where the 1 km ocean ends before the true
   horizon, plus specular aliasing; AP lowers the far-water pixel noise by ~25 %. (2026-12-08, "SKY-5a DONE")
+- Rebaking the environment when the sun moves (fix B, laptop RTX 3070 Ti): worst frame after a sun change 339 ms
+  (synchronous) to 60–95 ms (async compute, CPU waits gone) to ~16–19 ms (specular prefilter: 1 sample at roughness 0,
+  1024 instead of 4096 elsewhere, 16× less work, max display error 0.018) to ~5–12 ms (two persistent texture sets,
+  build start 9 ms to 0.2–0.6 ms CPU). Matters for a moving sun (SKY-6) and the PT's environment importance map,
+  which is rebuilt in the same frame. (2026-12-08, build log "Fix B phase 1: tests" … "Fix B phase 2: tests")
 
 ### GI track research
 - Surfel radiance cascades: no paper exists; only SRC-DGI (BUAS student project 2025, Vulkan/Slang) → candidate C3.
