@@ -2573,3 +2573,165 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
     `_off`, `sky5_sun5_scale20_ap_on` / `_off` (each + `_horizon_x4`), `sky5_volume_slice25_viewer` (laptop
     `C:\Projects\DX12\Resources`).
 - **Next:** SKY-6.
+- Committed + pushed 48912d2 (without imgui.ini).
+
+### 2026-12-08 · Ocean: 2048 m plane + far plane 3 km (Claude, at the developer's request; laptop)
+- **Why:** the dark band at the horizon (SKY-5a verification) is where the ocean plane ends before the true horizon,
+  and the 1000 m far plane clipped the view. Analysis of the options (chat): the FFT cascades are periodic and read
+  with a wrap sampler, so more ocean never needs more simulation; tiling copies only needs the waves read by WORLD
+  position (today both ocean shaders use the mesh's local xz). Options: copies of the plane, camera-following rings
+  (geometry clipmap / CDLOD, ~130k vertices for ~16 km), a projected grid, a flat far-field sea in the sky pass.
+- **Developer's choice:** now only a 2× plane; the camera-following rings + reversed Z are the developer's own later
+  round (with Claude tutoring). Reversed Z waits for them: at 3 km standard Z with near 0.1 m still resolves ~5 m
+  (z² × 6·10⁻⁷), at 20 km ~240 m. What reversed Z will touch: the projection in `camera.cpp` (near/far swapped), the
+  default depth test LESS in every PSO (ocean, objects, gizmos/lines, model preview), LESS_EQUAL in `skybox_pso.cpp` +
+  the sky raster PSO, the depth clear 1 to 0 (render graph + optimized clear values), `clip.xyww` in `skybox_VS.hlsl`
+  and z = w in `sky_raster_vs.hlsl`, `depth >= 1` in `sky_aerial_apply.hlsl`, the editor's depth readers (picking,
+  the Texture Viewer's linearize). Reconstructions through the inverse projection keep working.
+- **Change:** `ocean_scene.h`: `OCEAN_PLANE_SIZE` 1024 to 2048 m, new `OCEAN_PLANE_SUBDIV` = 1024 (2 m between
+  vertices; the FFT size `OCEAN_SUBRES` stays 512, it was also the mesh subdivision before), `CAMERA_NEAR_PLANE` 0.1 m,
+  `CAMERA_FAR_PLANE` 3000 m (past the far corner at 1448 m), used by `SetProjection` and `SetCameraClipPlanes`.
+  Mesh 263k to 1.05 M vertices. Comments on the aerial perspective's reach updated (32 km covers the ocean up to
+  scale ~20; farther reads the last slice). **The developer must VS-build.** Expected: the horizon band about half as
+  tall (~4 px instead of ~8 from a few metres up).
+- **Reverted the same day (developer: "I see more artifacts now, we'll fix it properly eventually"):** the plane is
+  1024 m with `OCEAN_SUBRES` (512) subdivisions again, `OCEAN_PLANE_SUBDIV` is gone, and the comments on aerial perspective's reach are
+  back to the original. Kept: `CAMERA_NEAR_PLANE` 0.1 m / `CAMERA_FAR_PLANE` 3000 m (comment: past the ocean's
+  corners at 724 m + room to fly). The real fix is the developer's own camera-following rings round.
+
+### 2026-12-08 · Frame spikes when flying vertically: panorama bake key 50 m to 500 m (Claude, asked; laptop)
+- **Cause (code read, not measured):** the SKY-4 panorama bake key holds the camera height in 50 m steps, so flying up
+  or down rebakes after every pause of 8 frames. A bake stalls the frame: `UpdatePhysicalSkyEnvironment` Flushes the
+  direct queue, `BuildEnvironment` allocates a new 1024² cube + irradiance maps, runs the 4096-sample specular
+  convolution and waits on the compute fence (CPU), then the importance map is rebuilt. The panel's "Physical sky
+  bakes" counter shows each one.
+- **Fix A (done):** height steps of 500 m (`key.values[6] = round(km × 2)`); the live raster sky still uses the exact
+  height. **The developer must VS-build.**
+- **Planned B (developer: "an amazing solution", to do):** no CPU waits in a bake: persistent environment textures
+  (no allocation per bake, two sets so frames in flight keep reading the old one), GPU-side queue waits instead of
+  Flush / WaitForFenceValue, swap when the compute fence is done. C (filtered importance sampling, fewer samples) can
+  follow. Best before or with SKY-6 (time of day moves the sun, so bakes get frequent). Plan written for another
+  session: `docs/tasks/async-environment-bake.md` (queued in EV `CLAUDE.md`).
+
+### 2026-12-08 · Fix B phase 1: the environment bake without CPU waits (Claude task; laptop)
+- **What changed** (`ocean_scene.cpp/.h` only): `BuildEnvironment` is split into `StartEnvironmentBuild` (records the
+  mips, PanoToCubemap and both convolutions on the compute queue, submits, returns the fence value) and
+  `ApplyEnvironment` (the swap: skybox cube, irradiance maps + SRVs, `m_envImportanceDirty`, `SetIBLTextures`).
+  `BuildEnvironment` = start + `WaitForFenceValue` + apply, still used by the rare user-triggered paths (HDR file,
+  unticking "Physical sky", IBL shader reload).
+- **The physical sky path** (`UpdatePhysicalSkyEnvironment`): CPU wait #1 (`directQueue.Flush()`) became
+  `computeQueue.Wait(directQueue)` (GPU-side: the build starts after the frame that baked the panorama). CPU wait #2
+  became a pending build (`m_pendingEnvironment` + `m_pendingEnvironmentFence`): every frame checks
+  `IsFenceComplete`, and the first frame it's done swaps it in (+ bake counter), the same frame the "Env Importance"
+  pass rebuilds the importance map, so the path tracer's pdf and lighting still change together.
+- **Guards:** no new bake while a build is pending (it reads `m_skyPanorama`; added to the bake condition in
+  `RecordRenderGraph`). Unticked while pending: the result is dropped when it completes (only applied while
+  "Physical sky" is on). A synchronous build drops a pending one (the compute queue runs in order, so the pending one
+  finished first and the new one replaces it); if that was the first physical build, `!m_physicalSkyEnvironmentActive`
+  rebakes it. `UnloadContent` releases the pending maps (`Application::Run` flushes every queue before it).
+- **Resource states:** unchanged from before: the new textures are touched only by the compute queue until the swap,
+  and the direct queue's first use transitions them to PIXEL_SHADER_RESOURCE.
+- **TEMP (remove after the measurement):** `#include <chrono>` + a `steady_clock` timer around
+  `UpdatePhysicalSkyEnvironment`, shown in the Path Tracing panel as "Env update CPU: last, max" with a "Reset max"
+  button; the bake counter line shows "(building)" while a build is pending.
+- **Check:** `cl /Zs` on `ocean_scene.cpp` clean (only the old warnings). **The developer must VS-build.**
+- **Expect:** the CPU stall is gone, but the GPU work isn't: the specular convolution is ~2.1 M texels × 4096 samples
+  ≈ 8.6 G samples. On the compute queue it overlaps the frames instead of blocking them, so a GPU-time bump spread
+  over a few frames may stay; if the Stats graph shows it, that's phase 3 (filtered importance sampling, fewer
+  samples), not phase 2. Numbers before/after: to be measured (task file "Tests").
+
+### 2026-12-08 · Fix B phase 1: tests (Claude, laptop RTX 3070 Ti, Release + Debug builds by the developer)
+- **Method:** the Stats panel's "max" = the worst frame of the last 120 frames (~0.3 s). Screenshot bursts make
+  ~10–12 ms frames themselves (measured idle: max 9.5–12.5 ms), so every reading is ONE screenshot at a set delay
+  after a sun change (Light Parameters, sun Y typed), 2.5 s rest between changes; one process does click + type +
+  wait + capture (scratchpad `suntest.ps1`).
+- **Sun changes (ocean scene, physical sky):**
+
+  | delay after the change | bakes | worst frame (120 frames) | env update CPU max |
+  |---|---|---|---|
+  | 150 ms | (building) | 89.8 ms | 6.8 ms |
+  | 300 ms | done | 95.8 ms | 6.2 ms |
+  | 450 ms | done | 57.7 ms | 6.0 ms |
+  | 600 ms – 2.5 s | done | 4.3–5.0 ms | 5.9–7.1 ms |
+  | control (same value, no bake) | – | 4.7 ms | 0.000 ms |
+
+  Idle frame 3.05 ms; over the 120-frame window the average rises to 5.08 ms, so the bake costs ≈ 250 ms of extra
+  frame time spread over a few frames of 60–95 ms. **Before (reference):** the synchronous path (unticking "Physical
+  sky", Flush + HDR build + CPU fence wait) blocked the CPU for 339 ms in one frame; the old bake did the same work.
+- **Findings:** (1) the CPU stall is gone, but the spike is not: the 4096-sample specular convolution on the compute
+  queue starves the graphics queue on this GPU (frames wait behind it). The fix for the spike is phase 3 (filtered
+  importance sampling, far fewer samples) or slicing the convolution over frames, not phase 2. (2) The build START
+  costs ~6 ms CPU per bake (goal < 0.5 ms): the per-bake allocations (cube, PanoToCubemap staging texture, irradiance
+  maps, views) = phase 2's target.
+- **Passed:** bakes + importance builds count up together (sun sweep: 9 bakes; fly to ~2 km and back: 9 to 13 to 17
+  bakes, importance 14 to 18, one bake per 500 m); untick during a build (0 ms after the change; the sync rebuild then
+  took 437 ms instead of 339 = it waited for the running build, whose result was dropped: bakes unchanged, HDR sky +
+  reflections, no stale physical cube), tick again rebakes; hot reload of `sky_panorama.hlsl` (timestamp touch)
+  rebakes; path tracer (Cornell box + physical sky): the accumulation restarts when the new environment swaps in,
+  env NEE on (7,720 spp) vs off (10,322 spp) region means equal within 0.01 of 255 (walls, floor, box, sky, ocean) =
+  importance map and cube swap together. `UseEnvNee` restored, highlights cleared.
+- **FAILED, Debug build:** ticking "Physical sky" stops at D3D12 ERROR #527 RESOURCE_BARRIER_BEFORE_AFTER_MISMATCH:
+  the compute list's barrier on "Physical Sky Panorama" subresource 1 says before = COMMON, the real state is UAV
+  (from the bake pass), raised in `StartEnvironmentBuild` (log captured with an OutputDebugString listener, scratchpad
+  `dbwin.ps1`). **Cause: an engine bug that predates fix B** in `ResourceStateTracker::ResourceBarrier`: when a
+  list already has a final-state entry for a resource (here mip 0, from GenerateMips' first SRV barrier) and then
+  transitions a subresource it has not touched yet (mip 1), `GetSubresourceState` falls back to the entry's default
+  state COMMON instead of making it a pending barrier resolved against the global state. The old synchronous code
+  recorded the same compute list, so it fails the same way; Debug was never run with the physical sky (the Debug exe
+  dated from 2026-11-23). Related: `CommitFinalResourceStates` overwrites the global entry with the list's partial
+  view, and an ALL-subresources transition only visits subresources listed in the map. Release tolerates the wrong
+  before-state (images correct), the debug layer does not.
+- **Evidence** (`C:\Projects\DX12\Resources\Screenshots\PathTracing\Sky\`): `fixB_sun_sweep_frame_max.png`,
+  `fixB_cornell_envnee_on_7720spp.png`, `fixB_cornell_envnee_off_10322spp.png`, `fixB_debug_layer_error527.log`.
+- **TEMP timer stays** until phase 2 is decided (it measures phase 2's effect).
+
+### 2026-12-08 · ResourceStateTracker: subresources a command list hasn't touched (Claude, developer's choice)
+- **Fix** (`EV-Engine/source/DX12/resource_state_tracker.cpp` only, no header change): a final-state entry created by
+  a single-subresource transition gets the base state `g_unknownState` (a sentinel). Then: (1) a later transition of
+  a subresource the list hasn't touched becomes a pending barrier (resolved against the global state at submission)
+  instead of COMMON-to-X; (2) an ALL transition on a partly known entry visits every subresource
+  (`CD3DX12_RESOURCE_DESC::Subresources`, planes included), unknown ones pending; (3) a pending ALL against a global
+  entry with per-subresource states visits every subresource, not only the listed ones; (4)
+  `CommitFinalResourceStates` merges a partial entry into the global one instead of replacing it; (5)
+  `GetResourceState` (snapshot/restore of the texture viewer, model preview, readback) resolves an unknown base from
+  the global state.
+- **Check:** `cl /Zs` clean. **Debug rerun PASSED** (developer rebuilt Debug + Release): tick "Physical sky", four
+  sun changes (bakes 1 to 5, "(building)" seen), untick during a build + tick again, Textures panel thumbnails and the
+  Texture Viewer on "Env Importance" (10 mips: the snapshot/restore path): 0 D3D12 errors/warnings in the captured
+  OutputDebugString log (EV's own lines present, so the listener worked), process alive throughout.
+- **Next session: phase 3** (filtered importance sampling for the specular convolution; the frame spike).
+
+### 2026-12-08 · Fix B phase 3: 1 sample for mip 0, 1024 for mips 1–4 (Claude, developer: "yes start it")
+- **Finding:** `ibl_specular.hlsl` already did filtered importance sampling (GPU Gems 3 ch. 20 §20.4, eq. 13, +1 mip
+  bias); only the sample count was high. Work per build was 512² × 6 × 4096 for mip 0 alone = 75% of the 8.6 G
+  samples, and mip 0 is roughness 0: GGX with α = 0 puts every half vector on N, so all 4096 samples read the same
+  texel. One read is exact.
+- **Change:** `ibl_specular.hlsl`: the loop moved into `Prefilter(N, roughness, count)` (sources cited: Karis 2013
+  p. 5–6 `PrefilterEnvMap`, n = v = r + NoL weighting, verified in the PDF; GPU Gems 3 §20.4); roughness 0 does one
+  `SampleLevel(N, 0)`. `ocean_scene.cpp`: `g_specularSampleCount = 1024` replaces the literal 4096. Work per build:
+  8.6 G to 0.53 G samples (16× less).
+- **Measured** against 4096 with a TEMP block in the shader (removed): the mip 1 dispatch wrote the display-space
+  difference |x/(1+x)| of N vs 4096 samples for roughness 0.25/0.5/0.75/1.0 into R/G/B/A; the Texture Viewer's Auto
+  read the min/max per face. Worst cell over 6 faces × 4 roughness values:
+
+  | samples | photo HDR (sun + clouds) | physical sky (sunset) |
+  |---|---|---|
+  | 64 | 0.114 | – |
+  | 256 | 0.053 | – |
+  | 1024 | 0.018 | 0.005 |
+
+  Each 4× more samples lowers the mip each sample reads by one (½·log₂4), so the difference is "how many mips
+  blurrier", not noise. At 64 the high-roughness samples hit the clamp at mip 10 (1 texel per face), which is why face 3
+  was off by ≥ 2.5% everywhere. 0.018 = 1.8% of the display range in the worst pixel next to the photo's sun.
+- **Check:** the cleaned shader hot reloads ("Reloaded" in the Shaders tab); mip 0 of the new map looks like the old.
+  The C++ constant needs the developer's VS build. **Developer rebuilt Release: "indeed better"** (seen, not yet
+  measured). **Still to do:** measure the sun-drag spike (single shots, `suntest.ps1`, same table as phase 1).
+- **Work-in-progress push** (developer's request, leaving): fix B phases 1 + 3, the tracker fix, far plane 3000 +
+  500 m bake key. The TEMP "Env update CPU" timer stays on purpose until phase 2 is measured.
+- **Editor bug found (not fixed):** the Texture Viewer's Auto applies the PREVIOUS request's range on the click frame
+  (`editor.cpp`: `rangePending` is read before the button, and `RequestRange` keeps the old `m_rangeResult` for the
+  same texture), so every Auto shows the result of the click before it. Workaround used: one priming Auto per face.
+  Also seen: each rebuilt "Specular Irradiance Texture" stayed in the Textures list (5 rows after 4 rebuilds, live
+  textures 75 to 84); not checked whether that is a leak or the viewer/readback holding references.
+- **Evidence** (`C:\Projects\DX12\Resources\Screenshots\PathTracing\Sky\`): `fixB_phase3_err_256_vs_4096_photoHDR.png`,
+  `fixB_phase3_err_1024_vs_4096_photoHDR.png`, `fixB_phase3_err_1024_vs_4096_physsky.png`.

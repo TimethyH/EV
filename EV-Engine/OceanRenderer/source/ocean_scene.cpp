@@ -7,6 +7,7 @@
 #include "core/EV.h"
 
 #include <DirectXColors.h>
+#include <chrono> // TEMP fix B timer
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -31,6 +32,10 @@ namespace
     constexpr uint32_t g_brdfTextureSize = 512;
     constexpr uint32_t g_specularMipLevels = 5;
     constexpr uint32_t g_skyboxCubemapSize = 1024;
+    // Specular prefilter samples for mips 1-4 (mip 0 is a mirror and takes 1). Fix B phase 3, measured against 4096:
+    // max display-space difference 0.018 (photo HDR with sun), 0.005 (physical sky); 16x less GPU work. Karis 2013
+    // p. 6 uses 1024 as well, without the mip filtering.
+    constexpr uint32_t g_specularSampleCount = 1024;
 }
 
 
@@ -630,7 +635,7 @@ void Ocean::ResizeViewport(uint32_t width, uint32_t height)
     m_viewportHeight = std::max(1u, height);
 
     float aspectRatio = m_viewportWidth / (float)m_viewportHeight;
-    m_camera.SetProjection(45.0f, aspectRatio, 0.1f, 1000.0f);
+    m_camera.SetProjection(45.0f, aspectRatio, CAMERA_NEAR_PLANE, CAMERA_FAR_PLANE);
 
     // The HDR color and depth buffers are render graph textures, created at the size RecordRenderGraph asks for.
     if (m_viewportTexture)
@@ -700,32 +705,63 @@ void Ocean::SetEnvironment(const std::shared_ptr<Texture>& panorama)
     }
 }
 
-// SKY-4: called before OnRender. The bake pass of the frame before wrote m_skyPanorama on the direct queue, so wait
-// for it (Flush) before the compute queue reads it; then it becomes the environment like an HDR file.
+// SKY-4: called before OnRender. Fix B: no CPU waits. The bake pass of the frame before wrote m_skyPanorama on the
+// direct queue: the compute queue waits for that on the GPU, builds the environment, and a later frame swaps it in
+// once its fence completed. Until then the old environment stays and no new bake starts (it would overwrite the
+// panorama the build is reading).
 void Ocean::UpdatePhysicalSkyEnvironment()
 {
+    const auto cpuStart = std::chrono::steady_clock::now(); // TEMP fix B timer
     auto& directQueue = Application::Get().GetCommandQueue(D3D12_COMMAND_LIST_TYPE_DIRECT);
+    auto& computeQueue = Application::Get().GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE);
     if (!m_physicalSky)
     {
         m_skyPanoramaBakePending = false; // unticked between the bake and now: that panorama isn't wanted any more
     }
+
+    // A finished build: swap it in, unless "Physical sky" was unticked meanwhile (then it's dropped).
+    if (m_pendingEnvironmentFence != 0 && computeQueue.IsFenceComplete(m_pendingEnvironmentFence))
+    {
+        if (m_physicalSky)
+        {
+            ApplyEnvironment(m_pendingEnvironment);
+            m_physicalSkyEnvironmentActive = true;
+            ++m_skyPanoramaBakes;
+        }
+        m_pendingEnvironment = {};
+        m_pendingEnvironmentFence = 0;
+    }
+
     if (m_physicalSky && m_skyPanoramaBakePending)
     {
-        directQueue.Flush();
-        BuildEnvironment(m_skyPanorama, true);
+        computeQueue.Wait(directQueue); // GPU-side: the build starts after the frame that baked the panorama
+        m_pendingEnvironmentFence = StartEnvironmentBuild(m_skyPanorama, true, m_pendingEnvironment);
         m_skyPanoramaBakePending = false;
-        m_physicalSkyEnvironmentActive = true;
-        ++m_skyPanoramaBakes;
     }
     else if (!m_physicalSky && m_physicalSkyEnvironmentActive && m_hdrPanorama)
     {
         directQueue.Flush(); // frames in flight may still read the physical cube's views
         m_physicalSkyEnvironmentActive = false;
-        BuildEnvironment(m_hdrPanorama, false);
+        BuildEnvironment(m_hdrPanorama, false); // rare and user-triggered, so it may wait
     }
+
+    // TEMP fix B timer
+    m_envUpdateLastMs = std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - cpuStart).count();
+    m_envUpdateMaxMs = std::max(m_envUpdateMaxMs, m_envUpdateLastMs);
 }
 
 void Ocean::BuildEnvironment(const std::shared_ptr<Texture>& panorama, bool generateMips)
+{
+    auto& computeQueue = Application::Get().GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE);
+    EnvironmentMaps maps;
+    computeQueue.WaitForFenceValue(StartEnvironmentBuild(panorama, generateMips, maps));
+    // The compute queue runs in order, so a pending build finished too; this newer one replaces it.
+    m_pendingEnvironment = {};
+    m_pendingEnvironmentFence = 0;
+    ApplyEnvironment(maps);
+}
+
+uint64_t Ocean::StartEnvironmentBuild(const std::shared_ptr<Texture>& panorama, bool generateMips, EnvironmentMaps& maps)
 {
     auto& app = Application::Get();
     auto& computeQueue = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE);
@@ -776,18 +812,30 @@ void Ocean::BuildEnvironment(const std::shared_ptr<Texture>& panorama, bool gene
     auto specularCubemapSRV = app.CreateShaderResourceView(specularIrradianceMap, &irradianceSRVDesc);
 
     m_convolutionPSO->Dispatch(commandList, skyboxCubemapSRV, diffuseIrradianceMap, m_convolutionPlaneSize, m_convolutionSampleCount);
-    m_specularConvolutionPSO->DispatchSpecular(commandList, skyboxCubemapSRV, specularIrradianceMap, g_brdfTextureSize, 4096, g_specularMipLevels);
+    m_specularConvolutionPSO->DispatchSpecular(commandList, skyboxCubemapSRV, specularIrradianceMap, g_brdfTextureSize, g_specularSampleCount, g_specularMipLevels);
 
-    computeQueue.WaitForFenceValue(computeQueue.ExecuteCommandList(commandList));
+    // New textures, touched only by the compute queue until ApplyEnvironment; the direct queue's first use after the
+    // swap transitions them to PIXEL_SHADER_RESOURCE (a compute queue can't).
+    maps.panorama = panorama;
+    maps.cubemap = skyboxCubemap;
+    maps.cubemapSRV = skyboxCubemapSRV;
+    maps.diffuseIrradiance = diffuseIrradianceMap;
+    maps.specularIrradiance = specularIrradianceMap;
+    maps.diffuseSRV = diffuseCubemapSRV;
+    maps.specularSRV = specularCubemapSRV;
+    return computeQueue.ExecuteCommandList(commandList);
+}
 
-    // Swap them in. Frames still in flight keep the previous textures alive (command lists track them).
-    m_skyboxTexture = panorama;
-    m_skyboxCubemap = skyboxCubemap;
-    m_skyboxCubemapSRV = skyboxCubemapSRV;
-    m_diffuseIrradianceMap = diffuseIrradianceMap;
-    m_specularIrradianceMap = specularIrradianceMap;
-    m_diffuseCubemapSRV = diffuseCubemapSRV;
-    m_specularCubemapSRV = specularCubemapSRV;
+void Ocean::ApplyEnvironment(const EnvironmentMaps& maps)
+{
+    // Frames still in flight keep the previous textures alive (command lists track them).
+    m_skyboxTexture = maps.panorama;
+    m_skyboxCubemap = maps.cubemap;
+    m_skyboxCubemapSRV = maps.cubemapSRV;
+    m_diffuseIrradianceMap = maps.diffuseIrradiance;
+    m_specularIrradianceMap = maps.specularIrradiance;
+    m_diffuseCubemapSRV = maps.diffuseSRV;
+    m_specularCubemapSRV = maps.specularSRV;
     m_envImportanceDirty = true;
 
     m_unlitPSO->SetIBLTextures(m_diffuseCubemapSRV, m_specularCubemapSRV, m_brdfLUTSRV);
@@ -879,7 +927,7 @@ bool Ocean::LoadContent()
     // Editor UI: the scene is shown in a dockable viewport, the parameter windows become docked panels.
     m_editor = std::make_unique<Editor>(m_GUI);
     m_editor->SetCamera(&m_camera);
-    m_editor->SetCameraClipPlanes(0.1f, 1000.0f);
+    m_editor->SetCameraClipPlanes(CAMERA_NEAR_PLANE, CAMERA_FAR_PLANE);
     // OnUpdate rebuilds the camera rotation from pitch and yaw, so follow the editor when it moves the camera
     // (a scene file was opened or play mode stopped).
     m_editor->SetCameraChangedCallback([this]()
@@ -1982,8 +2030,11 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
             });
 
         // SKY-4: bake the sky view LUT into the panorama, but only once its inputs (sun direction + illuminance, the
-        // camera's height in 50 m steps) stayed the same for g_skyPanoramaStableFrames frames, or sky_panorama.hlsl was
-        // saved. The next frame's UpdatePhysicalSkyEnvironment turns it into the environment (cube, IBL, importance).
+        // camera's height in 500 m steps) stayed the same for g_skyPanoramaStableFrames frames, or sky_panorama.hlsl was
+        // saved. 500 m, not 50: every bake costs a full environment build (4096-sample convolution), and below ~1 km
+        // the sky barely changes with height; the live raster sky (Sky View LUT) still follows the exact height. The
+        // next frame's UpdatePhysicalSkyEnvironment starts its environment build (cube, IBL, importance), which swaps
+        // in when done; no new bake while that build still reads the panorama.
         if (m_physicalSky)
         {
             SkyPanoramaKey key = {};
@@ -1992,7 +2043,7 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
                 key.values[i] = skyViewConstants.sunDirection[i];
                 key.values[3 + i] = skyViewConstants.sunIlluminance[i];
             }
-            key.values[6] = std::round(skyViewConstants.cameraAltitude * 20.0f); // km × 20 = steps of 50 m
+            key.values[6] = std::round(skyViewConstants.cameraAltitude * 2.0f); // km × 2 = steps of 500 m
             if (memcmp(&key, &m_skyPanoramaSeenKey, sizeof(key)) != 0)
             {
                 m_skyPanoramaSeenKey = key;
@@ -2006,7 +2057,8 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
             const uint64_t panoramaSerial = m_skyPanoramaShader->GetReloadSerial();
             const bool outdated = !m_physicalSkyEnvironmentActive || panoramaSerial != m_skyPanoramaShaderSerial ||
                 memcmp(&key, &m_skyPanoramaBakedKey, sizeof(key)) != 0;
-            if (outdated && !m_skyPanoramaBakePending && m_skyPanoramaStableCount >= g_skyPanoramaStableFrames)
+            if (outdated && !m_skyPanoramaBakePending && m_pendingEnvironmentFence == 0 &&
+                m_skyPanoramaStableCount >= g_skyPanoramaStableFrames)
             {
                 SkyPanoramaConstants panoramaConstants = {};
                 panoramaConstants.cameraAltitude = skyViewConstants.cameraAltitude;
@@ -2819,7 +2871,11 @@ void Ocean::DrawPathTracingPanel()
     // (SKY-4) the environment = the baked panorama: skybox cube, image based lighting, path tracer + importance map.
     ImGui::Checkbox("Physical sky", &m_physicalSky);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Off = the HDR file. On = Hillaire's sky for the background, the ocean's reflections and the path tracer.");
-    ImGui::Text("Physical sky bakes: %u", m_skyPanoramaBakes);
+    ImGui::Text("Physical sky bakes: %u%s", m_skyPanoramaBakes, m_pendingEnvironmentFence != 0 ? " (building)" : "");
+    // TEMP fix B: CPU time of UpdatePhysicalSkyEnvironment (goal < 0.5 ms, also on the frames a build starts / swaps in).
+    ImGui::Text("Env update CPU: %.3f ms, max %.3f ms", m_envUpdateLastMs, m_envUpdateMaxMs);
+    ImGui::SameLine();
+    if (ImGui::SmallButton("Reset max")) m_envUpdateMaxMs = 0.0f;
     // SKY-5: the air between the camera and the ocean / models (raster only; the path tracer has none yet).
     ImGui::BeginDisabled(!m_physicalSky);
     ImGui::Checkbox("Aerial perspective", &m_skyAerialPerspectiveEnabled);
@@ -2898,6 +2954,8 @@ void Ocean::UnloadContent()
     m_skyboxTexture.reset();
     m_skyboxCubemap.reset();
     m_skyboxCubemapSRV.reset();
+    m_pendingEnvironment = {}; // Application::Run flushed every queue before UnloadContent, so the build is done
+    m_pendingEnvironmentFence = 0;
     m_skyboxSignature.reset();
     m_HDRRootSignature.reset();
     m_SDRRootSignature.reset();

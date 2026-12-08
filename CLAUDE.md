@@ -71,7 +71,20 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   panel "Aerial perspective" + "Distance scale" (developer's choice: EV's ocean ends at ~1 km). Files: `sky_march.hlsli`
   (the march moved out of sky_view.hlsl), `sky_aerial_perspective.hlsl`, `sky_aerial_apply.hlsl`, `ocean_scene.cpp/.h`,
   plus an engine fix in `texture.cpp` (3D textures got a 2D-array UAV). Verified by Claude (texel readback, 0 NaN,
-  screenshots). FOG skipped for now: ask again when SKY ends. Next: SKY-6. Note: an ocean-only scene has no TLAS, so the PT pass is skipped (black accumulation).
+  screenshots). FOG skipped for now: ask again when SKY ends. Committed 48912d2. Next: SKY-6.
+  **Far plane 3 km + panorama bake key 500 m** (2026-12-08, Claude, uncommitted, needs a VS build):
+  `CAMERA_NEAR/FAR_PLANE` in `ocean_scene.h`, bake key in `ocean_scene.cpp`. The 2048 m plane was tried and reverted
+  (more artifacts); camera-following ocean rings (clipmap) + reversed Z = the developer's own future round (build log
+  "Ocean: 2048 m plane"). Note: an ocean-only scene has no TLAS, so the PT pass is skipped (black accumulation).
+  **Fix B phase 1** (2026-12-08, Claude, uncommitted, needs a VS build): the physical sky's environment build runs
+  on the compute queue without CPU waits (`StartEnvironmentBuild` / `ApplyEnvironment`, pending build swapped in when
+  its fence completes); TEMP "Env update CPU" timer in the Path Tracing panel until measured. Build log "Fix B phase 1".
+  Tested (build log "Fix B phase 1: tests"): spike remains = phase 3 next session. Engine fix by Claude, uncommitted:
+  `resource_state_tracker.cpp` (untouched subresources were assumed COMMON; Debug broke with #527); Debug rerun
+  passed 2026-12-08 (debug layer silent). **Fix B phase 3** (Claude, uncommitted, needs a VS build): specular
+  prefilter mip 0 = 1 sample, mips 1–4 = 1024 (`g_specularSampleCount`), 16× less GPU work (build log "Fix B phase
+  3"); developer rebuilt: "indeed better". Pushed as work in progress 2026-12-08. **Resume fix B here:** task file
+  status line (measure the spike, then phase 2, then remove the TEMP timer).
   Resume point: last build-log entry + the SKY-5 board under the SKY course hub on Patroni
   (under the practice board).
 
@@ -82,6 +95,11 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
 - **Persistent render-graph textures ("option C")**: `docs/tasks/persistent-render-graph-textures.md` – the graph
   owns textures that live across frames (`CreatePersistent`), flags derived from passes; migrate EV's own
   `CreateTexture` call sites. Handed to Claude by the developer 2026-11-23.
+- **Environment bake without frame stalls ("fix B")**: `docs/tasks/async-environment-bake.md` – remove the two CPU
+  waits in the physical sky bake (Flush + compute fence wait), swap the new environment in when its fence completes;
+  then optionally persistent double-buffered textures and a cheaper specular convolution. Handed to Claude (another
+  session) by the developer 2026-12-08; best before or with SKY-6. May run while the developer develops other things,
+  but they do the VS builds. **Phase 1 built 2026-12-08** (needs the VS build + Claude's tests, see the task file).
 
 ## Where things are (read these instead of searching)
 | What | Where |

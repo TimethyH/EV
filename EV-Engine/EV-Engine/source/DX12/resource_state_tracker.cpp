@@ -13,6 +13,23 @@ std::mutex ResourceStateTracker::m_globalMutex;
 bool ResourceStateTracker::m_isLocked = false;
 ResourceStateTracker::ResourceStateMap ResourceStateTracker::m_globalResourceState;
 
+namespace
+{
+    // The base state of a command list's final-state entry that was created by a single-subresource transition: the
+    // list has not seen the other subresources, so their state is the GLOBAL one (resolved at submission), not COMMON.
+    // Not a valid combination of D3D12_RESOURCE_STATES flags. (Fix B, 2026-12-08: GenerateMips on a panorama in UAV
+    // got a COMMON-to-UAV barrier for mip 1, D3D12 ERROR #527.)
+    constexpr D3D12_RESOURCE_STATES g_unknownState = static_cast<D3D12_RESOURCE_STATES>(0xFFFFFFFF);
+
+    // Mips × array slices × planes (D3D12 subresource indexing).
+    UINT GetSubresourceCount(ID3D12Resource* resource)
+    {
+        Microsoft::WRL::ComPtr<ID3D12Device> device;
+        resource->GetDevice(IID_PPV_ARGS(&device));
+        return CD3DX12_RESOURCE_DESC(resource->GetDesc()).Subresources(device.Get());
+    }
+}
+
 ResourceStateTracker::ResourceStateTracker()
 {
 }
@@ -55,30 +72,43 @@ void ResourceStateTracker::ResourceBarrier(const D3D12_RESOURCE_BARRIER& barrier
         // First check if there is already a known "final" state for the given resource.
         // If there is, the resource has been used on the command list before and
         // already has a known state within the command list execution.
+        const UINT subresource = transitionBarrier.Subresource;
         const auto iter = m_finalResourceState.find(transitionBarrier.pResource);
         if (iter != m_finalResourceState.end())
         {
             auto& resourceState = iter->second;
-            // If the known final state of the resource is different...
-            if (transitionBarrier.Subresource == D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES &&
-                !resourceState.subresourceState.empty())
+            if (subresource == D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES &&
+                (!resourceState.subresourceState.empty() || resourceState.state == g_unknownState))
             {
-                // First transition all of the subresources if they are different than the StateAfter.
-                for (auto subresourceState : resourceState.subresourceState)
+                // Subresources in different (or unknown) states: one barrier per subresource. Every index, not only
+                // the ones in the map: the others are in the base state. One this list hasn't touched yet becomes a
+                // pending barrier (resolved against the global state; nothing earlier in the list used it).
+                const UINT count = GetSubresourceCount(transitionBarrier.pResource);
+                for (UINT i = 0; i < count; ++i)
                 {
-                    if (transitionBarrier.StateAfter != subresourceState.second)
+                    const D3D12_RESOURCE_STATES finalState = resourceState.GetSubresourceState(i);
+                    D3D12_RESOURCE_BARRIER newBarrier = barrier;
+                    newBarrier.Transition.Subresource = i;
+                    if (finalState == g_unknownState)
                     {
-                        D3D12_RESOURCE_BARRIER newBarrier = barrier;
-                        newBarrier.Transition.Subresource = subresourceState.first;
-                        newBarrier.Transition.StateBefore = subresourceState.second;
+                        m_pendingResourceBarriers.push_back(newBarrier);
+                    }
+                    else if (transitionBarrier.StateAfter != finalState)
+                    {
+                        newBarrier.Transition.StateBefore = finalState;
                         AddTransitionBarrier(newBarrier);
                     }
                 }
             }
             else
             {
-                auto finalState = resourceState.GetSubresourceState(transitionBarrier.Subresource);
-                if (transitionBarrier.StateAfter != finalState)
+                const D3D12_RESOURCE_STATES finalState = resourceState.GetSubresourceState(subresource);
+                if (finalState == g_unknownState)
+                {
+                    // First use of this subresource in the list: pending, like a resource's first use.
+                    m_pendingResourceBarriers.push_back(barrier);
+                }
+                else if (transitionBarrier.StateAfter != finalState)
                 {
                     // Push a new transition barrier with the correct before state.
                     D3D12_RESOURCE_BARRIER newBarrier = barrier;
@@ -87,15 +117,19 @@ void ResourceStateTracker::ResourceBarrier(const D3D12_RESOURCE_BARRIER& barrier
                 }
             }
         }
-        else // In this case, the resource is being used on the command list for the first time. 
+        else // In this case, the resource is being used on the command list for the first time.
         {
             // Add a pending barrier. The pending barriers will be resolved
             // before the command list is executed on the command queue.
             m_pendingResourceBarriers.push_back(barrier);
+            if (subresource != D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES)
+            {
+                m_finalResourceState[transitionBarrier.pResource].state = g_unknownState; // the other subresources
+            }
         }
 
         // Push the final known state (possibly replacing the previously known state for the subresource).
-        m_finalResourceState[transitionBarrier.pResource].SetSubresourceState(transitionBarrier.Subresource, transitionBarrier.StateAfter);
+        m_finalResourceState[transitionBarrier.pResource].SetSubresourceState(subresource, transitionBarrier.StateAfter);
     }
     else
     {
@@ -173,14 +207,16 @@ uint32_t ResourceStateTracker::FlushPendingResourceBarriers(const std::shared_pt
                 if (pendingTransition.Subresource == D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES &&
                     !resourceState.subresourceState.empty())
                 {
-                    // Transition all subresources
-                    for (auto subresourceState : resourceState.subresourceState)
+                    // Transition every subresource, also those not in the map (they are in the base state).
+                    const UINT count = GetSubresourceCount(pendingTransition.pResource);
+                    for (UINT i = 0; i < count; ++i)
                     {
-                        if (pendingTransition.StateAfter != subresourceState.second)
+                        const D3D12_RESOURCE_STATES globalState = resourceState.GetSubresourceState(i);
+                        if (pendingTransition.StateAfter != globalState)
                         {
                             D3D12_RESOURCE_BARRIER newBarrier = pendingBarrier;
-                            newBarrier.Transition.Subresource = subresourceState.first;
-                            newBarrier.Transition.StateBefore = subresourceState.second;
+                            newBarrier.Transition.Subresource = i;
+                            newBarrier.Transition.StateBefore = globalState;
                             resourceBarriers.push_back(newBarrier);
                         }
                     }
@@ -216,10 +252,20 @@ void ResourceStateTracker::CommitFinalResourceStates()
 {
     assert(m_isLocked);
 
-    // Commit final resource states to the global resource state array (map).
+    // Commit final resource states to the global resource state array (map). An entry that only knows some
+    // subresources (unknown base) is merged: the others keep their global state.
     for (const auto& resourceState : m_finalResourceState)
     {
-        m_globalResourceState[resourceState.first] = resourceState.second;
+        if (resourceState.second.state != g_unknownState)
+        {
+            m_globalResourceState[resourceState.first] = resourceState.second;
+            continue;
+        }
+        auto& globalState = m_globalResourceState[resourceState.first];
+        for (const auto& subresourceState : resourceState.second.subresourceState)
+        {
+            globalState.SetSubresourceState(subresourceState.first, subresourceState.second);
+        }
     }
 
     m_finalResourceState.clear();
@@ -237,7 +283,7 @@ bool ResourceStateTracker::GetResourceState(ID3D12Resource* resource, D3D12_RESO
     std::map<UINT, D3D12_RESOURCE_STATES>& subresourceStates) const
 {
     const auto finalIter = m_finalResourceState.find(resource);
-    if (finalIter != m_finalResourceState.end())
+    if (finalIter != m_finalResourceState.end() && finalIter->second.state != g_unknownState)
     {
         state = finalIter->second.state;
         subresourceStates = finalIter->second.subresourceState;
@@ -245,6 +291,19 @@ bool ResourceStateTracker::GetResourceState(ID3D12Resource* resource, D3D12_RESO
     }
 
     std::lock_guard<std::mutex> lock(m_globalMutex);
+    if (finalIter != m_finalResourceState.end())
+    {
+        // Only some subresources are known in this list: the global state, overlaid with this list's.
+        const auto globalIter = m_globalResourceState.find(resource);
+        state = globalIter != m_globalResourceState.end() ? globalIter->second.state : D3D12_RESOURCE_STATE_COMMON;
+        subresourceStates = globalIter != m_globalResourceState.end() ? globalIter->second.subresourceState
+                                                                       : std::map<UINT, D3D12_RESOURCE_STATES>{};
+        for (const auto& subresourceState : finalIter->second.subresourceState)
+        {
+            subresourceStates[subresourceState.first] = subresourceState.second;
+        }
+        return true;
+    }
     const auto globalIter = m_globalResourceState.find(resource);
     if (globalIter != m_globalResourceState.end())
     {

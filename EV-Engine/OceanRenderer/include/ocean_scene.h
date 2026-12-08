@@ -14,6 +14,8 @@
 
 #define OCEAN_SUBRES 512
 #define OCEAN_PLANE_SIZE 1024.0f
+#define CAMERA_NEAR_PLANE 0.1f    // metres; keep small for close-ups (depth precision depends mostly on this)
+#define CAMERA_FAR_PLANE 3000.0f  // metres: past the ocean's corners (724 m) + room to fly
 #define OCEAN_DEPTH 20.0f
 
 class ConvolutionCompute;
@@ -132,10 +134,26 @@ public:
 
 	// An HDR panorama (start-up, or dropped into the editor) becomes the environment, unless the physical sky is it.
 	void SetEnvironment(const std::shared_ptr<Texture>& panorama);
-	// Build the skybox cubemap, image based lighting and (next frame) the importance map from a panorama.
-	// generateMips: fill its mip chain first (the baked physical sky; HDR files are loaded with mips).
+	// What one environment build makes from a panorama: the skybox cube + the image based lighting maps.
+	struct EnvironmentMaps
+	{
+		std::shared_ptr<Texture> panorama;
+		std::shared_ptr<Texture> cubemap;
+		std::shared_ptr<Texture> diffuseIrradiance;
+		std::shared_ptr<Texture> specularIrradiance;
+		std::shared_ptr<EV::ShaderResourceView> cubemapSRV;
+		std::shared_ptr<EV::ShaderResourceView> diffuseSRV;
+		std::shared_ptr<EV::ShaderResourceView> specularSRV;
+	};
+	// Build the skybox cubemap, image based lighting and (next frame) the importance map from a panorama, waiting for
+	// the GPU (HDR files, unticking "Physical sky", IBL shader reload). generateMips: fill its mip chain first.
 	void BuildEnvironment(const std::shared_ptr<Texture>& panorama, bool generateMips);
-	// SKY-4: a finished bake becomes the environment; unticking "Physical sky" brings the HDR file back.
+	// Fix B: record + submit a build on the compute queue without waiting; returns its compute fence value.
+	uint64_t StartEnvironmentBuild(const std::shared_ptr<Texture>& panorama, bool generateMips, EnvironmentMaps& maps);
+	// Make finished maps the environment (skybox, IBL PSOs, importance map rebuilt by the next "Env Importance" pass).
+	void ApplyEnvironment(const EnvironmentMaps& maps);
+	// SKY-4: starts a build from last frame's bake, swaps it in once its fence completes (fix B: no CPU waits);
+	// unticking "Physical sky" brings the HDR file back.
 	void UpdatePhysicalSkyEnvironment();
 	// Compute the BRDF lookup table of the image based lighting.
 	void CreateBRDFLUT();
@@ -367,9 +385,14 @@ private:
 	SkyPanoramaKey m_skyPanoramaBakedKey = {};              // the inputs of the panorama that was baked last
 	uint32_t m_skyPanoramaStableCount = 0;                  // frames the inputs stayed the same
 	uint64_t m_skyPanoramaShaderSerial = 0;                 // reload serial at the last bake
-	bool     m_skyPanoramaBakePending = false;              // baked this frame, becomes the environment next frame
+	bool     m_skyPanoramaBakePending = false;              // baked this frame, its environment build starts next frame
 	bool     m_physicalSkyEnvironmentActive = false;        // the cube / IBL / importance map are the physical sky's
 	uint32_t m_skyPanoramaBakes = 0;                        // panel counter
+	// Fix B: the build running on the compute queue (it reads m_skyPanorama, so no new bake until it's swapped in).
+	EnvironmentMaps m_pendingEnvironment;
+	uint64_t        m_pendingEnvironmentFence = 0;          // compute queue fence value; 0 = nothing pending
+	float m_envUpdateLastMs = 0.0f; // TEMP fix B: CPU time of UpdatePhysicalSkyEnvironment, panel (remove after)
+	float m_envUpdateMaxMs = 0.0f;  // TEMP fix B: its maximum since the panel's reset button
 	// SKY-3c: the raster sky from the sky view LUT (sky_raster_vs.hlsl + sky_raster.hlsl, hot reload), drawn instead of
 	// the skybox cube while m_physicalSky is on (SKY-4: the environment cube is the physical sky's then too).
 	std::shared_ptr<EV::Shader>              m_skyRasterVS;

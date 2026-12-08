@@ -74,30 +74,12 @@ float3 ImportanceSampleGGX(float2 Xi, float3 N, float roughness)
     return normalize(tangent * H.x + bitangent * H.y + N * H.z);
 }
 
-[numthreads(BLOCK_SIZE, BLOCK_SIZE, 1)]
-void main(uint3 DTid : SV_DispatchThreadID)
+// Split-sum prefilter with n = v = r and NoL weighting: Karis 2013, "Real Shading in Unreal Engine 4", p. 5-6
+// (PrefilterEnvMap). Filtered importance sampling: each sample reads the mip whose texel solid angle matches the
+// sample's (GPU Gems 3 ch. 20 §20.4, eq. 13, with its +1 mip bias).
+float3 Prefilter(float3 N, float sampleRoughness, uint count)
 {
-    if (DTid.x >= cubemapSize || DTid.y >= cubemapSize)
-        return;
-
-    float2 uv = (float2(DTid.xy) + 0.5f) / float(cubemapSize) * 2.0f - 1.0f;
-    float3 N = float3(uv, 1.0f);
-/*
-    if (DTid.z == 0)
-    {
-        N = asfdjaspoidfj;
-    } else if (DTid.z == 1)
-    {
-        N = asdpofijsdf;
-    }
-*/
-    N = normalize(mul(RotateUV[DTid.z], N));
-
-    float3 R = N;
-    float3 V = R;
-
-    float3 prefilteredColor = 0;
-    float totalWeight = 0;
+    float3 V = N;
 
     // The solid angle of a texel of the environment map that is sampled (not of the map being written): each
     // sample reads the mip whose texels are about as big as the sample's share of the lobe. Using the smaller
@@ -107,10 +89,12 @@ void main(uint3 DTid : SV_DispatchThreadID)
     environmentMap.GetDimensions(0, envWidth, envHeight, envMipCount);
     float saTexel = 4.0 * PI / (6.0 * envWidth * envWidth);
 
-    for (uint i = 0u; i < sampleCount; ++i)
+    float3 prefilteredColor = 0;
+    float totalWeight = 0;
+    for (uint i = 0u; i < count; ++i)
     {
-        float2 Xi = Hammersley(i, sampleCount);
-        float3 H = ImportanceSampleGGX(Xi, N, roughness);
+        float2 Xi = Hammersley(i, count);
+        float3 H = ImportanceSampleGGX(Xi, N, sampleRoughness);
         float3 L = normalize(2.0 * dot(V, H) * H - V);
 
         float NdotL = max(dot(N, L), 0.0);
@@ -119,17 +103,35 @@ void main(uint3 DTid : SV_DispatchThreadID)
 
         if (NdotL > 0.0)
         {
-            float D = DistributionGGX(NdotH, roughness);
+            float D = DistributionGGX(NdotH, sampleRoughness);
             float pdf = (D * NdotH / (4.0 * HdotV)) + 0.0001;
-            float saSample = 1.0 / (float(sampleCount) * pdf + 0.0001);
+            float saSample = 1.0 / (float(count) * pdf + 0.0001);
             // One mip blurrier than the exact size hides what is left of the sampling pattern.
-            float mipLevel = roughness == 0.0 ? 0.0 : clamp(0.5 * log2(saSample / saTexel) + 1.0, 0.0, envMipCount - 1.0);
+            float mipLevel = clamp(0.5 * log2(saSample / saTexel) + 1.0, 0.0, envMipCount - 1.0);
 
             prefilteredColor += environmentMap.SampleLevel(linearSampler, L, mipLevel).rgb * NdotL;
             totalWeight += NdotL;
         }
     }
+    return prefilteredColor / max(totalWeight, 0.001f);
+}
 
-    prefilteredColor = prefilteredColor / max(totalWeight, 0.001f);
-    specularMap[DTid] = float4(prefilteredColor, 1.0f);
+[numthreads(BLOCK_SIZE, BLOCK_SIZE, 1)]
+void main(uint3 DTid : SV_DispatchThreadID)
+{
+    if (DTid.x >= cubemapSize || DTid.y >= cubemapSize)
+        return;
+
+    float2 uv = (float2(DTid.xy) + 0.5f) / float(cubemapSize) * 2.0f - 1.0f;
+    float3 N = normalize(mul(RotateUV[DTid.z], float3(uv, 1.0f)));
+
+    // Roughness 0 is a mirror: GGX with alpha 0 puts every half vector on N, so every sample is L = N and one read
+    // of mip 0 is exactly what any number of samples would average to.
+    if (roughness == 0.0)
+    {
+        specularMap[DTid] = float4(environmentMap.SampleLevel(linearSampler, N, 0.0).rgb, 1.0f);
+        return;
+    }
+
+    specularMap[DTid] = float4(Prefilter(N, roughness, sampleCount), 1.0f);
 }
