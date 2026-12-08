@@ -44,7 +44,7 @@ namespace
     namespace PtDebugRoot
     {
         enum { OutputUAV, Constants, Tlas, RasterDepth, InstanceVertices, InstanceIndices, InstanceData, Environment,
-            EmissiveLights, EnvImportance, PointLights, Count };
+            EmissiveLights, EnvImportance, PointLights, TransmittanceLut, Count };
     }
 
     // The "Env Importance" pass (env_importance.hlsl + env_importance_mips.hlsl share it).
@@ -104,6 +104,22 @@ namespace
         float sunCosRadius;       // cos of the disk's angular radius (GetPtSunConstants [3])
         float sunDiskRadiance[3]; // E / Ω per color above the atmosphere, 0 when "Sun disk" is off (GetPtSunConstants [4..6])
     };
+    // SKY-4: the physical sky baked into an equirectangular panorama (sky_panorama.hlsl), which then goes through
+    // BuildEnvironment like an HDR file: skybox cube, image based lighting, the path tracer's importance map.
+    // u0 = the panorama, t0 = the sky view LUT, b0 = SkyPanoramaConstants, s0 = linear clamp.
+    namespace SkyPanoramaRoot
+    {
+        enum { Output, SkyViewLut, Constants, Count };
+    }
+    constexpr uint32_t g_skyPanoramaWidth = 2048; // 2:1 like an HDR panorama; 0.18° per row, finer than the cube's 1024
+    constexpr uint32_t g_skyPanoramaHeight = 1024;
+    constexpr uint32_t g_skyPanoramaStableFrames = 8; // bake only once the sun / height stopped changing (no stutter while dragging)
+    // b0 of sky_panorama.hlsl: must match its SkyPanoramaConstants (4 root constants).
+    struct SkyPanoramaConstants
+    {
+        float cameraAltitude;  // km above the ground
+        float sunDirection[3]; // unit vector TOWARDS the sun, world space
+    };
 
     // Per instance (index = InstanceID), for fetching a hit's vertices: a fixed-size SRV table until the bindless heap
     // (M8a). Must match MaxRtInstances in pt_debug.hlsl.
@@ -157,9 +173,9 @@ namespace
         uint32_t emissiveLightCount; // entries in EmissiveLights (M3 4a); the buffer itself always has >= 1
         uint32_t pointLightCount;    // entries in PointLights (M3 5d-3); the buffer itself always has >= 1
         uint32_t padding;
-        float sun[8]; // M3 5d: SunDirection, SunCosThetaMax, SunRadiance, padding (Ocean::GetPtSunConstants)
+        float sun[8]; // M3 5d: SunDirection, SunCosThetaMax, SunRadiance, CameraAltitude (Ocean::GetPtSunConstants)
     };
-    // 48 DWORDs of root constants; with the other root parameters the signature uses 62 of its 64 DWORDs.
+    // 48 DWORDs of root constants; with the other root parameters the signature uses 63 of its 64 DWORDs.
     static_assert(sizeof(PtDebugConstants) == 192, "must match pt_common.hlsli's Constants");
 
     // What the Scene panel shows (Path Tracing panel).
@@ -639,14 +655,56 @@ void Ocean::UpdateImageBasedLighting()
     m_iblShaderVersion = shaderVersion;
 
     CreateBRDFLUT();
-    SetEnvironment(m_skyboxTexture);
+    BuildEnvironment(m_skyboxTexture, false); // the physical panorama already has its mips
 }
 
 void Ocean::SetEnvironment(const std::shared_ptr<Texture>& panorama)
 {
+    // An HDR file (start-up or dropped into the editor). While the physical sky is the environment, only remember it:
+    // unticking "Physical sky" brings it back (UpdatePhysicalSkyEnvironment).
+    m_hdrPanorama = panorama;
+    if (!m_physicalSkyEnvironmentActive)
+    {
+        BuildEnvironment(panorama, false);
+    }
+}
+
+// SKY-4: called before OnRender. The bake pass of the frame before wrote m_skyPanorama on the direct queue, so wait
+// for it (Flush) before the compute queue reads it; then it becomes the environment like an HDR file.
+void Ocean::UpdatePhysicalSkyEnvironment()
+{
+    auto& directQueue = Application::Get().GetCommandQueue(D3D12_COMMAND_LIST_TYPE_DIRECT);
+    if (!m_physicalSky)
+    {
+        m_skyPanoramaBakePending = false; // unticked between the bake and now: that panorama isn't wanted any more
+    }
+    if (m_physicalSky && m_skyPanoramaBakePending)
+    {
+        directQueue.Flush();
+        BuildEnvironment(m_skyPanorama, true);
+        m_skyPanoramaBakePending = false;
+        m_physicalSkyEnvironmentActive = true;
+        ++m_skyPanoramaBakes;
+    }
+    else if (!m_physicalSky && m_physicalSkyEnvironmentActive && m_hdrPanorama)
+    {
+        directQueue.Flush(); // frames in flight may still read the physical cube's views
+        m_physicalSkyEnvironmentActive = false;
+        BuildEnvironment(m_hdrPanorama, false);
+    }
+}
+
+void Ocean::BuildEnvironment(const std::shared_ptr<Texture>& panorama, bool generateMips)
+{
     auto& app = Application::Get();
     auto& computeQueue = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE);
     auto commandList = computeQueue.GetCommandList();
+
+    // PanoToCubemap reads the panorama's mips (an HDR file is loaded with them; the baked sky gets them here).
+    if (generateMips)
+    {
+        commandList->GenerateMips(panorama);
+    }
 
     // Convert the 2D panorama to a cubemap.
     auto cubemapDesc = panorama->GetD3D12ResourceDesc();
@@ -949,6 +1007,9 @@ bool Ocean::LoadContent()
     CD3DX12_DESCRIPTOR_RANGE1 ptEnvImportanceRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 5); // t5: importance map, all mips
     ptDebugRootParameters[PtDebugRoot::EnvImportance].InitAsDescriptorTable(1, &ptEnvImportanceRange);
     ptDebugRootParameters[PtDebugRoot::PointLights].InitAsShaderResourceView(6); // t6: StructuredBuffer<PointLight> (5d-3)
+    // t7: SKY-1's transmittance LUT (SKY-4b: the sun's light through the air), read with the same linear clamp s0.
+    CD3DX12_DESCRIPTOR_RANGE1 ptTransmittanceRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 7);
+    ptDebugRootParameters[PtDebugRoot::TransmittanceLut].InitAsDescriptorTable(1, &ptTransmittanceRange);
     const CD3DX12_STATIC_SAMPLER_DESC ptLinearClamp(0, D3D12_FILTER_MIN_MAG_MIP_LINEAR,
         D3D12_TEXTURE_ADDRESS_MODE_CLAMP, D3D12_TEXTURE_ADDRESS_MODE_CLAMP, D3D12_TEXTURE_ADDRESS_MODE_CLAMP);
     m_ptDebugPSO = std::make_shared<OceanCompute>(app.GetShaderLibrary().LoadSource("pt_debug", L"cs_6_6"),
@@ -996,6 +1057,14 @@ bool Ocean::LoadContent()
     m_skyViewShader = app.GetShaderLibrary().LoadSource("sky_view", L"cs_6_6");
     m_skyViewPSO = std::make_shared<OceanCompute>(m_skyViewShader, skyViewRootParameters,
         _countof(skyViewRootParameters), &ptLinearClamp, 1);
+    // SKY-4: u0 = the panorama, t0 = the sky view LUT, b0 = SkyPanoramaConstants, s0 = linear clamp.
+    CD3DX12_ROOT_PARAMETER1 skyPanoramaRootParameters[SkyPanoramaRoot::Count];
+    skyPanoramaRootParameters[SkyPanoramaRoot::Output].InitAsDescriptorTable(1, &skyLutOutputRange);
+    skyPanoramaRootParameters[SkyPanoramaRoot::SkyViewLut].InitAsDescriptorTable(1, &skyMultiScatTransmittanceRange); // t0
+    skyPanoramaRootParameters[SkyPanoramaRoot::Constants].InitAsConstants(sizeof(SkyPanoramaConstants) / sizeof(uint32_t), 0);
+    m_skyPanoramaShader = app.GetShaderLibrary().LoadSource("sky_panorama", L"cs_6_6");
+    m_skyPanoramaPSO = std::make_shared<OceanCompute>(m_skyPanoramaShader, skyPanoramaRootParameters,
+        _countof(skyPanoramaRootParameters), &ptLinearClamp, 1);
     // SKY-3c: the raster sky. b0 (vertex) = SkyRasterVsConstants, b1 (pixel) = SkyRasterConstants, t0 = the sky view
     // LUT, t1 = transmittance, s0 = linear clamp. Both shaders are source-only (hot reload, like the LUT passes).
     m_skyRasterVS = app.GetShaderLibrary().LoadSource("sky_raster_vs", L"vs_6_6");
@@ -1095,6 +1164,12 @@ bool Ocean::LoadContent()
         g_skyViewLutHeight, 1, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     m_skyViewLut = Application::Get().CreateTexture(skyViewDesc);
     m_skyViewLut->SetName(L"Sky View LUT");
+    // SKY-4: fp16 like the HDR files' cube (sky radiance stays far below fp16's 65504); mip levels 0 = the full chain,
+    // which PanoToCubemap reads (GenerateMips fills it in UpdatePhysicalSkyEnvironment).
+    auto skyPanoramaDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R16G16B16A16_FLOAT, g_skyPanoramaWidth,
+        g_skyPanoramaHeight, 1, 0, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+    m_skyPanorama = Application::Get().CreateTexture(skyPanoramaDesc);
+    m_skyPanorama->SetName(L"Physical Sky Panorama");
     ResizeViewport(m_editor->GetViewportWidth(), m_editor->GetViewportHeight());
 
     auto convolutionFence = computeQueue.ExecuteCommandList(computeCommandList);
@@ -1166,6 +1241,7 @@ void Ocean::OnUpdate(UpdateEventArgs& e)
     m_swapChain->WaitForSwapChain();
 
     UpdateImageBasedLighting();
+    UpdatePhysicalSkyEnvironment();
 
     // Update Camera
     float speedMultiplier = m_cameraSpeed * (m_shift ? 4.0f : 1.0f);
@@ -1363,6 +1439,9 @@ void Ocean::BindPathTracingResources(CommandList& commandList, const std::shared
     // The importance map, all mips.
     commandList.SetShaderResourceView(PtDebugRoot::EnvImportance, 0, m_envImportance,
         D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+    // SKY-4b: T from the camera's height towards the sun (used only while "Physical sky" is on, see CameraAltitude).
+    commandList.SetShaderResourceView(PtDebugRoot::TransmittanceLut, 0, m_skyTransmittanceLut,
+        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
 
     // Slot i of both tables = the vertex / index buffer of InstanceID i (m_rtInstanceTable order). The table is copied
     // whole, so every unused slot gets the null view. Views are made per frame: cheap for a handful of instances, and
@@ -1486,8 +1565,14 @@ void Ocean::GetPtSunConstants(float sun[8]) const
     // L = E / Ω: the irradiance E facing the sun, spread over the disk.
     const float scale = (m_ptSunEnabled && solidAngle > 0.0f) ? m_ptSunIrradiance / solidAngle : 0.0f;
     const XMFLOAT4& color = m_directionalLights[0].color;
+    // SKY-4b: [7] = the camera's height in km while "Physical sky" is on (the path tracer then dims the sun by the
+    // air's T from there, like the raster sun disk), −1 with the HDR sky (no atmosphere: T = 1). In the snapshot too,
+    // so ticking "Physical sky" or changing height restarts the average.
+    XMFLOAT3 cameraPosition;
+    XMStoreFloat3(&cameraPosition, m_camera.GetTranslation());
+    const float cameraAltitude = m_physicalSky ? std::max(cameraPosition.y, 0.0f) * 0.001f : -1.0f; // metres to km
     const float values[8] = { toSun.x, toSun.y, toSun.z, cosThetaMax,
-        color.x * scale, color.y * scale, color.z * scale, 0.0f };
+        color.x * scale, color.y * scale, color.z * scale, cameraAltitude };
     std::copy(values, values + 8, sun);
 }
 
@@ -1778,6 +1863,56 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
                 commandList.SetCompute32BitConstants(SkyViewRoot::Constants, skyViewConstants);
                 commandList.Dispatch((g_skyViewLutWidth + 7) / 8, (g_skyViewLutHeight + 7) / 8, 1);
             });
+
+        // SKY-4: bake the sky view LUT into the panorama, but only once its inputs (sun direction + illuminance, the
+        // camera's height in 50 m steps) stayed the same for g_skyPanoramaStableFrames frames, or sky_panorama.hlsl was
+        // saved. The next frame's UpdatePhysicalSkyEnvironment turns it into the environment (cube, IBL, importance).
+        if (m_physicalSky)
+        {
+            SkyPanoramaKey key = {};
+            for (int i = 0; i < 3; ++i)
+            {
+                key.values[i] = skyViewConstants.sunDirection[i];
+                key.values[3 + i] = skyViewConstants.sunIlluminance[i];
+            }
+            key.values[6] = std::round(skyViewConstants.cameraAltitude * 20.0f); // km × 20 = steps of 50 m
+            if (memcmp(&key, &m_skyPanoramaSeenKey, sizeof(key)) != 0)
+            {
+                m_skyPanoramaSeenKey = key;
+                m_skyPanoramaStableCount = 0;
+            }
+            else if (m_skyPanoramaStableCount < g_skyPanoramaStableFrames)
+            {
+                ++m_skyPanoramaStableCount;
+            }
+
+            const uint64_t panoramaSerial = m_skyPanoramaShader->GetReloadSerial();
+            const bool outdated = !m_physicalSkyEnvironmentActive || panoramaSerial != m_skyPanoramaShaderSerial ||
+                memcmp(&key, &m_skyPanoramaBakedKey, sizeof(key)) != 0;
+            if (outdated && !m_skyPanoramaBakePending && m_skyPanoramaStableCount >= g_skyPanoramaStableFrames)
+            {
+                SkyPanoramaConstants panoramaConstants = {};
+                panoramaConstants.cameraAltitude = skyViewConstants.cameraAltitude;
+                std::copy(skyViewConstants.sunDirection, skyViewConstants.sunDirection + 3, panoramaConstants.sunDirection);
+                const RGTexture skyPanorama = rg.Import("Physical Sky Panorama", m_skyPanorama);
+                rg.AddPass("Physical Sky Panorama")
+                    .Read(skyView, RGAccess::NonPixelShaderRead)
+                    .Write(skyPanorama)
+                    .Execute([this, skyView, skyPanorama, panoramaConstants](RGPassContext& context)
+                    {
+                        CommandList& commandList = context.GetCommandList();
+                        m_skyPanoramaPSO->SetPipelineState(commandList);
+                        commandList.SetUnorderedAccessView(SkyPanoramaRoot::Output, 0, context.GetTexture(skyPanorama), 0);
+                        commandList.SetShaderResourceView(SkyPanoramaRoot::SkyViewLut, 0, context.GetTexture(skyView),
+                            D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                        commandList.SetCompute32BitConstants(SkyPanoramaRoot::Constants, panoramaConstants);
+                        commandList.Dispatch(g_skyPanoramaWidth / 8, g_skyPanoramaHeight / 8, 1);
+                    });
+                m_skyPanoramaBakedKey = key;
+                m_skyPanoramaShaderSerial = panoramaSerial;
+                m_skyPanoramaBakePending = true;
+            }
+        }
     }
 
     // The scene is rendered at the size of the editor's Scene panel. These only live during the frame: the graph
@@ -1918,6 +2053,7 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
             .Read(depth, RGAccess::NonPixelShaderRead)
             .Read(skyboxCubemap, RGAccess::NonPixelShaderRead) // miss = sky (M3 step 1)
             .Read(envImportance, RGAccess::NonPixelShaderRead) // shared root signature has t5
+            .Read(skyTransmittance, RGAccess::NonPixelShaderRead) // and t7 (SKY-4b)
             .Write(ptDebug)
             .SideEffects()
             .Execute([this, ptDebug, depth](RGPassContext& context)
@@ -1951,6 +2087,7 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
             .Read(depth, RGAccess::NonPixelShaderRead) // only because the shared root signature has t1
             .Read(skyboxCubemap, RGAccess::NonPixelShaderRead)
             .Read(envImportance, RGAccess::NonPixelShaderRead)
+            .Read(skyTransmittance, RGAccess::NonPixelShaderRead) // SKY-4b: the sun through the air
             .Write(ptAccumulation) // read-modify-write: UAV
             .SideEffects()
             .Execute([this, ptAccumulation, depth, sampleCount](RGPassContext& context)
@@ -2495,10 +2632,11 @@ void Ocean::DrawPathTracingPanel()
     ImGui::Text("Emissive lights: %u (%u triangles)", m_ptEmissiveLightCount, m_ptEmissiveTriangleCount);
     ImGui::Text("Env importance map: %u x %u, built %u x", g_envImportanceSize, g_envImportanceSize,
         m_envImportanceBuilds);
-    // SKY-3c: the raster background from the sky LUTs (SKY-1 to 3) instead of the HDR skybox. Its sun disk uses the
-    // three sun settings below. The image based lighting (the ocean's reflections) stays the HDR's until SKY-4.
-    ImGui::Checkbox("Physical sky (raster)", &m_physicalSky);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("SKY-3c: the Scene's background from the sky view LUT + the sun disk.");
+    // SKY-3c + 4: the sky from the LUTs (SKY-1 to 3) instead of the HDR file: the raster background + sun disk, and
+    // (SKY-4) the environment = the baked panorama: skybox cube, image based lighting, path tracer + importance map.
+    ImGui::Checkbox("Physical sky", &m_physicalSky);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Off = the HDR file. On = Hillaire's sky for the background, the ocean's reflections and the path tracer.");
+    ImGui::Text("Physical sky bakes: %u", m_skyPanoramaBakes);
     // M3 5d: the sun disk. Direction + color come from the Directional Light panel. Turn it off for a sky HDR that
     // already contains a sun (sky4k has none), or that sun is counted twice.
     ImGui::Checkbox("Sun disk", &m_ptSunEnabled);

@@ -5,6 +5,9 @@
 #ifndef PT_COMMON_HLSLI
 #define PT_COMMON_HLSLI
 
+// SKY-4b: the atmosphere's constants + LUT mappings (BottomRadius, RaySphereIntersect, TransmittanceLutParamsToUv).
+#include "../sky/sky_common.hlsli"
+
 RaytracingAccelerationStructure Scene : register(t0); // the TLAS from M1 (root SRV)
 
 // Per instance (index = InstanceID): its mesh's vertex and index buffer as raw bytes (fixed-size table until M8a's
@@ -44,8 +47,8 @@ cbuffer Constants : register(b0)
     // M3 5d: the sun disk (Path Tracing panel; direction = the Directional Light panel's "Position" seen from the origin).
     float3   SunDirection;      // unit, from a surface TOWARDS the sun's centre
     float    SunCosThetaMax;    // cos of the disk's angular RADIUS θ_max: a direction ω is on the disk if dot(ω, SunDirection) ≥ this
-    float3   SunRadiance;       // L of every direction on the disk = E / Ω (E = irradiance facing the sun); 0 = sun off
-    float    SunPadding;
+    float3   SunRadiance;       // L of every direction on the disk = E / Ω (E = irradiance facing the sun); 0 = sun off. With the physical sky: ABOVE the air (SKY-4b dims it)
+    float    CameraAltitude;    // SKY-4b: the camera's height in km while "Physical sky" is on; −1 = the HDR sky (no air: T = 1)
 };
 
 // M3 4a: every instance that gives off light (built on the CPU each frame, ocean_scene.cpp). NEE picks from this list.
@@ -70,6 +73,11 @@ struct PointLight
     float  padding1;
 };
 StructuredBuffer<PointLight> PointLights : register(t6);
+
+// SKY-4b: SKY-1's transmittance LUT, T from a height (km from the planet's CENTRE) along a direction to the top of the
+// atmosphere; only for rays that don't hit the ground. Read with LinearClampSampler at mip 0.
+Texture2D<float4> TransmittanceLut : register(t7);
+static const float PlanetRadiusOffset = 0.01; // km: never below 10 m, as the sky shaders
 
 // The ray from the camera through point uv of the screen (0…1, y down), in world space. EV's matrices are multiplied
 // as mul(matrix, vector), like ocean_vertex.hlsl.

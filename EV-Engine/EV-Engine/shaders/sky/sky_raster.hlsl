@@ -36,26 +36,7 @@ float3 SampleTransmittanceLut(float viewHeight, float viewZenithCos)
     return TransmittanceLut.SampleLevel(LinearClamp, uv, 0).rgb;
 }
 
-// uv 0 … 1 with the edge texel centres on 0 and 1 (as SkyViewUvToDirection), onto the texture's own 0 … 1.
-float3 SampleSkyViewLut(float2 uv)
-{
-    const float2 size = float2(SkyViewLutSize);
-    const float2 texcoord = (saturate(uv) * (size - 1.0) + 0.5) / size;
-    return SkyViewLut.SampleLevel(LinearClamp, texcoord, 0).rgb;
-}
-
-// (the view's zenith cos, cos φ): φ = the azimuth between the view and the sun measured AROUND up, from the two
-// floor shadows (x, z). Straight up every φ reads the same LUT value, so the length-0 guard can return any cos φ.
-float2 ViewToLutAngles(float3 direction, float3 sunDirection)
-{
-    float height = direction.y;
-    float2 camFloor = direction.xz;
-    float2 sunFloor = sunDirection.xz;
-    float magnitude = length(camFloor) * length(sunFloor);
-    float cosPhi = dot(camFloor, sunFloor) / (magnitude > 0.0001 ? magnitude : 1.0);
-
-    return float2(height, clamp(cosPhi, -1.0, 1.0));
-}
+// ViewToLutAngles + SampleSkyViewLut are in sky_common.hlsli (the SKY-4 panorama bake uses them too).
 
 // The sun disk along direction: inside the cone of radius ρ and not behind the planet, its radiance × T along the view.
 float3 SunDisk(float3 direction, float3 sunDirection, float viewHeight, float viewZenithCos)
@@ -76,6 +57,6 @@ float4 main(SkyRasterPsInput input) : SV_Target
     const float2 angles = ViewToLutAngles(direction, Constants.sunDirection);
     const float2 uv = SkyViewDirectionToUv(angles.x, angles.y, viewHeight);
 
-    const float3 sky = SampleSkyViewLut(uv);
+    const float3 sky = SampleSkyViewLut(SkyViewLut, LinearClamp, uv);
     return float4(sky + SunDisk(direction, Constants.sunDirection, viewHeight, angles.x), 1.0);
 }

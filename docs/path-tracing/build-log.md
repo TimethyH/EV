@@ -2301,3 +2301,148 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
 - **SKY-3c committed + pushed (2026-12-08).** Before the commit: the TEMP round-trip check (`CheckRoundTrip`) and
   the "What Claude added" header list were removed from sky_raster.hlsl, and the comments cut to short headers. DXC is
   clean for sky_raster (ps), sky_raster_vs (vs) and sky_view (cs). `imgui.ini` left out.
+- Check-in (asked at the next session start): context 4/5; spoiler level right (the 🔒 nodes only from fatigue); big
+  picture "we used uv to store a direction before, now we needed to use the stored direction to get the uv" (nearly:
+  the texel's uv encodes a direction, the texel stores that direction's radiance). No format change; straight to SKY-4.
+
+### 2026-12-08 · SKY-4a issued: bake the physical sky into a panorama (laptop)
+- **What:** SKY-4 = the physical sky becomes the ENVIRONMENT, not only the background: the skybox cube, the ocean's
+  image based lighting and the path tracer's sky + importance map. Round 4a bakes the sky view LUT into an
+  equirectangular panorama; 4b (next) dims the path tracer's sun by T (E · T / Ω); then the A/B + furnace checks and the
+  open sun-lit check owed since step 5.
+- **Decision: a panorama, not a cube written directly.** The panorama goes through the SAME path as an HDR file
+  (`PanoToCubemap`, the IBL convolutions, the importance map rebuild), so nothing new in the C++ except the bake pass,
+  and the HDR and physical skies can't drift apart. Cost: one extra resampling (LUT, then panorama, then cube), harmless
+  for a sky this smooth (2048 × 1024 = 0.18° per row, the cube 0.09° per texel).
+- **Decision: no sun disk in the bake.** The path tracer has the sun as its own light (NEE + MIS with the miss branch,
+  5d-2), so a disk in the cube would be counted twice; the raster ocean gets its glints from directional light 0.
+- **Decision: bake on change, debounced.** Inputs = sun direction, sun illuminance, camera height in 50 m steps; a bake
+  only once they stayed the same for 8 frames (dragging the sun would else redo the 4096-sample specular convolution
+  every frame). The raster background (SKY-3c) still follows the sun live. Each bake gives a new cube view, so the
+  path tracer's snapshot resets the accumulation.
+- **Claude's plumbing (uncommitted):** `ocean_scene.cpp/.h`: `SetEnvironment` split into `SetEnvironment` (an HDR file:
+  remembered in `m_hdrPanorama`, built only while the physical sky is off) + `BuildEnvironment(panorama, generateMips)`
+  (the old body; the baked panorama gets `GenerateMips` first) + `UpdatePhysicalSkyEnvironment` (in OnUpdate: Flush the
+  direct queue, then build from the baked panorama; unticking builds the HDR again); pass "Physical Sky Panorama" after
+  "Sky View LUT" (u0 panorama 2048 × 1024 RGBA16F full mips, t0 sky view LUT, b0 altitude + sun direction);
+  checkbox renamed "Physical sky" + "Physical sky bakes" counter + TEMP checkbox "background from the baked cube".
+  Shaders: `ViewToLutAngles` + `SampleSkyViewLut` (now with texture + sampler parameters) moved unchanged from
+  sky_raster.hlsl into sky_common.hlsli; NEW `shaders/sky/sky_panorama.hlsl` with `DirectionToPanoramaUv` (copied from
+  pano_to_cubemap_CS.hlsl main) + TEMP `CheckRoundTrip`. DXC clean (sky_panorama cs, sky_raster ps, sky_view cs).
+  **The developer must VS-build Release once.**
+- **The one TODO(human)** (sky_panorama.hlsl): A `PanoramaUvToDirection` (inverse of u = atan2(−x, −z) / 2π,
+  v = acos(y) / π), B the texel's uv in main (texel centres, NOT the LUT's 0-and-1 rule), C the sky in that direction
+  with the SKY-3 helpers (no disk).
+- **Checkpoint 1** (`CheckRoundTrip = true`, tick "Physical sky", Textures panel "Physical Sky Panorama"): black
+  everywhere (red = u error × 100, green = v error × 100). Careful: the placeholders (uv 0, direction straight up)
+  are ALSO black, so write B first: B + shell A = yellow almost everywhere (both errors above 1 % saturate); A right =
+  black. **Checkpoint 2** (false): the panorama = a stretched sky (blue top half, bright band in the middle row,
+  the glow in the sun's column); the TEMP checkbox flips the background between the LUT pass and the baked cube with no
+  visible change except the sun disk (only the LUT pass draws it); the ocean's reflections turn to the physical sky.
+- **Board:** SKY-4 topic board (node 01a254dd-03b1-741e-9b5d-4cbf714145ed on the SKY hub, board
+  01a254dd-03b1-741e-9b5d-4cbe0a95f073; replaces the hub's placeholder note; study route: SKY-3 done, SKY-4 doing).
+  ③ 4a-1…4a-5 (pipeline code card with stages ①–⑥ + resets; atan2 tool + compass worked example graph; the importance
+  map's convention as the sibling; texel-centre dots; the disk counted twice, bars) + YOUR TURN; ④ NOW, 7 ticks, What I
+  added, code shape, A–C + 🔒 nodes, checkpoints 1 + 2, if-not, mistakes card (empty); ⑤ SKY4.Q1–Q3 + 4.1–4.3, MY
+  ANSWERS, 🔑 key; ⑥ 3 "I can" + "where 4a can bite". Expected values: sky4a_ref.py (session scratchpad).
+
+### 2026-12-08 · SKY-4a DONE: the panorama bake (laptop)
+- **Passed** (uncommitted). Checkpoint 1 black with the bake counter going up (so not the never-baked black);
+  checkpoint 2: the background looks the same from the LUT pass and from the baked cube, minus the sun disk.
+- **The developer's code:** A `PanoramaUvToDirection`: φ = 2πu, θ = πv, height = cos θ, floor shadow = sin θ,
+  returns (−sinθ·sinφ, cosθ, −sinθ·cosφ). B: `(threadID + 0.5) / size` (texel centres) on the first try. C: the
+  SKY-3c chain (viewHeight, `ViewToLutAngles`, `SkyViewDirectionToUv`, `SampleSkyViewLut`) without `SunDisk`, on the
+  first try; the LUT's uv named `skyUv`, which avoids clashing with the panorama's `uv`.
+- **A took 5 tries:** `float cos = cos(θ)` (a variable hiding the function: DXC "called object type 'float' is not a
+  function"); then `floor / cos(phi)` (divided instead of multiplied, 1/0 at u 0.25), sin on z and no minus signs;
+  then the minus signs fixed but sin and cos still on the wrong axes; then correct. What made it click: the rule
+  "**the axis you START on gets the cos, the axis you turn TOWARDS gets the sin**" (φ starts on −z and turns towards
+  −x) + "minus signs belong to the negative axes, not to the angle", explained with an endpoint table (0°/90°/180°/270°:
+  where does the length go?) and the relabelled unit circle. The words "sin side / cos side" alone didn't work.
+- **Board:** new ③ card 4a-7 (three.js 3D view: direction, height, floor shadow, −z/−x parts, φ/θ arcs, uv sliders +
+  3 resets, readout ①–⑥), linked from the A card; ④ all 7 ticks done; the mistakes card filled in; Resume note = 4a done.
+- **Cleanup (Claude):** TODO(human) block + instruction comments removed; TEMP `CheckRoundTrip`, `RoundTripError` and
+  `DirectionToPanoramaUv` removed (checkpoint 1 passed); header comment notes why the sun disk stays out. DXC clean.
+  Still TEMP before the commit: the C++ checkbox "background from the baked cube" (`m_skyCheckBakedBackground`).
+- **Next:** 4b, the path tracer's sun dimmed by the air (E · T / Ω, bind the transmittance LUT to the PT).
+- **Also (2026-12-08, developer's question "will this give us god rays?"):** no; 4b dims the sun uniformly. God rays
+  need in-scattering in the air between camera and surface AND shadows inside that air, which the LUTs assume away.
+  Added as optional **FOG** to plan.md (FOG-r raster froxels + shadow map after SKY-5, FOG-p a path tracer medium with
+  M5); the developer's own raymarched fog from Traverse is the reference (research queued for the dev PC, private
+  notes outside this repo).
+
+### 2026-12-08 · SKY-4b issued: the path tracer's sun through the air (laptop)
+- **What:** `SunRadiance` (E / Ω) is the sun ABOVE the air. With "Physical sky" on, every place the path tracer
+  receives sunlight (miss branch with weight 1, miss branch with MIS, sun NEE) must use SunRadiance × T, T = SKY-1's
+  transmittance from the camera's height towards the sun (0 below the horizon). Same idea as 3c's `SunDisk`.
+- **Decision: one T per frame,** from the camera's height along the sun's centre direction. EV's scenes span metres,
+  the air's scale height is 8 km, and the disk is 0.27° wide, so T is the same for every hit (< 1 % at a 5° sun for
+  tens of metres). Pdfs and MIS weights don't change: T dims the light, it doesn't change the disk's solid angle.
+- **Decision: the HDR sky keeps T = 1** (`CameraAltitude = −1`), so every earlier A/B with the HDR sky stays valid.
+- **Claude's plumbing (uncommitted):** `ocean_scene.cpp`: `PtDebugRoot::TransmittanceLut` (t7, descriptor table; the
+  signature now uses 63 of 64 DWORDs), bound in `BindPathTracingResources`, read by the "PT Debug" + "Path Tracer"
+  passes; `GetPtSunConstants` [7] = the camera's height in km while "Physical sky" is on, else −1 (also in the
+  snapshot, so ticking "Physical sky" restarts the average). `pt_common.hlsli`: includes `../sky/sky_common.hlsli`,
+  `TransmittanceLut` (t7), `PlanetRadiusOffset`, `SunPadding` renamed `CameraAltitude` (first `SunAltitude`; renamed after the developer asked why it's called that when it's the camera's height). `path_tracer.hlsl`: shell
+  `SunTransmittance()` (returns 1) + TEMP `CheckSunTransmittance` (checkpoint 1: every pixel = T). DXC clean
+  (path_tracer, pt_debug, env_importance, env_importance_mips). **The developer must VS-build Release.**
+- **The one TODO(human)** (path_tracer.hlsl): A `SunTransmittance()` (HDR case, height from the centre + zenith
+  cos, planet test, LUT lookup); B the dimmed sun in main's three places, pdfs unchanged.
+- **Checkpoint 1** (flat color, Texture Viewer "PT Accumulation", camera ≤ 10 m; fine integral of the SKY-1 medium,
+  sky4b_ref.py in the session scratchpad): sun 90° (0.9405, 0.8678, 0.7626), 30° (0.8850, 0.7541, 0.5827),
+  10° (0.7133, 0.4598, 0.2221), 5° (0.5442, 0.2499, 0.0639), 0.5° (0.1680, 0.0220, 0.0003), 1° below 0, Physical sky
+  off (1, 1, 1). Camera 1 km, 30°: (0.8998, 0.7779, 0.6233). **Checkpoint 2:** orange sunlight at 5°, PT disk color =
+  raster disk color, Physical sky off = the image from before 4b; then Claude's A/B (UseSunNee) + furnace.
+- **Board:** SKY-4 board, ③ 4b at x 2625 (4b-1 what, the sun-through-the-air code card with stages ①–⑥ + resets,
+  4b-2 tool + tinted-window bars, 4b-3 sibling table vs SunDisk, 4b-4 where sunlight arrives + figure, continued
+  section: 4b-5 numbers table + graph, YOUR TURN), ④ 4b at x 3685 (NOW, 5 ticks, what I added, code shape, A + B with
+  🔒 nodes, checkpoints 1 + 2, if-not, mistakes); ⑤ SKY4.Q4 + SKY4.4 (answers on the key board); ⑥ 2 "I can" + "where
+  4b can bite". 4a's ④ column renamed "(done)".
+
+### 2026-12-08 · SKY-4b DONE: the path tracer's sun through the air (laptop)
+- **Result:** checkpoint 1 (flat T matched the expected numbers at 30°, 5°, below the horizon and with Physical sky off)
+  and checkpoint 2 (orange sunlight at a low sun, PT sun matches the raster disk) passed; review passed after 2 rounds.
+- **The developer's code:** `SunTransmittance()` (HDR case returns 1; height from the planet's centre; zenith cos =
+  `dot(SunDirection, normalize(camera))`; planet test with `RaySphereIntersect`; `SampleLevel(…, 0).rgb` on the LUT)
+  and `float3 transmittedSun = SunTransmittance() * SunRadiance;` once before the bounce loop, used in the miss branch
+  (weight 1 and MIS) and in sun NEE.
+- **Review findings, fixed by the developer:** a leftover `zenith = cos(camHeight)` (a height is not an angle);
+  `Sample` in a compute shader (no derivatives, so `SampleLevel`); a float4 into a float3 (truncation warning, so
+  `.rgb`); `SunRadiance = SunRadiance * T` (DXC "cannot assign to variable … with const-qualified type": cbuffer
+  values are read-only, so a local).
+- **Trap found while testing:** the PT accumulation was black in every setting because the ocean-only scene has no
+  TLAS (the ocean isn't in it until M5), so the Path Tracer pass is skipped without a message. With a mesh loaded it
+  worked. Noted on the board's if-not card; a "PT skipped (no TLAS)" hint in the panel would be a small fix.
+- **Verification by construction:** white furnace unchanged (the sun branches are off there); the UseSunNee A/B holds
+  because all three sun places use the same `transmittedSun` and no pdf changed.
+- **Verification run (Claude, while the developer was away):** chess model (`assets/chess`, scale 18, z 11) on the
+  ocean, Physical sky on, Release build, sun = Light Parameters "Position" (300, y, −300).
+  - Sunset series (screen mean of a lit patch, 0–255): 30° (157, 153, 149) white; 10° (122, 110, 96); 5° (102, 81, 61);
+    2° (80, 51, 36) orange; −1° (21, 17, 20) skylight only, no direct sun. Blue falls first, as the T table predicts.
+  - UseSunNee A/B at 10°: with the real 0.27° disk, NEE off is still speckled at 32k spp (a BSDF ray almost never
+    finds the disk) and the tonemapper clips the specks, so a screen mean can't compare. Same code with a 5° disk:
+    NEE on (123.9, 110.8, 96.1) vs off (123.4, 110.5, 96.0) on the pieces, (131.8, 117.2, 102.3) vs (131.1, 116.7,
+    102.1) on the board, sky identical: **pass** (≤ 0.4 / 255). The fixed irradiance keeps the 5° result equal to the
+    0.27° one (122.3, 109.8, 95.7). `UseSunNee` restored to true, EV closed, imgui.ini restored.
+  - **New finding, not from 4b: NaN pixels with a sun at or below the horizon.** Captures hold rgba (0, 0, 0, 0)
+    pixels (NaN after the swapchain write): PT at −1°: 128 (a run along the horizon row + spots on the pieces), at 2°: 3,
+    at 5°/10°/30°: 0. The RASTER view at −1° has them too (327: ocean sparkles near the horizon + the pieces). Below the
+    horizon `SunTransmittance` returns exactly 0, and both views share the baked sky (panorama, cube, IBL), so the
+    likely source is upstream: NaN texels in the sky view LUT or the panorama near the horizon when the sun is low.
+    Left for the developer to find (a small debug round before or with SKY-5).
+  - **Screenshots:** `Resources/Screenshots/PathTracing/Sky/` `sky4b_pt_sun30deg`, `_sun10deg`, `_sun5deg`, `_sun2deg`,
+    `_sun_minus1deg`, `sky4b_pt_sunset_strip` (the five side by side), `sky4b_pt_sun_nee_on_off_0.27deg`,
+    `sky4b_pt_sun10deg_5degdisk_nee_on` / `_off`, `sky4b_raster_sun_minus1deg_nan` (laptop `C:\Projects\DX12\Resources`).
+- **Cleanup (Claude):** TODO(human) + instruction comments removed, TEMP `CheckSunTransmittance` removed, short headers
+  kept. DXC clean (path_tracer, pt_debug, env_importance, env_importance_mips). Still TEMP before the commit: the C++
+  checkbox "background from the baked cube" (`m_skyCheckBakedBackground`).
+- **Board:** ④ 4b ticks done, NOW note = done, mistakes card filled (moved below the if-not card), Resume note = 4b done.
+- **Next:** SKY-5, aerial perspective (the air between the camera and a surface), then optional FOG ("now or skip?").
+
+### 2026-12-08 · SKY-4a + 4b committed; the NaN debug round goes first (laptop)
+- TEMP checkbox "background from the baked cube" (`m_skyCheckBakedBackground`) removed (Claude; checkpoint 2 of 4a
+  passed long ago), comments checked, 4a + 4b committed + pushed without `imgui.ini`. **The developer must VS-build**
+  (the checkbox removal touches `ocean_scene.h/.cpp`).
+- **Order (developer's choice):** first a debug round on the NaN pixels at a sun ≤ 2° (found in the 4b verification
+  run), then SKY-5. Why first: SKY-5's aerial perspective reads the same LUTs at near-horizon directions, exactly
+  where the distant ocean is, so NaNs there would spread into its froxels.

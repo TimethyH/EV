@@ -51,6 +51,28 @@ float3 EnvironmentRadiance(float3 direction)
     return SkyRadiance(direction);
 }
 
+// SKY-4b: the share of the sun's light (rgb, 0 … 1) that crosses the air from the top of the atmosphere down to the
+// camera's height, along the sun's centre direction (SKY-1's LUT; 0 below the horizon, 1 with the HDR sky). One value
+// for the whole scene: EV's scenes span metres, the air's scale height is 8 km.
+float3 SunTransmittance()
+{
+    if (CameraAltitude < 0.0)
+        return float3(1.0, 1.0, 1.0);
+
+    float camHeight = BottomRadius + max(CameraAltitude, PlanetRadiusOffset);
+    float3 camera = float3(0.0, camHeight, 0.0);
+	
+    float cosZenith = dot(SunDirection, normalize(camera));
+    if (RaySphereIntersect(camera, SunDirection, float3(0.0, 0.0, 0.0), BottomRadius).x > 0)
+    {
+        return float3(0.0, 0.0, 0.0);
+    }
+    float2 uv = TransmittanceLutParamsToUv(camHeight, cosZenith);
+    float3 transmittance = TransmittanceLut.SampleLevel(LinearClampSampler, uv, 0).rgb;
+
+    return transmittance;
+}
+
 // MIS weight (4d) of a sample taken with strategy A when strategy B could have made the same light path (Veach's power
 // heuristic, β = 2). pdfA, pdfB: both per solid angle, for the SAME direction; (x, 0) gives 1, (0, 0) gives 0.
 float PowerHeuristic(float pdfA, float pdfB)
@@ -88,6 +110,9 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
     // Follow the path backwards from the camera. A miss = the sky lights it (weighted by what the bounces let through);
     // a hit = Lambert with cosine sampling, where f·cos/pdf = (ρ/π)·cos / (cos/π) = ρ. Paths that don't escape within
     // MaxBounces add nothing (slightly too dark; Russian roulette in step 7).
+    // SKY-4b: the sun as the scene receives it, for all three places that add sunlight (pdfs unchanged: T dims the
+    // light, not the disk).
+    float3 transmittedSun = SunTransmittance() * SunRadiance;
     for (uint bounce = 0; bounce < MaxBounces; ++bounce)
     {
         HitInfo info = TraceScene(ray);
@@ -113,12 +138,12 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
             {
                 if (bounce == 0 || !UseSunNee)
                 {
-                    radiance += throughput * SunRadiance;
+                    radiance += throughput * transmittedSun;
                 }
-				else
-				{
-	                float powerHeuristic = PowerHeuristic(bsdfPdf, 1.0 / ((2.0 * Pi) * (1.0 - SunCosThetaMax)) );
-                    radiance += throughput * SunRadiance * powerHeuristic;
+                else
+                {
+                    float powerHeuristic = PowerHeuristic(bsdfPdf, 1.0 / ((2.0 * Pi) * (1.0 - SunCosThetaMax)));
+                    radiance += throughput * transmittedSun * powerHeuristic;
                 }
             }
 
@@ -140,7 +165,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                 if (UseNee)
                 {
                     float weight = 1;
-                    if(bounce > 0)
+                    if (bounce > 0)
                     {
                         // light pdf = how likely NEE would have picked THIS point, per solid angle (t = distance)
                         float pdfArea = EmissivePdfArea(info.instanceID, info.primitiveIndex);
@@ -159,7 +184,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
             // NEE: one light point per hit. f = albedo/π of THIS surface, so it uses the throughput before the albedo
             // multiply below; cosLight / d² turns the area pdf into a solid-angle one. cosLight ≤ 0 = behind the light.
             // × the MIS weight: NEE's share of this path (neeBsdfPdf = the cosine pdf of the direction to the light).
-            if (UseNee && EmissiveLightCount > 0 && !WhiteFurnace )
+            if (UseNee && EmissiveLightCount > 0 && !WhiteFurnace)
             {
                 LightSample lightSample = SampleEmissiveLight(rng);
                 float3 direction = lightSample.position - surface.position;
@@ -170,7 +195,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                 if (cosSurface > 0 && cosLight > 0 && IsVisible(OffsetRay(surface.position, surface.geometricNormal), lightSample.position))
                 {
                     
-                    float neeBsdfPdf = cosSurface / Pi; 
+                    float neeBsdfPdf = cosSurface / Pi;
                     float lightPdf = (sqLength * lightSample.pdfArea) / cosLight;
                     float powerHeuristicWeight = PowerHeuristic(lightPdf, neeBsdfPdf);
                     radiance += throughput * (albedo / Pi) * lightSample.emission * cosSurface * cosLight / (sqLength * lightSample.pdfArea) * powerHeuristicWeight;
@@ -203,7 +228,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                 if (validPdf && cosSurface > 0 && IsVisibleDirection(OffsetRay(surface.position, surface.geometricNormal), sunSample.direction))
                 {
                     float3 f = albedo / Pi;
-                    float3 L = SunRadiance;
+                    float3 L = transmittedSun;
                     float3 sunEstimate = f * L * cosSurface / sunSample.pdf;
                     float powerHeuristic = PowerHeuristic(1.0 / ((2.0 * Pi) * (1.0 - SunCosThetaMax)), cosSurface / Pi);
                     radiance += throughput * sunEstimate * powerHeuristic;
@@ -242,7 +267,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
             
             // Remembered for the next hit: if this ray finds a lamp, its MIS weight needs this pdf.
             float cosNewSurface = dot(surface.shadingNormal, ray.Direction);
-            bsdfPdf = cosNewSurface / Pi; 
+            bsdfPdf = cosNewSurface / Pi;
         }
         
 

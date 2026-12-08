@@ -130,8 +130,13 @@ public:
 	void LoadOceanPresets();
 	void SaveOceanPresets();
 
-	// Build the skybox cubemap and image based lighting from an HDR panorama.
+	// An HDR panorama (start-up, or dropped into the editor) becomes the environment, unless the physical sky is it.
 	void SetEnvironment(const std::shared_ptr<Texture>& panorama);
+	// Build the skybox cubemap, image based lighting and (next frame) the importance map from a panorama.
+	// generateMips: fill its mip chain first (the baked physical sky; HDR files are loaded with mips).
+	void BuildEnvironment(const std::shared_ptr<Texture>& panorama, bool generateMips);
+	// SKY-4: a finished bake becomes the environment; unticking "Physical sky" brings the HDR file back.
+	void UpdatePhysicalSkyEnvironment();
 	// Compute the BRDF lookup table of the image based lighting.
 	void CreateBRDFLUT();
 	// The image based lighting is computed once per environment. Compute it again when one of its shaders was hot reloaded.
@@ -352,14 +357,27 @@ private:
 	std::shared_ptr<OceanCompute> m_skyViewPSO;             // sky_view.hlsl (SKY-3), run every frame
 	std::shared_ptr<EV::Shader>   m_skyViewShader;
 	std::shared_ptr<EV::Texture>  m_skyViewLut;             // SKY-3: 192 × 108 RGBA32F, x = azimuth from the sun, y = view zenith
+	// SKY-4: the physical sky baked into a panorama (sky_panorama.hlsl), then BuildEnvironment like an HDR file.
+	std::shared_ptr<OceanCompute> m_skyPanoramaPSO;
+	std::shared_ptr<EV::Shader>   m_skyPanoramaShader;
+	std::shared_ptr<EV::Texture>  m_skyPanorama;            // 2048 × 1024 RGBA16F, full mip chain, equirectangular
+	std::shared_ptr<EV::Texture>  m_hdrPanorama;            // the last HDR file, back when "Physical sky" is unticked
+	struct SkyPanoramaKey { float values[7]; };             // sun direction, sun illuminance, camera height step
+	SkyPanoramaKey m_skyPanoramaSeenKey = {};               // last frame's inputs
+	SkyPanoramaKey m_skyPanoramaBakedKey = {};              // the inputs of the panorama that was baked last
+	uint32_t m_skyPanoramaStableCount = 0;                  // frames the inputs stayed the same
+	uint64_t m_skyPanoramaShaderSerial = 0;                 // reload serial at the last bake
+	bool     m_skyPanoramaBakePending = false;              // baked this frame, becomes the environment next frame
+	bool     m_physicalSkyEnvironmentActive = false;        // the cube / IBL / importance map are the physical sky's
+	uint32_t m_skyPanoramaBakes = 0;                        // panel counter
 	// SKY-3c: the raster sky from the sky view LUT (sky_raster_vs.hlsl + sky_raster.hlsl, hot reload), drawn instead of
-	// the skybox cube while m_physicalSky is on. The image based lighting stays the HDR skybox's until SKY-4.
+	// the skybox cube while m_physicalSky is on (SKY-4: the environment cube is the physical sky's then too).
 	std::shared_ptr<EV::Shader>              m_skyRasterVS;
 	std::shared_ptr<EV::Shader>              m_skyRasterPS;
 	std::shared_ptr<EV::PipelineShaders>     m_skyRasterShaders; // creates the pipeline state again after a reload
 	std::shared_ptr<EV::RootSignature>       m_skyRasterRootSignature;
 	std::shared_ptr<EV::PipelineStateObject> m_skyRasterPSO;
-	bool m_physicalSky = false; // Path Tracing panel, "Physical sky (raster)"
+	bool m_physicalSky = false; // Path Tracing panel, "Physical sky"
 	void CreateSkyRasterPipelineState();
 
 	// Everything the path tracer's image depends on, as of the last frame (M3 step 2b). A difference = start over.

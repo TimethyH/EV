@@ -188,4 +188,27 @@ float2 SkyViewDirectionToUv(float viewZenithCos, float cosPhi, float viewHeight)
     return float2(u, v);
 }
 
+// SKY-3c (moved here in SKY-4, the panorama bake uses it too): (the view's zenith cos, cos φ). φ = the azimuth between
+// the view and the sun measured AROUND up, from the two floor shadows (x, z). Straight up every φ reads the same LUT
+// value, so the length-0 guard can return any cos φ.
+float2 ViewToLutAngles(float3 direction, float3 sunDirection)
+{
+    float height = direction.y;
+    float2 camFloor = direction.xz;
+    float2 sunFloor = sunDirection.xz;
+    float magnitude = length(camFloor) * length(sunFloor);
+    float cosPhi = dot(camFloor, sunFloor) / (magnitude > 0.0001 ? magnitude : 1.0);
+
+    return float2(height, clamp(cosPhi, -1.0, 1.0));
+}
+
+// SKY-3c (moved here in SKY-4): read the sky view LUT at uv 0 … 1 with the edge texel centres on 0 and 1 (as
+// SkyViewUvToDirection), remapped onto the texture's own 0 … 1.
+float3 SampleSkyViewLut(Texture2D<float4> skyViewLut, SamplerState linearClamp, float2 uv)
+{
+    const float2 size = float2(SkyViewLutSize);
+    const float2 texcoord = (saturate(uv) * (size - 1.0) + 0.5) / size;
+    return skyViewLut.SampleLevel(linearClamp, texcoord, 0).rgb;
+}
+
 #endif // SKY_COMMON_HLSLI

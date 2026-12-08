@@ -15,6 +15,10 @@ EV is a DX12 C++ engine (static lib `EV-Engine`) with apps on top (`OceanRendere
   tools and a deep link shown beside it (board + 1–3 line code comment); rule, formula and code folded as ONE card in a
   "🔒 When stuck · <letter>" node per blank (v1.2, 2026-12-07). Stuck: one guiding question, then the line + why. Review: the
   line + why it's wrong, the developer fixes it. After each review: 3 check-in questions to keep tuning the format.
+  v1.5 (2026-12-08): rounds side by side, interleaved: ③ 4a math, ④ 4a task, ③ 4b math, ④ 4b task, …; card n of
+  each round on the same row; finished rounds stay; ⑤ ⑥ move right of the last round.
+  v1.7 (2026-12-08): the developer's checkpoints are quick visual checks; no TEMP debug views or tables of numbers to
+  compare (Claude checks numbers itself during verification).
 - After a review passes, Claude removes the `TODO(human)` line and instruction-only comments (explanations stay).
 - **Before every commit/push**: comments of finished tasks are cut to a minimum (short headers, one-liners for
   non-obvious lines; the explanations live on the Patroni boards + `knowledge.md`), and temp checkpoint lines, debug
@@ -58,7 +62,12 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   writes the finished Ψ_ms. **SKY-2 done** (2c: ground bounce + Ψ_ms, `GroundAlbedo` in sky_common.hlsli).
   **SKY-3a + 3b done** (2026-12-08, pushed): `shaders/sky/sky_view.hlsl` (texel to direction + the march, the sky's
   radiance per texel) + C++ pass "Sky View LUT" (every frame) in `ocean_scene.cpp`. **SKY-3c done** (2026-12-08, pushed): `sky_raster_vs.hlsl` + `sky_raster.hlsl` + pass "Physical Sky" (Path
-  Tracing panel checkbox "Physical sky (raster)"). Next: SKY-4 (the ocean's lighting from the LUTs).
+  Tracing panel checkbox "Physical sky (raster)"). **SKY-4a + 4b done** (2026-12-08, pushed): pass "Physical Sky
+  Panorama" + `BuildEnvironment` split (C++), the developer's `shaders/sky/sky_panorama.hlsl`; transmittance LUT bound
+  to the PT (t7, `CameraAltitude`), the developer's `SunTransmittance` + `transmittedSun` in
+  `shaders/raytracing/path_tracer.hlsl`. **Next: a NaN debug round** (NaN pixels with a sun ≤ 2°, raster + PT, likely
+  the sky view LUT / panorama near the horizon; developer's choice 2026-12-08: before SKY-5), then SKY-5 (aerial
+  perspective). Note: an ocean-only scene has no TLAS, so the PT pass is skipped (black accumulation).
   Resume point: last build-log entry + the SKY-3 board under the SKY course hub on Patroni
   (under the practice board).
 

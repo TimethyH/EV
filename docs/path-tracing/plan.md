@@ -175,6 +175,18 @@ After SKY: back to M3, then S0 task 1, then step 6, then 6b, then 7.
 | SKY-5 | Aerial perspective 32³ froxels on the raster ocean (PT: none at first) | Distant ocean hazes blue |
 | SKY-6 | Time of day + sanity check vs Mitsuba `sunsky` (after S0 task 5) | High-sun colors within the expected range |
 
+**Optional FOG: volumetric fog + god rays (added 2026-12-08, developer's request; ask "now or skip?" after SKY-5,
+and again for the path tracer part after M5).** The SKY LUTs assume nothing in the scene shadows the air, so they
+can't make light shafts; at EV's metre scale clear air is too thin to show them anyway, so this is a local fog/haze
+medium. Two parts:
+- **FOG-r (raster):** a froxel volume (like SKY-5's aerial perspective) with in-scattering per froxel, shadowed by the
+  sun's shadow map, integrated front to back and applied to the scene. Reuses SKY-1's medium (σs, σt, density
+  profile), SKY-3's phase functions and the transmittance march.
+- **FOG-p (path tracer):** the fog as a participating medium the path tracer samples (free-flight distance, a shadow
+  ray towards the sun at the scatter point, MIS with the surface hit), sharing M5's water medium sampling. God rays
+  come out by themselves; underwater shafts come with M5.
+- Reference: the developer's own raymarched volumetric fog from Traverse (private; notes outside this repo).
+
 ## GI techniques track (added 2026-11-22)
 
 Goal: build several real-time global illumination (GI) techniques yourself, understand how each works, and compare

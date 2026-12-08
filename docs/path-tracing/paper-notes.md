@@ -129,6 +129,8 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
 | 2026-11-22 | Reprojection texture shared by all temporal passes | Same history decisions for every technique → fair comparison |
 | 2026-11-30 | Ocean postponed until before M5; test scenes (Cornell, Sponza) first | The developer wanted rendered, checkable output first |
 | 2026-12-02 | Two GI swap slots (bounce-1 source + path terminator), proposed | Screen-space RC and ReSTIR GI aren't queryable caches |
+| 2026-12-08 | SKY-4a: the Hillaire sky baked into an equirect panorama, then the HDR path (cube, IBL, importance map); no sun disk in the bake; debounced (8 still frames) | One environment path for both skies, so they can't drift apart; the sun is its own light with NEE + MIS, so a baked disk would count it twice; the specular convolution is too costly per frame |
+| 2026-12-08 | SKY-4b: the PT's sun = E/Ω × T, ONE T per frame (camera height, sun's centre direction); pdfs + MIS weights unchanged; HDR sky keeps T = 1 | Scenes span metres, the air's scale height is 8 km, so T is the same for every hit (< 1 % at a 5° sun); T dims the light but not the disk's solid angle; earlier HDR A/Bs stay valid |
 
 ## 4. Events and timeline (short)
 
@@ -170,6 +172,17 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
   swapped, cos of a length, sin² instead of sin; caught by the θ = 0 and θ = 60° checks. (build log 2026-12-08)
 - Teaching format v1.4 (SKY-3a): text-only derivation steps lost the developer; a tool card with a worked example on
   other numbers + one interactive figure per derivation stage made it click ("a breakthrough"). (build log 2026-12-08)
+- Splitting an angle into axes (SKY-4a, uv to direction): 5 tries; divided by cos instead of multiplying, sin and cos
+  on the wrong axes (the textbook circle starts on +x, PanoToCubemap's starts on −z), minus signs lost. What fixed it:
+  one rule, **the axis you start on gets the cos, the axis you turn towards gets the sin; negative axes get the minus**,
+  plus an endpoint table (0°/90°/180°/270°). The φ = 90° check catches all three at once (the whole length lands on
+  one axis). A round-trip error image (× 100) then confirmed it, with a bake counter to rule out "black = never ran".
+  (build log 2026-12-08)
+- Shader rules met in SKY-4b: cbuffer values are read-only (DXC "const-qualified type"), so a scaled light goes in a
+  local; compute shaders have no derivatives, so `SampleLevel(…, 0)`. A test trap: an ocean-only scene has no TLAS and
+  the path tracer pass is skipped without a message, so "black whatever I do" was the scene, not the code. A flat
+  debug color (every pixel = T) compared with precomputed numbers checked the new term before it touched the lighting.
+  The developer also caught a misleading name (`SunAltitude` held the camera's height). (build log 2026-12-08)
 - To add when each milestone ends: the Patroni "Where I struggled" cards.
 
 ## 6. Figures already captured
@@ -180,6 +193,7 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
 | `Resources/Screenshots/cornell_onesided_compare.png`, `cornell_ceiling_before_after.png` | NEE vs BSDF-only; one-sided vs two-sided emitters | M3 4c+ |
 | `T:\Projects\DX12\Resources\Screenshots\PathTracing\Cornell\cornell_mis_compare.png` (+ `_85spp`, `_24kspp`, `_sky`) | MIS vs BSDF-only at low and high spp | M3 4d |
 | `Resources/Screenshots/PathTracing/Sun/cornell_sun_nee_0.27deg`, `_5deg`, `cornell_sun_mis_20deg_nee_on`, `_bsdf_only` | Sun as a cone light: disk size changes shadow softness, not brightness (f·L·cos/p = f·E·cos); sun NEE + MIS vs BSDF-only agree within 0.15/255 at 20° (build log 2026-12-06 5d-2b) | M3 5d |
+| `Resources/Screenshots/PathTracing/Sky/sky4b_pt_sunset_strip` (+ the five `sky4b_pt_sun*deg`; laptop) | The PT sun through the air: white at 30°, orange at 2°, skylight only below the horizon; blue falls first (SKY-4b, build log 2026-12-08) | SKY-4b |
 | `Resources/Screenshots/PathTracing/PointLights/cornell_point_I0.05_d0.25`, `_I0.2_d0.5` | Inverse square: same I/d² → same spot centre (136 vs 140 /255), the far light spreads wider (build log 2026-12-06 5d-3) | M3 5d-3 |
 
 Tip for later figures: save the `.evscene` + seed next to each screenshot (or the EXR dump from M7 on), so the
