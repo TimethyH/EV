@@ -44,6 +44,13 @@ static const uint MultiScatLutSize = 32;
 // 192 × 108 as in [H] §5.3; must match ocean_scene.cpp.
 static const uint2 SkyViewLutSize = uint2(192, 108);
 
+// The aerial perspective volume (SKY-5): x, y = the screen in 32 × 32 froxels, z = 32 distance slices from the camera.
+// Slice count as [H]'s code (RenderSkyRayMarching.hlsl AP_SLICE_COUNT = 32); must match ocean_scene.cpp.
+static const uint3 AerialPerspectiveSize = uint3(32, 32, 32);
+// km of (scaled) distance per slice unit: distance = slice × this. [H] AP_KM_PER_SLICE = 4 (a 128 km reach). EV: 1,
+// because EV's scene ends at ~1 km × the distance scale (the panel's slider, at most 32), so 32 km is enough.
+static const float AerialPerspectiveKmPerSlice = 1.0;
+
 static const float SkyPi = 3.14159265358979; // own name: pt_common.hlsli already has Pi, and SKY-5 includes both
 
 // What the air does at one height. Everything per km of path.

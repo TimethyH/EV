@@ -379,6 +379,18 @@ private:
 	std::shared_ptr<EV::PipelineStateObject> m_skyRasterPSO;
 	bool m_physicalSky = false; // Path Tracing panel, "Physical sky"
 	void CreateSkyRasterPipelineState();
+	// SKY-5: aerial perspective. A 32³ froxel volume in front of the camera (sky_aerial_perspective.hlsl, every frame),
+	// put on top of the raster image by a full-screen pass (sky_raster_vs.hlsl + sky_aerial_apply.hlsl, hot reload).
+	std::shared_ptr<OceanCompute>            m_skyAerialPerspectivePSO;
+	std::shared_ptr<EV::Shader>              m_skyAerialPerspectiveShader;
+	std::shared_ptr<EV::Texture>             m_skyAerialPerspective;     // 32 × 32 × 32 RGBA16F: rgb = haze, a = 1 − mean T
+	std::shared_ptr<EV::Shader>              m_skyAerialApplyPS;
+	std::shared_ptr<EV::PipelineShaders>     m_skyAerialApplyShaders;    // creates the pipeline state again after a reload
+	std::shared_ptr<EV::RootSignature>       m_skyAerialApplyRootSignature;
+	std::shared_ptr<EV::PipelineStateObject> m_skyAerialApplyPSO;
+	bool  m_skyAerialPerspectiveEnabled = true; // Path Tracing panel, "Aerial perspective" (only with "Physical sky")
+	float m_skyAerialDistanceScale = 1.0f;      // the scene read as this many times bigger: 1 = real air
+	void CreateSkyAerialApplyPipelineState();
 
 	// Everything the path tracer's image depends on, as of the last frame (M3 step 2b). A difference = start over.
 	struct PtSceneSnapshot

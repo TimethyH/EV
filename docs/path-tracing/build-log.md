@@ -2429,7 +2429,8 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
     at 5°/10°/30°: 0. The RASTER view at −1° has them too (327: ocean sparkles near the horizon + the pieces). Below the
     horizon `SunTransmittance` returns exactly 0, and both views share the baked sky (panorama, cube, IBL), so the
     likely source is upstream: NaN texels in the sky view LUT or the panorama near the horizon when the sun is low.
-    Left for the developer to find (a small debug round before or with SKY-5).
+    Left for the developer to find (a small debug round before or with SKY-5). **Corrected in SKY-4c: not NaN**, these
+    are finite, very dark pixels that round to 0 in 8 bits (see "SKY-4c resolved").
   - **Screenshots:** `Resources/Screenshots/PathTracing/Sky/` `sky4b_pt_sun30deg`, `_sun10deg`, `_sun5deg`, `_sun2deg`,
     `_sun_minus1deg`, `sky4b_pt_sunset_strip` (the five side by side), `sky4b_pt_sun_nee_on_off_0.27deg`,
     `sky4b_pt_sun10deg_5degdisk_nee_on` / `_off`, `sky4b_raster_sun_minus1deg_nan` (laptop `C:\Projects\DX12\Resources`).
@@ -2446,3 +2447,129 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
 - **Order (developer's choice):** first a debug round on the NaN pixels at a sun ≤ 2° (found in the 4b verification
   run), then SKY-5. Why first: SKY-5's aerial perspective reads the same LUTs at near-horizon directions, exactly
   where the distant ocean is, so NaNs there would spread into its froxels.
+
+### 2026-12-08 · SKY-4c issued: the NaN hunt (laptop)
+- **What:** find where the NaN (black) pixels at a sun ≤ 2° are born and fix that line. Method = bisection with a
+  probe over the chain ① transmittance LUT, ② multi-scat LUT, ③ sky view LUT, ④ panorama, ⑤ mips + cube + IBL +
+  importance (C++ / build-time shaders), ⑥ shading. ①–④ hot reload, so ④ is the cheap first split.
+- **Claude's static read (no answer given to the developer):** in exact math none of the four sky shaders can make a
+  NaN (every `sqrt` gets `max(0, …)`/`saturate`, `acos`/`asin` inputs are clamped or in range, σt > 0 at every
+  height, the Mie phase base ≥ (1 − g)² > 0). `GenerateMips` is the stock 2×2 box filter. So the suspect is float
+  rounding at a range edge, or stage ⑤; the hunt will tell.
+- **The one TODO(human)** (sky_common.hlsli): A `MarkNan(float3)` (TEMP probe: NaN / ∞ in any channel becomes a loud
+  finite color); B bisect (wrap one pass's final write); C the line (probe intermediates); D fix at the cause
+  (clamp = kind 1, or branch out a case with no light = kind 2; never NaN-to-0 at the end), probes removed.
+- **Checkpoints (visual, v1.7):** 1 = one stage turns the dots magenta, the stage before it doesn't; 2 = sun −1° and
+  2° without black dots, raster + PT, 30° unchanged; then Claude captures + counts NaN pixels at −1°, 2°, 5°.
+- **Board:** SKY-4 board, ③ 4c at x 4545 (4c-1 what, the chain card = an interactive bisection game with a random
+  planted NaN, 4c-2 tool: born / spreads / hides + the √(1 − 12x²) graph, "where each recipe could hide" note, 4c-3
+  bisection, 4c-4 why only at a low sun + table, continued: 4c-5 the fix, YOUR TURN), ④ 4c at x 5605 (NOW, 6 ticks,
+  What I added, code shape, A–D + 🔒 nodes, checkpoints, if-not, mistakes); ⑤ moved to 6465 (+ SKY4.Q5, 4.5, 4.6,
+  answers on the key board), ⑥ to 7525 (+ 2 "I can", "where 4c can bite"). 4b's ④ column renamed "(done)".
+
+### 2026-12-08 · SKY-4c resolved: there was no NaN (Claude, at the developer's request)
+- **The developer's part:** `MarkNan` (correct: `any(isnan) || any(isinf)`, finite magenta) on the final writes of ①
+  transmittance, ② multi-scat, ④ panorama and the PT accumulation: no magenta anywhere. Then handed the hunt over.
+- **Claude's tests** (raster, ocean only, sun −1° = Position (300, −7.4, −300), Release; screen captures counted for
+  exact (0, 0, 0) pixels; TEMP tonemapper builds compiled with dxc into `x64\Release\HDR_to_SDR_PS.cso`, original
+  restored afterwards, hash checked):
+  1. HDR sky: 0 black pixels. Physical sky on: 286, all on the horizon row (y ≈ 517 of the Scene view).
+  2. A Reinhard tonemapper with NaN = magenta, exact 0 = green: 0 black, 0 magenta, 0 green.
+  3. The ORIGINAL Hable/filmic tonemap math + markers (input NaN/∞ = magenta, input < 0 = yellow/red, output rounds
+     to 0 = green): 299–302 black, every marker 0.
+  4. Same + output NaN = cyan, and every written pixel lifted by +0.1: 0 black, 0 cyan.
+- **Conclusion:** the black pixels are written by the tonemapper with a finite, non-negative, very dark value at the
+  8-bit rounding edge (the filmic curve's slope near 0 is ≈ 0.33 and it divides by the white point, so inputs of
+  ~10⁻⁵ land on 0 / 255). Not NaN. The 4b run's "NaN" reading was Claude's mistake: an exact (0, 0, 0) pixel in a screen
+  capture was taken as proof of a NaN without a marker test. The rows sit on the horizon, where the physical sky at a
+  sun below the horizon is darkest (likely the below-horizon part of the sky, the planet, showing between the ocean's
+  far edge and the horizon; not checked further, harmless).
+- **Cleanup:** all probes + `MarkNan` removed; the shaders equal a165be4 again. No code fix was needed.
+- **Next:** SKY-5, aerial perspective.
+
+### 2026-12-08 · SKY-5a issued: aerial perspective (laptop)
+- **Scale decision (developer):** EV's ocean is one 1024 m plane and the far plane is 1000 m, so the farthest visible
+  water is ~0.5–1 km away, where real air dims blue by ~2–4 % (σt at the ground (0.0102, 0.0180, 0.0375) /km). Asked
+  "distance scale knob / extend the ocean to the horizon / physical only": the developer picked the **knob**. Panel
+  "Distance scale" 1 … 32 reads the scene as N × bigger, the camera's height included (otherwise a ray 1° down from
+  10 m is read 11.5 km long but hits the planet after 0.57 km).
+- **Design:** [H]'s camera volume, 32 × 32 × 32 RGBA16F ("Sky Aerial Perspective"): x, y = screen cells, z = squared
+  slices, distance = ((z + 0.5)/32)² · 32 · 1 km ([H] AP_KM_PER_SLICE = 4; EV 1, so a 32 km reach); rgb = haze for the
+  real sun, a = 1 − mean T. Applied by a full-screen pass "Aerial Perspective" after "Objects" (ocean AND models),
+  blend src + dst · (1 − a); sky pixels (depth 1) skipped. Raster only; the PT has none (plan).
+- **Claude's plumbing (uncommitted):** `sky_march.hlsli` (new): the developer's SKY-3 march + LUT helpers + phases
+  moved out of `sky_view.hlsl` unchanged, plus `tMax` + `steps` in and `SkyMarchResult { radiance, transmittance }`
+  out (sky_view passes 1e9 km + its 30 steps: same image). `sky_common.hlsli`: `AerialPerspectiveSize`,
+  `AerialPerspectiveKmPerSlice`. `sky_aerial_perspective.hlsl` (compute, 4 × 4 × 32 groups) and
+  `sky_aerial_apply.hlsl` (pixel shader on `sky_raster_vs`; `ViewDistanceMetres` from the depth buffer).
+  `ocean_scene.cpp/.h`: `SkyAerialPerspectiveRoot` (u0, t0, t1, b0 = 24 constants), `SkyAerialApplyRoot` (VS b0, PS b1
+  = 20 constants, t0 volume, t1 depth), `CreateSkyAerialApplyPipelineState` (blend ONE / INV_SRC_ALPHA, alpha kept, no
+  depth buffer bound), the 3D texture, both passes, panel "Aerial perspective" + "Distance scale". Every blank has a
+  compiling placeholder (no haze, nothing dimmed), so EV starts before the blanks are filled. DXC clean (sky_view,
+  sky_aerial_perspective, sky_aerial_apply, sky_raster, sky_panorama). **The developer must VS-build Release.**
+- **The one TODO(human)** (sky_aerial_perspective.hlsl): A froxel to direction (cell centre, uv to NDC with the y flip,
+  rotation-only inverse view-projection); B slice to km (squared) + steps ([H]: 2 per slice index); C the march ends at
+  tMax + returns the throughput as T (sky_march.hlsli), store (L · E, 1 − mean T); D (sky_aerial_apply.hlsl) the way
+  back: km to s, the near fade below s = 0.5 ([H] Weight), z = √(s / 32), sample × weight.
+- **Expected numbers** (sky5_ref.py in the session scratchpad): slice 5 at 0.945 km, slice 10 at 3.445 km (22 steps),
+  slice 31 at 31.0 km (64 steps); 20 km of air from 200 m up: T = (0.828, 0.712, 0.486), mean 0.676 (a = 0.32); 1 km
+  at scale 1: a = 0.02.
+- **Checkpoints (visual, v1.7):** 1 = the volume in the Texture Viewer (depth slider: dark at 0, brighter deeper, a
+  blurry copy of the sky with the sky on top, alpha growing); 2 = Scene view at scale 20, sun 30°: far water pale
+  blue-white into the horizon without a seam, near water unchanged, scale 1 almost no change, sun 5° orange-pink haze.
+  Then Claude captures + checks numbers (texel readback vs the expected values).
+- **Board:** new SKY-5 topic board under the SKY hub (node at 1637, 726, placeholder note replaced; study route
+  updated: SKY-4 done, SKY-5 doing). ③ 5a at 705 (5a-1 what + side-view figure with z / scale sliders, 5a-2 tool A +
+  clickable 4 × 4 / 32 × 32 grid, 5a-3 tool B + t² graph, 5a-4 tool C (the blend, mean T) + T per color graph, 5a-5
+  the near fade + graph; continued: YOUR TURN + math-to-code), ④ 5a at 1765 (NOW, 7 ticks, what I added, code shape,
+  A–D + 🔒 nodes, checkpoints, if-not, mistakes), ⑤ at 2625 (SKY5.Q1–Q4, SKY5.1–5.3, MY ANSWERS, 🔑 key node), ⑥ at
+  3685.
+
+### 2026-12-08 · SKY-5a DONE: aerial perspective → passed (laptop)
+- **Engine bug found on the way (Claude):** the first run broke at startup ("exception at memory location"):
+  `Texture::CreateViews` (`EV-Engine/source/resources/texture.cpp`) gave every texture with `DepthOrArraySize > 1` a
+  hard-coded `TEXTURE2DARRAY` UAV, which the debug layer rejects for a 3D resource. The 32³ volume was EV's first 3D UAV.
+  Fix: that branch now calls the existing `GetUAVDesc(desc, mip)` (3D = `TEXTURE3D` view, 2D arrays unchanged).
+- **The developer's code:** A (cell centre, uv to NDC with the y flip, far point / w, normalize), B (t², × 32, × km per
+  slice; steps 2 (z + 1)), C (`rayLength = min(rayLength, tMax)` before `dt`, T = the loop's `throughput`, store
+  L · E + 1 − mean T), D (km to s, weight = 2s below s = 0.5 and read s = 0.5, z = √(s / 32), the whole sample × weight).
+- **Rounds:** A–C took 3 reviews (placeholders kept next to the new lines, a missing normalize, slice math inside the
+  march, × 32 twice after a rename). D took 3: first the weight was missing and the alpha was 0 (haze added, nothing
+  dimmed); then the weight was there but computed after `t` (s not clamped to 0.5, so the fade counted twice); the
+  developer was tired and asked for the answer, given with the why (stuck rule).
+- **Checkpoints:** 1 passed (volume dark near, brighter + bluer deeper, sky on top, alpha growing). 2 passed: at
+  scale 20 the far water fades towards the horizon sky, but a seam stays. Expected: 20 km of clear air still lets
+  ~68 % through (a ≈ 0.32), while the sky pixel right behind the water holds hundreds of km of air. The checkpoint card
+  promised "without a seam": too strong for clear-air values (the developer had imagined a depth-fog look).
+- **Own-words why** (why every froxel's march must end at its own distance): "it would keep scattering forever and
+  become fully hazed". Right: every surface would get the whole sky ray's haze and dimming, at any distance.
+- **Check-in:** 1) the "why" behind a trick (the near fade's straight line near 0) belongs on the board BEFORE the
+  blank, not in chat once stuck: yes. 2) checkpoint card fine, the expectation was the developer's own. 3) D's size
+  was fine; the retries came from being tired + impatient for the result.
+- **Cleanup (Claude):** TODO(human), the A–D blank comments and the "What I added for you" headers removed from
+  `sky_aerial_perspective.hlsl`, `sky_march.hlsli`, `sky_aerial_apply.hlsl`; one-line comments kept. DXC clean
+  (sky_aerial_perspective, sky_view, sky_aerial_apply).
+- **Ideas for a stronger look (not planned):** a "Haze density" art knob (Mie × N) or the optional FOG milestone.
+- **FOG asked (optional milestone):** "skip it for now, but i want to do it sometime soon so ask me at the next
+  milestone": skipped; asked again when SKY ends (after SKY-6, before the next milestone).
+- **Verification (Claude, Release, laptop, ocean only, camera at its start position):**
+  - **Texel readback** (Texture Viewer, froxel (16, 15) = just above the horizon, sun 30°, scale 20) vs a horizontal ray
+    through sea-level air, a = 1 − mean(e^(−σt·d)): slice 0 (0.008 km) 1.67e-4 vs 1.71e-4; slice 5 (0.945 km) 0.0199
+    vs 0.0204; slice 10 (3.445 km) 0.0698 vs 0.0720; slice 25 (20.3 km) 0.326 vs 0.342 (planned: 0.324 from 200 m);
+    slice 31 (31.0 km) 0.435 vs 0.462. Slightly under at the far slices because the ray rises into thinner air: as
+    expected. So B's slice distances and C's T are right. Haze blue > green > red, growing with depth.
+  - **NaN check** (TEMP marker in the apply pass: NaN/∞ = magenta, negative or a > 1 = yellow; removed afterwards):
+    0 marker pixels and 0 exact-black pixels in every capture (sunset start sun, 30°, 5°; scale 1 and 20).
+  - **The horizon "noise" the developer saw is not SKY-5:** 1) a dark band ~8 px high (rows 608–614 of the screen,
+    luma ~15 vs ~125 for the sky above) sits between the ocean's far edge and the true horizon in EVERY capture, AP on
+    or off: the ocean plane ends at ~0.5–1 km, so the directions just below the horizon show the sky's planet ground
+    (dark). Waves at the edge cover and uncover it. 2) Speckle on the far water = sub-pixel waves + specular glints
+    (aliasing), there with AP off too. AP reduces the pixel-to-pixel noise there (mean |Δluma| at 30°: 1.70 off vs
+    1.26 on; at 5°: 1.31 vs 0.97). Possible fixes later: ocean to the horizon (or a far-field ocean below the horizon),
+    specular anti-aliasing (roughness from wave slope variance).
+  - **Far water** (screen row 616, scale 20): sun 30° (34, 42, 53) off vs (47, 62, 83) on, pale blue; sun 5° (30, 30,
+    30) off vs (42, 41, 39) on, warm. EV closed, imgui.ini restored, the marker removed, DXC clean.
+  - **Screenshots:** `Resources/Screenshots/PathTracing/Sky/` `sky5_sun30_scale1_ap_on`, `sky5_sun30_scale20_ap_on` /
+    `_off`, `sky5_sun5_scale20_ap_on` / `_off` (each + `_horizon_x4`), `sky5_volume_slice25_viewer` (laptop
+    `C:\Projects\DX12\Resources`).
+- **Next:** SKY-6.

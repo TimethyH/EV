@@ -120,6 +120,37 @@ namespace
         float cameraAltitude;  // km above the ground
         float sunDirection[3]; // unit vector TOWARDS the sun, world space
     };
+    // SKY-5: the aerial perspective volume (sky_aerial_perspective.hlsl), every frame while "Physical sky" is on.
+    // u0 = the volume, t0 = transmittance, t1 = multiple scattering, b0 = constants, s0 = linear clamp (as SkyViewRoot).
+    namespace SkyAerialPerspectiveRoot
+    {
+        enum { Output, TransmittanceLut, MultiScatLut, Constants, Count };
+    }
+    constexpr uint32_t g_skyAerialPerspectiveSize = 32; // x, y = screen froxels, z = distance slices; = sky_common.hlsli
+    // b0 of sky_aerial_perspective.hlsl: must match its AerialPerspectiveConstants (24 root constants).
+    struct SkyAerialPerspectiveConstants
+    {
+        XMMATRIX inverseViewProjection; // inverse(view without translation × projection): NDC to world directions
+        float cameraAltitude;           // km above the ground, × the distance scale
+        float sunDirection[3];          // unit vector TOWARDS the sun, world space
+        float sunIlluminance[3];        // as SkyViewConstants
+        float padding;
+    };
+    // SKY-5: the volume put on top of the raster image (sky_raster_vs.hlsl + sky_aerial_apply.hlsl, a full-screen
+    // triangle blended into "HDR Color"). b0 (vertex) = SkyRasterVsConstants, b1 (pixel) = SkyAerialApplyConstants,
+    // t0 = the volume, t1 = the depth buffer, s0 = linear clamp.
+    namespace SkyAerialApplyRoot
+    {
+        enum { VsConstants, PsConstants, AerialPerspective, SceneDepth, Count };
+    }
+    // b1 of sky_aerial_apply.hlsl: must match its AerialApplyConstants (20 root constants).
+    struct SkyAerialApplyConstants
+    {
+        XMMATRIX inverseProjection; // clip to view space
+        float viewportSize[2];      // pixels
+        float distanceScale;        // Path Tracing panel "Distance scale"
+        float padding;
+    };
 
     // Per instance (index = InstanceID), for fetching a hit's vertices: a fixed-size SRV table until the bindless heap
     // (M8a). Must match MaxRtInstances in pt_debug.hlsl.
@@ -1087,6 +1118,36 @@ bool Ocean::LoadContent()
         D3D12_ROOT_SIGNATURE_FLAG_NONE); // no input layout: the vertex shader makes its corners from SV_VertexID
     m_skyRasterRootSignature = app.CreateRootSignature(skyRasterRootSignatureDesc.Desc_1_1);
     CreateSkyRasterPipelineState();
+    // SKY-5: the aerial perspective volume, bound like the sky view LUT (u0, t0, t1, b0, s0) with bigger constants.
+    CD3DX12_ROOT_PARAMETER1 skyAerialRootParameters[SkyAerialPerspectiveRoot::Count];
+    skyAerialRootParameters[SkyAerialPerspectiveRoot::Output].InitAsDescriptorTable(1, &skyLutOutputRange);
+    skyAerialRootParameters[SkyAerialPerspectiveRoot::TransmittanceLut].InitAsDescriptorTable(1, &skyMultiScatTransmittanceRange);
+    skyAerialRootParameters[SkyAerialPerspectiveRoot::MultiScatLut].InitAsDescriptorTable(1, &skyViewMultiScatRange);
+    skyAerialRootParameters[SkyAerialPerspectiveRoot::Constants].InitAsConstants(
+        sizeof(SkyAerialPerspectiveConstants) / sizeof(uint32_t), 0);
+    m_skyAerialPerspectiveShader = app.GetShaderLibrary().LoadSource("sky_aerial_perspective", L"cs_6_6");
+    m_skyAerialPerspectivePSO = std::make_shared<OceanCompute>(m_skyAerialPerspectiveShader, skyAerialRootParameters,
+        _countof(skyAerialRootParameters), &ptLinearClamp, 1);
+    // SKY-5: applying it. The vertex shader is the raster sky's full-screen triangle (same b0).
+    m_skyAerialApplyPS = app.GetShaderLibrary().LoadSource("sky_aerial_apply", L"ps_6_6");
+    m_skyAerialApplyShaders = std::make_shared<PipelineShaders>(
+        std::initializer_list<std::shared_ptr<Shader>>{ m_skyRasterVS, m_skyAerialApplyPS });
+    CD3DX12_DESCRIPTOR_RANGE1 skyAerialVolumeRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0); // t0
+    CD3DX12_DESCRIPTOR_RANGE1 skyAerialDepthRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 1);  // t1
+    CD3DX12_ROOT_PARAMETER1 skyAerialApplyRootParameters[SkyAerialApplyRoot::Count];
+    skyAerialApplyRootParameters[SkyAerialApplyRoot::VsConstants].InitAsConstants(
+        sizeof(SkyRasterVsConstants) / sizeof(uint32_t), 0, 0, D3D12_SHADER_VISIBILITY_VERTEX);
+    skyAerialApplyRootParameters[SkyAerialApplyRoot::PsConstants].InitAsConstants(
+        sizeof(SkyAerialApplyConstants) / sizeof(uint32_t), 1, 0, D3D12_SHADER_VISIBILITY_PIXEL);
+    skyAerialApplyRootParameters[SkyAerialApplyRoot::AerialPerspective].InitAsDescriptorTable(1, &skyAerialVolumeRange,
+        D3D12_SHADER_VISIBILITY_PIXEL);
+    skyAerialApplyRootParameters[SkyAerialApplyRoot::SceneDepth].InitAsDescriptorTable(1, &skyAerialDepthRange,
+        D3D12_SHADER_VISIBILITY_PIXEL);
+    CD3DX12_VERSIONED_ROOT_SIGNATURE_DESC skyAerialApplyRootSignatureDesc;
+    skyAerialApplyRootSignatureDesc.Init_1_1(SkyAerialApplyRoot::Count, skyAerialApplyRootParameters, 1, &ptLinearClamp,
+        D3D12_ROOT_SIGNATURE_FLAG_NONE);
+    m_skyAerialApplyRootSignature = app.CreateRootSignature(skyAerialApplyRootSignatureDesc.Desc_1_1);
+    CreateSkyAerialApplyPipelineState();
     // Committed resources start zeroed, as the shader expects.
     m_mipChainCounters = Application::Get().CreateBuffer(
         CD3DX12_RESOURCE_DESC::Buffer(m_oceanCascadesNumber * sizeof(uint32_t), D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS));
@@ -1170,6 +1231,11 @@ bool Ocean::LoadContent()
         g_skyPanoramaHeight, 1, 0, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     m_skyPanorama = Application::Get().CreateTexture(skyPanoramaDesc);
     m_skyPanorama->SetName(L"Physical Sky Panorama");
+    // SKY-5: fp16 is enough (haze radiance like the sky's; a = 0 … 1). 32 × 32 × 32 × 8 bytes = 256 KB.
+    auto skyAerialDesc = CD3DX12_RESOURCE_DESC::Tex3D(DXGI_FORMAT_R16G16B16A16_FLOAT, g_skyAerialPerspectiveSize,
+        g_skyAerialPerspectiveSize, g_skyAerialPerspectiveSize, 1, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+    m_skyAerialPerspective = Application::Get().CreateTexture(skyAerialDesc);
+    m_skyAerialPerspective->SetName(L"Sky Aerial Perspective");
     ResizeViewport(m_editor->GetViewportWidth(), m_editor->GetViewportHeight());
 
     auto convolutionFence = computeQueue.ExecuteCommandList(computeCommandList);
@@ -1612,6 +1678,52 @@ void Ocean::CreateSkyRasterPipelineState()
     m_skyRasterPSO = Application::Get().CreatePipelineStateObject(stream);
 }
 
+// SKY-5: the aerial perspective apply pass's pipeline state (again after a hot reload). No depth buffer bound (the
+// pixel shader reads it as a texture instead); blended into "HDR Color": color = src + dst × (1 − src.a), so a pixel
+// that returns (haze, 1 − T) leaves surface × T + haze. The target's alpha stays as it was.
+void Ocean::CreateSkyAerialApplyPipelineState()
+{
+    struct SkyAerialApplyPipelineStateStream
+    {
+        CD3DX12_PIPELINE_STATE_STREAM_ROOT_SIGNATURE        rootSignature;
+        CD3DX12_PIPELINE_STATE_STREAM_PRIMITIVE_TOPOLOGY    primitiveTopologyType;
+        CD3DX12_PIPELINE_STATE_STREAM_VS                    vs;
+        CD3DX12_PIPELINE_STATE_STREAM_PS                    ps;
+        CD3DX12_PIPELINE_STATE_STREAM_RASTERIZER            rasterizer;
+        CD3DX12_PIPELINE_STATE_STREAM_BLEND_DESC            blend;
+        CD3DX12_PIPELINE_STATE_STREAM_RENDER_TARGET_FORMATS rtvFormats;
+        CD3DX12_PIPELINE_STATE_STREAM_DEPTH_STENCIL         depthStencil;
+    } stream;
+
+    CD3DX12_RASTERIZER_DESC rasterizer(D3D12_DEFAULT);
+    rasterizer.CullMode = D3D12_CULL_MODE_NONE;
+    CD3DX12_BLEND_DESC blend(D3D12_DEFAULT);
+    D3D12_RENDER_TARGET_BLEND_DESC& target = blend.RenderTarget[0];
+    target.BlendEnable = TRUE;
+    target.SrcBlend = D3D12_BLEND_ONE;            // + the haze
+    target.DestBlend = D3D12_BLEND_INV_SRC_ALPHA; // the surface × (1 − a) = × T
+    target.BlendOp = D3D12_BLEND_OP_ADD;
+    target.SrcBlendAlpha = D3D12_BLEND_ZERO;      // alpha: keep the target's
+    target.DestBlendAlpha = D3D12_BLEND_ONE;
+    target.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+    D3D12_RT_FORMAT_ARRAY rtvFormats = {};
+    rtvFormats.NumRenderTargets = 1;
+    rtvFormats.RTFormats[0] = DXGI_FORMAT_R16G16B16A16_FLOAT; // "HDR Color"
+    CD3DX12_DEPTH_STENCIL_DESC depthStencil(D3D12_DEFAULT);
+    depthStencil.DepthEnable = FALSE; // no depth buffer bound
+    depthStencil.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+
+    stream.rootSignature = m_skyAerialApplyRootSignature->GetRootSignature().Get();
+    stream.primitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    stream.vs = m_skyRasterVS->GetBytecode();
+    stream.ps = m_skyAerialApplyPS->GetBytecode();
+    stream.rasterizer = rasterizer;
+    stream.blend = blend;
+    stream.rtvFormats = rtvFormats;
+    stream.depthStencil = depthStencil;
+    m_skyAerialApplyPSO = Application::Get().CreatePipelineStateObject(stream);
+}
+
 void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
 {
     RenderGraph& rg = m_renderGraph;
@@ -1833,6 +1945,11 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
     // SKY-3: the sky view LUT, every frame: it depends on the camera's height and the sun, which can change any frame
     // (192 × 108 texels, cheap). Reads both LUTs above, so the graph puts it after them.
     const RGTexture skyView = rg.Import("Sky View LUT", m_skyViewLut);
+    // SKY-5: screen to world DIRECTIONS (the view without its translation, as the raster sky's vertex shader gets).
+    XMMATRIX skyRotationOnlyView = m_camera.GetViewMatrix();
+    skyRotationOnlyView.r[3] = XMVectorSet(0.0f, 0.0f, 0.0f, 1.0f);
+    const XMMATRIX skyInverseViewProjection = XMMatrixInverse(nullptr, skyRotationOnlyView * m_camera.GetProjectionMatrix());
+    RGTexture skyAerialPerspective; // SKY-5: stays invalid while the physical sky or its aerial perspective is off
     {
         SkyViewConstants skyViewConstants = {};
         XMFLOAT3 cameraPosition;
@@ -1912,6 +2029,38 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
                 m_skyPanoramaShaderSerial = panoramaSerial;
                 m_skyPanoramaBakePending = true;
             }
+        }
+
+        // SKY-5: the aerial perspective volume, every frame: it hangs in front of the camera, so it changes when the
+        // camera turns, not only when the sun or the height does (32³ froxels, cheap). The whole scene is read as
+        // m_skyAerialDistanceScale times bigger, so the camera's height is scaled too.
+        if (m_physicalSky && m_skyAerialPerspectiveEnabled)
+        {
+            SkyAerialPerspectiveConstants aerialConstants = {};
+            aerialConstants.inverseViewProjection = skyInverseViewProjection;
+            aerialConstants.cameraAltitude = skyViewConstants.cameraAltitude * m_skyAerialDistanceScale;
+            std::copy(skyViewConstants.sunDirection, skyViewConstants.sunDirection + 3, aerialConstants.sunDirection);
+            std::copy(skyViewConstants.sunIlluminance, skyViewConstants.sunIlluminance + 3, aerialConstants.sunIlluminance);
+            skyAerialPerspective = rg.Import("Sky Aerial Perspective", m_skyAerialPerspective);
+            rg.AddPass("Sky Aerial Perspective")
+                .Read(skyTransmittance, RGAccess::NonPixelShaderRead)
+                .Read(skyMultiScat, RGAccess::NonPixelShaderRead)
+                .Write(skyAerialPerspective)
+                .Execute([this, skyTransmittance, skyMultiScat, skyAerialPerspective, aerialConstants](RGPassContext& context)
+                {
+                    CommandList& commandList = context.GetCommandList();
+                    m_skyAerialPerspectivePSO->SetPipelineState(commandList);
+                    commandList.SetUnorderedAccessView(SkyAerialPerspectiveRoot::Output, 0,
+                        context.GetTexture(skyAerialPerspective), 0);
+                    commandList.SetShaderResourceView(SkyAerialPerspectiveRoot::TransmittanceLut, 0,
+                        context.GetTexture(skyTransmittance), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                    commandList.SetShaderResourceView(SkyAerialPerspectiveRoot::MultiScatLut, 0,
+                        context.GetTexture(skyMultiScat), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                    commandList.SetCompute32BitConstants(SkyAerialPerspectiveRoot::Constants, aerialConstants);
+                    // numthreads(8, 8, 1): 4 × 4 groups cover a 32 × 32 slice, one group row per slice.
+                    commandList.Dispatch(g_skyAerialPerspectiveSize / 8, g_skyAerialPerspectiveSize / 8,
+                        g_skyAerialPerspectiveSize);
+                });
         }
     }
 
@@ -2038,6 +2187,40 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
             }
 
         });
+
+    // SKY-5: the air between the camera and every surface drawn above (ocean + models), from the volume: one
+    // full-screen triangle that reads the depth buffer and blends into "HDR Color" (sky pixels are skipped).
+    if (skyAerialPerspective.IsValid())
+    {
+        SkyRasterVsConstants aerialVsConstants;
+        aerialVsConstants.inverseViewProjection = skyInverseViewProjection;
+        SkyAerialApplyConstants aerialPsConstants = {};
+        aerialPsConstants.inverseProjection = m_camera.GetInverseProjectionMatrix();
+        aerialPsConstants.viewportSize[0] = static_cast<float>(m_viewportWidth);
+        aerialPsConstants.viewportSize[1] = static_cast<float>(m_viewportHeight);
+        aerialPsConstants.distanceScale = m_skyAerialDistanceScale;
+        rg.AddPass("Aerial Perspective")
+            .Read(skyAerialPerspective, RGAccess::PixelShaderRead)
+            .Read(depth, RGAccess::PixelShaderRead)
+            .RenderTarget(hdrColor)
+            .Execute([this, skyAerialPerspective, depth, aerialVsConstants, aerialPsConstants](RGPassContext& context)
+            {
+                CommandList& commandList = context.GetCommandList();
+                // Create the pipeline state again if either shader was recompiled since the last frame.
+                m_skyAerialApplyShaders->Update([this]() { CreateSkyAerialApplyPipelineState(); });
+                commandList.SetPipelineState(m_skyAerialApplyPSO);
+                commandList.SetGraphicsRootSignature(m_skyAerialApplyRootSignature);
+                commandList.SetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                commandList.SetGraphics32BitConstants(SkyAerialApplyRoot::VsConstants, aerialVsConstants);
+                commandList.SetGraphics32BitConstants(SkyAerialApplyRoot::PsConstants, aerialPsConstants);
+                commandList.SetShaderResourceView(SkyAerialApplyRoot::AerialPerspective, 0,
+                    context.GetTexture(skyAerialPerspective), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                // The depth buffer is R32_TYPELESS (Texture makes depth buffers readable), its SRV reads R32_FLOAT.
+                commandList.SetShaderResourceView(SkyAerialApplyRoot::SceneDepth, 0, context.GetTexture(depth),
+                    D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                commandList.Draw(3); // sky_raster_vs makes the corners from SV_VertexID
+            });
+    }
 
     // M2 path tracer debug view: one camera ray per Scene panel pixel, traced against the TLAS with RayQuery.
     // SideEffects keeps it when the viewport doesn't show it; otherwise look at it in Render Graph, then Texture Viewer.
@@ -2637,6 +2820,13 @@ void Ocean::DrawPathTracingPanel()
     ImGui::Checkbox("Physical sky", &m_physicalSky);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Off = the HDR file. On = Hillaire's sky for the background, the ocean's reflections and the path tracer.");
     ImGui::Text("Physical sky bakes: %u", m_skyPanoramaBakes);
+    // SKY-5: the air between the camera and the ocean / models (raster only; the path tracer has none yet).
+    ImGui::BeginDisabled(!m_physicalSky);
+    ImGui::Checkbox("Aerial perspective", &m_skyAerialPerspectiveEnabled);
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("Haze + dimming by the air between the camera and every raster surface (needs Physical sky). Raster only.");
+    ImGui::SliderFloat("Distance scale", &m_skyAerialDistanceScale, 1.0f, 32.0f, "%.1f x");
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("1 = real air (EV's ocean ends at ~1 km, so barely visible). 20 = the scene is read as 20 times bigger: distant water hazes blue.");
+    ImGui::EndDisabled();
     // M3 5d: the sun disk. Direction + color come from the Directional Light panel. Turn it off for a sky HDR that
     // already contains a sun (sky4k has none), or that sun is counted twice.
     ImGui::Checkbox("Sun disk", &m_ptSunEnabled);

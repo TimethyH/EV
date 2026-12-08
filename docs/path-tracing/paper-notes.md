@@ -110,6 +110,13 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
   radiance and nearly all of it comes from the first ~100 km of the 1130 km ray (throughput). [H]'s Ψ_ms read
   (fromUnitToSubUvs) sits ≈ 0.03 texel off the exact inverse of its own LUT mapping; EV uses the exact inverse.
   Python reference + the board's JS port, not a GPU measurement. (2026-12-08, "SKY-3b issued")
+- Aerial perspective (SKY-5a, planned values, sky5_ref.py): squared slices put slice 5 at 0.945 km, slice 10 at 3.445 km
+  and slice 31 at 31.0 km (1 km per slice unit); 20 km of air from 200 m up has T = (0.828, 0.712, 0.486), mean 0.676,
+  so the one-alpha blend lets blue from the surface through 1.4× too much at that distance. At scale 1 EV's farthest
+  water (~1 km) gets a ≈ 0.02. GPU readback (froxel just above the horizon, scale 20): a = 0.0199 / 0.0698 / 0.326 /
+  0.435 at slices 5 / 10 / 25 / 31 vs 0.0204 / 0.0720 / 0.342 / 0.462 for sea-level air (the ray rises into thinner
+  air). The horizon artefact is the scene, not the AP: an ~8 px dark band where the 1 km ocean ends before the true
+  horizon, plus specular aliasing; AP lowers the far-water pixel noise by ~25 %. (2026-12-08, "SKY-5a DONE")
 
 ### GI track research
 - Surfel radiance cascades: no paper exists; only SRC-DGI (BUAS student project 2025, Vulkan/Slang) → candidate C3.
@@ -131,6 +138,7 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
 | 2026-12-02 | Two GI swap slots (bounce-1 source + path terminator), proposed | Screen-space RC and ReSTIR GI aren't queryable caches |
 | 2026-12-08 | SKY-4a: the Hillaire sky baked into an equirect panorama, then the HDR path (cube, IBL, importance map); no sun disk in the bake; debounced (8 still frames) | One environment path for both skies, so they can't drift apart; the sun is its own light with NEE + MIS, so a baked disk would count it twice; the specular convolution is too costly per frame |
 | 2026-12-08 | SKY-4b: the PT's sun = E/Ω × T, ONE T per frame (camera height, sun's centre direction); pdfs + MIS weights unchanged; HDR sky keeps T = 1 | Scenes span metres, the air's scale height is 8 km, so T is the same for every hit (< 1 % at a 5° sun); T dims the light but not the disk's solid angle; earlier HDR A/Bs stay valid |
+| 2026-12-08 | SKY-5: aerial perspective as [H]'s 32³ camera volume (squared slices, mean T in alpha, one blend), raster only; a "Distance scale" (1 … 32) reads the scene as N × bigger, camera height included; 1 km per slice (not [H]'s 4) | EV's visible ocean ends at ~1 km (far plane 1000 m), where real air dims blue by only ~4 %, so physical AP would be invisible (developer's choice: the knob, like Unreal's view distance scale); scaling the height too keeps the geometry similar (else the march hits the planet early); 32 km reach is enough at scale ≤ 32 |
 
 ## 4. Events and timeline (short)
 
@@ -183,6 +191,18 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
   the path tracer pass is skipped without a message, so "black whatever I do" was the scene, not the code. A flat
   debug color (every pixel = T) compared with precomputed numbers checked the new term before it touched the lighting.
   The developer also caught a misleading name (`SunAltitude` held the camera's height). (build log 2026-12-08)
+- A false NaN alarm (SKY-4c): exact (0, 0, 0) pixels in 8-bit screen captures at a −1° sun were read as NaN. Marker
+  builds of the tonemapper (input NaN/∞, negative, output NaN, output rounds to 0, then +0.1 lift) showed finite,
+  very dark values on the horizon row instead: a filmic curve with slope ≈ 0.33 near 0 sends ~10⁻⁵ inputs to 0 / 255.
+  Lesson: black is not evidence of NaN; prove it with a marker that only a NaN can trigger, and probe the whole chain
+  down to the display (the tonemapper was missing from the first list of stages). (build log 2026-12-08)
+- Aerial perspective (SKY-5a): the slice mapping and its inverse failed on units and order, not on ideas: × 32 twice
+  after a rename, the slice math pushed into the march (the march should only speak km), and in the near fade the
+  read point computed before it was clamped (the fade counted twice). A blend with alpha 0 looked "a bit better" (haze
+  added, nothing dimmed), so a plausible picture again hid a wrong value. The first 3D UAV also exposed an engine bug
+  (`Texture::CreateViews` made a 2D-array view for every texture with depth > 1). And clear air at scale 20 (20 km,
+  mean T ≈ 0.68) gives a soft fade, not a fog: the visible seam comes from the sky pixel behind the water holding
+  hundreds of km of air. (build log 2026-12-08, "SKY-5a DONE")
 - To add when each milestone ends: the Patroni "Where I struggled" cards.
 
 ## 6. Figures already captured
@@ -194,6 +214,7 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
 | `T:\Projects\DX12\Resources\Screenshots\PathTracing\Cornell\cornell_mis_compare.png` (+ `_85spp`, `_24kspp`, `_sky`) | MIS vs BSDF-only at low and high spp | M3 4d |
 | `Resources/Screenshots/PathTracing/Sun/cornell_sun_nee_0.27deg`, `_5deg`, `cornell_sun_mis_20deg_nee_on`, `_bsdf_only` | Sun as a cone light: disk size changes shadow softness, not brightness (f·L·cos/p = f·E·cos); sun NEE + MIS vs BSDF-only agree within 0.15/255 at 20° (build log 2026-12-06 5d-2b) | M3 5d |
 | `Resources/Screenshots/PathTracing/Sky/sky4b_pt_sunset_strip` (+ the five `sky4b_pt_sun*deg`; laptop) | The PT sun through the air: white at 30°, orange at 2°, skylight only below the horizon; blue falls first (SKY-4b, build log 2026-12-08) | SKY-4b |
+| `Resources/Screenshots/PathTracing/Sky/sky5_sun30_scale20_ap_on` / `_off`, `sky5_sun5_scale20_ap_on` / `_off` (+ `_horizon_x4`; laptop) | Aerial perspective at Distance scale 20: far water pale blue at a 30° sun, warm at 5°; the ~8 px dark band at the ocean's far edge is the scene (build log 2026-12-08 "SKY-5a DONE") | SKY-5a |
 | `Resources/Screenshots/PathTracing/PointLights/cornell_point_I0.05_d0.25`, `_I0.2_d0.5` | Inverse square: same I/d² → same spot centre (136 vs 140 /255), the far light spreads wider (build log 2026-12-06 5d-3) | M3 5d-3 |
 
 Tip for later figures: save the `.evscene` + seed next to each screenshot (or the EXR dump from M7 on), so the

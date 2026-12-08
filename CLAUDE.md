@@ -65,10 +65,14 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   Tracing panel checkbox "Physical sky (raster)"). **SKY-4a + 4b done** (2026-12-08, pushed): pass "Physical Sky
   Panorama" + `BuildEnvironment` split (C++), the developer's `shaders/sky/sky_panorama.hlsl`; transmittance LUT bound
   to the PT (t7, `CameraAltitude`), the developer's `SunTransmittance` + `transmittedSun` in
-  `shaders/raytracing/path_tracer.hlsl`. **Next: a NaN debug round** (NaN pixels with a sun ≤ 2°, raster + PT, likely
-  the sky view LUT / panorama near the horizon; developer's choice 2026-12-08: before SKY-5), then SKY-5 (aerial
-  perspective). Note: an ocean-only scene has no TLAS, so the PT pass is skipped (black accumulation).
-  Resume point: last build-log entry + the SKY-3 board under the SKY course hub on Patroni
+  `shaders/raytracing/path_tracer.hlsl`. **SKY-4c resolved** (2026-12-08): the "NaN" pixels at a low sun were
+  finite, very dark pixels that round to 0 in 8 bits (marker tests in the build log); probes removed, no fix needed.
+  **SKY-5a done** (2026-12-08, uncommitted): aerial perspective, a 32³ froxel volume + a full-screen apply pass,
+  panel "Aerial perspective" + "Distance scale" (developer's choice: EV's ocean ends at ~1 km). Files: `sky_march.hlsli`
+  (the march moved out of sky_view.hlsl), `sky_aerial_perspective.hlsl`, `sky_aerial_apply.hlsl`, `ocean_scene.cpp/.h`,
+  plus an engine fix in `texture.cpp` (3D textures got a 2D-array UAV). Verified by Claude (texel readback, 0 NaN,
+  screenshots). FOG skipped for now: ask again when SKY ends. Next: SKY-6. Note: an ocean-only scene has no TLAS, so the PT pass is skipped (black accumulation).
+  Resume point: last build-log entry + the SKY-5 board under the SKY course hub on Patroni
   (under the practice board).
 
 ## Pending Patroni updates (do these first; remove each item once it's done)

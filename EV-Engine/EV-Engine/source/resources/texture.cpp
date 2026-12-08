@@ -339,22 +339,18 @@ void Texture::CreateViews()
                     m_unorderedAccessView.GetDescriptorHandle(i));
             }
         }
-        // Create UAV for texture arrays - one descriptor per mip level
+        // Create UAV for texture arrays and 3D textures - one descriptor per mip level. GetUAVDesc picks the view
+        // dimension from the resource: 2D array (all slices) or 3D (all depth slices). SKY-5's 32³ aerial perspective
+        // volume was the first 3D UAV here; the old hard-coded TEXTURE2DARRAY view was invalid for it.
         if ((desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) != 0 && CheckUAVSupport() &&
             desc.DepthOrArraySize > 1)
         {
             m_unorderedAccessView =
-                app.AllocateDescriptors(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, desc.MipLevels); 
+                app.AllocateDescriptors(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, desc.MipLevels);
 
             for (int i = 0; i < desc.MipLevels; ++i)
             {
-                D3D12_UNORDERED_ACCESS_VIEW_DESC uavDesc = {};
-                uavDesc.Format = desc.Format;
-                uavDesc.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2DARRAY;
-                uavDesc.Texture2DArray.MipSlice = i; 
-                uavDesc.Texture2DArray.FirstArraySlice = 0;
-                uavDesc.Texture2DArray.ArraySize = desc.DepthOrArraySize;
-
+                auto uavDesc = GetUAVDesc(desc, i);
                 device->CreateUnorderedAccessView(m_resource.Get(), nullptr, &uavDesc,
                     m_unorderedAccessView.GetDescriptorHandle(i));
             }

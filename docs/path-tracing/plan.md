@@ -172,11 +172,12 @@ After SKY: back to M3, then S0 task 1, then step 6, then 6b, then 7.
 | SKY-2 | Multiple-scattering LUT 32×32 (Hillaire §5.5: 64 directions, isotropic, Ψ_ms = L₂ / (1 − f_ms)) | Energy grows with albedo; ground albedo 0 vs 0.3 |
 | SKY-3 | Sky-view LUT 192×108 (single scattering + MS, Rayleigh + Cornette–Shanks Mie phase, sun from the transmittance LUT, non-linear latitude) + the raster skybox from it + the sun disk | Blue zenith, white haze near the horizon, red sun + orange horizon at a low sun |
 | SKY-4 | Path tracer: bake the sky into the environment cube + rebuild the importance map; sun radiance = E · T(view, sun) / Ω; "Sky: HDR file / physical" switch | Raster vs PT sky match; sun moves, so sky + importance map follow; furnace still passes |
-| SKY-5 | Aerial perspective 32³ froxels on the raster ocean (PT: none at first) | Distant ocean hazes blue |
+| SKY-5 | Aerial perspective 32³ froxels on the raster ocean (PT: none at first). 2026-12-08: a full-screen pass after "Objects" (ocean + models), 1 km per slice, and a "Distance scale" knob (developer's choice: EV's ocean ends at ~1 km, where real air barely shows). **5a done 2026-12-08** (captures pending) | Distant ocean hazes blue (at Distance scale ~20) |
 | SKY-6 | Time of day + sanity check vs Mitsuba `sunsky` (after S0 task 5) | High-sun colors within the expected range |
 
 **Optional FOG: volumetric fog + god rays (added 2026-12-08, developer's request; ask "now or skip?" after SKY-5,
-and again for the path tracer part after M5).** The SKY LUTs assume nothing in the scene shadows the air, so they
+and again for the path tracer part after M5). 2026-12-08 after SKY-5a: "skip it for now, but i want to do it sometime
+soon": ask again when SKY ends (after SKY-6, before the next milestone starts).** The SKY LUTs assume nothing in the scene shadows the air, so they
 can't make light shafts; at EV's metre scale clear air is too thin to show them anyway, so this is a local fog/haze
 medium. Two parts:
 - **FOG-r (raster):** a froxel volume (like SKY-5's aerial perspective) with in-scattering per froxel, shadowed by the
