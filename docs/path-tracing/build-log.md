@@ -2257,3 +2257,47 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
 - **SKY-3a + 3b checkpoint passed (developer, 2026-12-08); committed + pushed.** Before the commit: the TEMP check sun
   (`UseCheckSun`, `CheckSunZenithCos`) removed, main reads the scene's sun directly; the round-only header lists
   ("What Claude added") cut to a short source header. DXC clean. `imgui.ini` left out.
+
+### 2026-12-08 · SKY-3c issued: the raster sky + the sun disk (laptop)
+- **What:** every screen pixel turns its view direction into the sky view LUT's uv (SKY-3a's mapping run backwards)
+  and reads the sky's radiance there; the sun disk goes on top per pixel, dimmed by T along the view. Source: [H]
+  §5.3, `SkyViewLutParamsToUv` (RenderSkyCommon.hlsl), the sky view branch of `RenderSkyRayMarchingPS` and
+  `GetSunLuminance` (RenderSkyRayMarching.hlsl).
+- **Claude's plumbing (uncommitted):** `shaders/sky/sky_raster_vs.hlsl` (a full-screen triangle from SV_VertexID at
+  depth 1, the world view direction from inverse(rotation-only view × projection)); `shaders/sky/sky_raster.hlsl`
+  (t0 sky view LUT, t1 transmittance LUT, b1 altitude + sun direction + cos radius + disk radiance;
+  `SampleSkyViewLut` with the texel-centre remap; TEMP `CheckRoundTrip`); the developer's 3a `SkyViewUvToDirection`
+  moved unchanged into `sky_common.hlsli` next to the shell `SkyViewDirectionToUv`. C++: pass "Physical Sky"
+  (reads both LUTs, LESS_EQUAL, no depth writes) replaces "Skybox" while the Path Tracing panel's new checkbox
+  "Physical sky (raster)" is ticked; the disk constants come from `GetPtSunConstants`. The ocean's image based
+  lighting stays the HDR's until SKY-4. All shaders DXC-clean. **The developer must VS-build Release once.**
+- **The one TODO(human)** (in sky_raster.hlsl's main): A `ViewToLutAngles` (zenith cos = d.y; cos φ between the
+  floor shadows `.xz`, length-0 guard), B + C `SkyViewDirectionToUv` (β, π − β, the half from θ, undo the square;
+  u = √((1 − cos φ)/2)), D `SunDisk` (dot > cos ρ, the planet test from (0, viewHeight, 0), × T(viewHeight, view
+  zenith cos)).
+- **Checkpoint 1** (`CheckRoundTrip = true`): red = |zenith cos error| × 100, green = |cos φ error| × 100; black =
+  B + C invert 3a exactly. Shells: red everywhere; after A: red except straight up; after B: green except towards
+  the sun; after C: black. **Checkpoint 2:** deep blue zenith, bright horizon towards the sun, halo + small white
+  disk; the disk orange then red as the sun drops.
+- **Expected numbers** (sky3c_ref.py, camera 10 m: β 89.8984°, π − β 90.1016°): 30° up + 60° from the sun gives
+  uv (0.5000, 0.2110) = texel (95.5, 22.6); level towards the sun (0, 0.4832); straight up (0, 0); 10° down at
+  φ 90° (0.7071, 0.6659). T looking at the sun by its elevation: 30° (0.887, 0.756, 0.585), 10° (0.716, 0.462,
+  0.224), 5° (0.547, 0.251, 0.064), 2° (0.333, 0.086, 0.006), 0.5° (0.168, 0.022, 0.0003). Disk Ω (0.2666°) =
+  6.80·10⁻⁵ sr, 1/Ω ≈ 14 700.
+- **Board (SKY-3, v1.4):** ③ 3c-1…3c-5 from y 13760 (one code card: the pixel-to-texel pipeline with stage readouts
+  ①–⑧ + reset; native graphs for the floor shadows, the sibling two-piece inverse with a y slider, the cone test,
+  the T chart from a table); ④ round from y 12980 (NOW note, 8 ticks, big-picture flow, What I added, A–D + 🔒 nodes,
+  checkpoints 1 + 2, if-not, mistakes card); ⑤ SKY3.Q9–Q13 + SKY3.8–3.10 from y 4600 (answers on the key board);
+  ⑥ 4 checks + "where 3c can bite" from y 2870. Patroni maths: `acos` isn't known, `arccos` is.
+- **Review 1: SKY-3c code PASSED (2026-12-08, 2:30 am).** The developer wrote A (`ViewToLutAngles`) themselves and
+  took B, C and D from the 🔒 nodes because it was late ("i get the idea since its the reverse of what we did
+  before"); they'll revisit the nodes. A's guard differs from the node's: `dot / (magnitude > 0.0001 ? magnitude : 1)`
+  gives cos φ ≈ 0 straight up (the node gives 1). Both are fine, because when the view or the sun is straight up every
+  LUT column holds the same sky. The TODO(human) block was replaced by a one-line comment; DXC is clean (ps_6_6 + sky_view cs_6_6).
+  **Still owed:** checkpoint 1 (black screen, `CheckRoundTrip` still true), then false + checkpoint 2.
+- **SKY-3c checkpoints passed (developer, 2026-12-08):** "Physical sky (raster)" works and `CheckRoundTrip` is set to
+  false by the developer. SKY-3 is done; uncommitted. Before the commit: remove the TEMP round-trip block and cut the
+  round-only header lists. Next: SKY-4.
+- **SKY-3c committed + pushed (2026-12-08).** Before the commit: the TEMP round-trip check (`CheckRoundTrip`) and
+  the "What Claude added" header list were removed from sky_raster.hlsl, and the comments cut to short headers. DXC is
+  clean for sky_raster (ps), sky_raster_vs (vs) and sky_view (cs). `imgui.ini` left out.

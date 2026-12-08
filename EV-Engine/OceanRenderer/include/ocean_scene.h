@@ -44,6 +44,7 @@ namespace EV
 	class Editor;
 	class Texture;
 	class Shader;
+	class PipelineShaders;
 }
 
 // struct DirectionalLight;
@@ -351,6 +352,15 @@ private:
 	std::shared_ptr<OceanCompute> m_skyViewPSO;             // sky_view.hlsl (SKY-3), run every frame
 	std::shared_ptr<EV::Shader>   m_skyViewShader;
 	std::shared_ptr<EV::Texture>  m_skyViewLut;             // SKY-3: 192 × 108 RGBA32F, x = azimuth from the sun, y = view zenith
+	// SKY-3c: the raster sky from the sky view LUT (sky_raster_vs.hlsl + sky_raster.hlsl, hot reload), drawn instead of
+	// the skybox cube while m_physicalSky is on. The image based lighting stays the HDR skybox's until SKY-4.
+	std::shared_ptr<EV::Shader>              m_skyRasterVS;
+	std::shared_ptr<EV::Shader>              m_skyRasterPS;
+	std::shared_ptr<EV::PipelineShaders>     m_skyRasterShaders; // creates the pipeline state again after a reload
+	std::shared_ptr<EV::RootSignature>       m_skyRasterRootSignature;
+	std::shared_ptr<EV::PipelineStateObject> m_skyRasterPSO;
+	bool m_physicalSky = false; // Path Tracing panel, "Physical sky (raster)"
+	void CreateSkyRasterPipelineState();
 
 	// Everything the path tracer's image depends on, as of the last frame (M3 step 2b). A difference = start over.
 	struct PtSceneSnapshot

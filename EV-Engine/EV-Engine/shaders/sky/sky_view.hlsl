@@ -44,43 +44,7 @@ float3 SampleMultiScatLut(float viewHeight, float sunZenithCos)
     return MultiScatLut.SampleLevel(LinearClamp, uv, 0).rgb;
 }
 
-// The view direction texel uv stores, as seen from a camera viewHeight km from the planet's CENTRE.
-// The LUT's own space: +y = up at the camera, the sun's azimuth = +x (the sun lies in the xy plane), so φ = 0 looks
-// towards the sun and φ = π away from it. Only 0 ≤ φ ≤ π is stored (the sky is mirror-symmetric around the sun's plane).
-// Returns a unit vector.
-float3 SkyViewUvToDirection(float2 uv, float viewHeight)
-{
-    // β = the angle between straight down and the ray that just touches the ground (sin β = R / r, right angle at the
-    // tangent point); the horizon's zenith angle is π − β.
-    float beta = asin(BottomRadius / viewHeight);
-    float zenith = SkyPi - beta;
-    float a = 1.0;
-    float aSq = 1.0;
-    float angle = 0.0;
-    // θ per row: a = 0 AT the horizon, squared, so the rows bunch up where the sky changes fastest ([H] §5.3).
-    if(uv.y < 0.5)
-    {
-        a = 1.0 - uv.y * 2.0;
-        aSq = a * a;
-        angle = zenith * (1.0 - aSq);
-    }
-    else
-    {
-        a = uv.y * 2.0 - 1.0;
-        aSq = a * a;
-        angle = zenith + beta * aSq;
-    }
-    
-    // φ per column: u² maps linearly onto cos φ, so the columns bunch towards the sun (the Mie halo); sin φ ≥ 0 keeps
-    // z ≥ 0. Then the unit vector: height cos θ, floor shadow sin θ, split along +x (cos φ) and +z (sin φ).
-    float wSq = uv.x * uv.x;
-    float cosPhi = 1.0 - wSq * 2.0;
-    float sinPhi = sqrt(max(0.0, 1.0 - cosPhi * cosPhi));
-    float height = cos(angle);
-    float floorShadow = sin(angle);
-    
-    return float3(floorShadow * cosPhi, height, floorShadow * sinPhi);
-}
+// SkyViewUvToDirection (texel to view direction, SKY-3a) is in sky_common.hlsli.
 
 // Phase functions = how the scattered light spreads over directions, per steradian (1/sr; each integrates to 1 over
 // the sphere). mu = the cos of the angle between the view direction and the direction TOWARDS the sun, so

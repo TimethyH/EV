@@ -85,6 +85,25 @@ namespace
         float sunIlluminance[3]; // the sun's irradiance facing it, per color (Light Parameters color × PT "irradiance")
         float padding;
     };
+    // SKY-3c: the raster sky (a full-screen triangle) reads the sky view LUT (t0) + transmittance (t1) in its pixel
+    // shader; b0 goes to the vertex shader, b1 to the pixel shader.
+    namespace SkyRasterRoot
+    {
+        enum { VsConstants, PsConstants, SkyViewLut, TransmittanceLut, Count };
+    }
+    // b0 of sky_raster_vs.hlsl (16 root constants).
+    struct SkyRasterVsConstants
+    {
+        XMMATRIX inverseViewProjection; // inverse(view without translation × projection): screen to world directions
+    };
+    // b1 of sky_raster.hlsl: must match its SkyRasterConstants (8 root constants).
+    struct SkyRasterConstants
+    {
+        float cameraAltitude;     // km above the ground
+        float sunDirection[3];    // unit vector TOWARDS the sun, world space
+        float sunCosRadius;       // cos of the disk's angular radius (GetPtSunConstants [3])
+        float sunDiskRadiance[3]; // E / Ω per color above the atmosphere, 0 when "Sun disk" is off (GetPtSunConstants [4..6])
+    };
 
     // Per instance (index = InstanceID), for fetching a hit's vertices: a fixed-size SRV table until the bindless heap
     // (M8a). Must match MaxRtInstances in pt_debug.hlsl.
@@ -977,6 +996,28 @@ bool Ocean::LoadContent()
     m_skyViewShader = app.GetShaderLibrary().LoadSource("sky_view", L"cs_6_6");
     m_skyViewPSO = std::make_shared<OceanCompute>(m_skyViewShader, skyViewRootParameters,
         _countof(skyViewRootParameters), &ptLinearClamp, 1);
+    // SKY-3c: the raster sky. b0 (vertex) = SkyRasterVsConstants, b1 (pixel) = SkyRasterConstants, t0 = the sky view
+    // LUT, t1 = transmittance, s0 = linear clamp. Both shaders are source-only (hot reload, like the LUT passes).
+    m_skyRasterVS = app.GetShaderLibrary().LoadSource("sky_raster_vs", L"vs_6_6");
+    m_skyRasterPS = app.GetShaderLibrary().LoadSource("sky_raster", L"ps_6_6");
+    m_skyRasterShaders = std::make_shared<PipelineShaders>(
+        std::initializer_list<std::shared_ptr<Shader>>{ m_skyRasterVS, m_skyRasterPS });
+    CD3DX12_DESCRIPTOR_RANGE1 skyRasterViewRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0);          // t0
+    CD3DX12_DESCRIPTOR_RANGE1 skyRasterTransmittanceRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 1); // t1
+    CD3DX12_ROOT_PARAMETER1 skyRasterRootParameters[SkyRasterRoot::Count];
+    skyRasterRootParameters[SkyRasterRoot::VsConstants].InitAsConstants(sizeof(SkyRasterVsConstants) / sizeof(uint32_t),
+        0, 0, D3D12_SHADER_VISIBILITY_VERTEX);
+    skyRasterRootParameters[SkyRasterRoot::PsConstants].InitAsConstants(sizeof(SkyRasterConstants) / sizeof(uint32_t),
+        1, 0, D3D12_SHADER_VISIBILITY_PIXEL);
+    skyRasterRootParameters[SkyRasterRoot::SkyViewLut].InitAsDescriptorTable(1, &skyRasterViewRange,
+        D3D12_SHADER_VISIBILITY_PIXEL);
+    skyRasterRootParameters[SkyRasterRoot::TransmittanceLut].InitAsDescriptorTable(1, &skyRasterTransmittanceRange,
+        D3D12_SHADER_VISIBILITY_PIXEL);
+    CD3DX12_VERSIONED_ROOT_SIGNATURE_DESC skyRasterRootSignatureDesc;
+    skyRasterRootSignatureDesc.Init_1_1(SkyRasterRoot::Count, skyRasterRootParameters, 1, &ptLinearClamp,
+        D3D12_ROOT_SIGNATURE_FLAG_NONE); // no input layout: the vertex shader makes its corners from SV_VertexID
+    m_skyRasterRootSignature = app.CreateRootSignature(skyRasterRootSignatureDesc.Desc_1_1);
+    CreateSkyRasterPipelineState();
     // Committed resources start zeroed, as the shader expects.
     m_mipChainCounters = Application::Get().CreateBuffer(
         CD3DX12_RESOURCE_DESC::Buffer(m_oceanCascadesNumber * sizeof(uint32_t), D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS));
@@ -1450,6 +1491,42 @@ void Ocean::GetPtSunConstants(float sun[8]) const
     std::copy(values, values + 8, sun);
 }
 
+// SKY-3c: the raster sky's pipeline state, from the current bytecode (again after a hot reload of either shader).
+// Draws into "HDR Color" behind everything: depth test LESS_EQUAL against the cleared 1.0, no depth writes.
+void Ocean::CreateSkyRasterPipelineState()
+{
+    struct SkyRasterPipelineStateStream
+    {
+        CD3DX12_PIPELINE_STATE_STREAM_ROOT_SIGNATURE        rootSignature;
+        CD3DX12_PIPELINE_STATE_STREAM_PRIMITIVE_TOPOLOGY    primitiveTopologyType;
+        CD3DX12_PIPELINE_STATE_STREAM_VS                    vs;
+        CD3DX12_PIPELINE_STATE_STREAM_PS                    ps;
+        CD3DX12_PIPELINE_STATE_STREAM_RASTERIZER            rasterizer;
+        CD3DX12_PIPELINE_STATE_STREAM_RENDER_TARGET_FORMATS rtvFormats;
+        CD3DX12_PIPELINE_STATE_STREAM_DEPTH_STENCIL_FORMAT  dsvFormat;
+        CD3DX12_PIPELINE_STATE_STREAM_DEPTH_STENCIL         depthStencil;
+    } stream;
+
+    CD3DX12_RASTERIZER_DESC rasterizer(D3D12_DEFAULT);
+    rasterizer.CullMode = D3D12_CULL_MODE_NONE; // one triangle: no need to care which way it winds
+    D3D12_RT_FORMAT_ARRAY rtvFormats = {};
+    rtvFormats.NumRenderTargets = 1;
+    rtvFormats.RTFormats[0] = DXGI_FORMAT_R16G16B16A16_FLOAT; // "HDR Color"
+    CD3DX12_DEPTH_STENCIL_DESC depthStencil(D3D12_DEFAULT);
+    depthStencil.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+    depthStencil.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL; // depth 1 passes against the cleared 1
+
+    stream.rootSignature = m_skyRasterRootSignature->GetRootSignature().Get();
+    stream.primitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
+    stream.vs = m_skyRasterVS->GetBytecode();
+    stream.ps = m_skyRasterPS->GetBytecode();
+    stream.rasterizer = rasterizer;
+    stream.rtvFormats = rtvFormats;
+    stream.dsvFormat = DXGI_FORMAT_D32_FLOAT; // "Depth Render Target"
+    stream.depthStencil = depthStencil;
+    m_skyRasterPSO = Application::Get().CreatePipelineStateObject(stream);
+}
+
 void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
 {
     RenderGraph& rg = m_renderGraph;
@@ -1708,15 +1785,62 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
     const RGTexture hdrColor = rg.Create("HDR Color", RGTextureDesc::Tex2D(DXGI_FORMAT_R16G16B16A16_FLOAT, m_viewportWidth, m_viewportHeight));
     const RGTexture depth = rg.Create("Depth Render Target", RGTextureDesc::Tex2D(DXGI_FORMAT_D32_FLOAT, m_viewportWidth, m_viewportHeight));
 
-    rg.AddPass("Skybox")
-        .Read(skyboxCubemap, RGAccess::PixelShaderRead)
-        .RenderTarget(hdrColor, RGClear::Color(0.4f, 0.6f, 0.9f, 1.0f))
-        .DepthStencil(depth, RGClear::Depth(1.0f))
-        .Execute([this](RGPassContext& context)
+    if (m_physicalSky)
+    {
+        // SKY-3c: the background from the sky view LUT + the sun disk, one full-screen triangle at the far plane.
+        // The view matrix without its translation: only directions matter (the sky is infinitely far away).
+        SkyRasterVsConstants vsConstants;
+        XMMATRIX rotationOnlyView = m_camera.GetViewMatrix();
+        rotationOnlyView.r[3] = XMVectorSet(0.0f, 0.0f, 0.0f, 1.0f);
+        vsConstants.inverseViewProjection = XMMatrixInverse(nullptr, rotationOnlyView * m_camera.GetProjectionMatrix());
+
+        SkyRasterConstants psConstants = {};
+        XMFLOAT3 cameraPosition;
+        XMStoreFloat3(&cameraPosition, m_camera.GetTranslation());
+        psConstants.cameraAltitude = std::max(cameraPosition.y, 0.0f) * 0.001f; // metres to km, as the Sky View LUT pass
+        float sun[8];
+        GetPtSunConstants(sun); // the path tracer's sun: direction, cos of its radius, E / Ω (0 with "Sun disk" off)
+        for (int i = 0; i < 3; ++i)
         {
-            SceneVisitor skyboxVisitor(context.GetCommandList(), m_camera, *m_skyboxPSO, false);
-            m_skybox->Accept(skyboxVisitor);
-        });
+            psConstants.sunDirection[i] = sun[i];
+            psConstants.sunDiskRadiance[i] = sun[4 + i];
+        }
+        psConstants.sunCosRadius = sun[3];
+
+        rg.AddPass("Physical Sky")
+            .Read(skyView, RGAccess::PixelShaderRead)
+            .Read(skyTransmittance, RGAccess::PixelShaderRead)
+            .RenderTarget(hdrColor, RGClear::Color(0.4f, 0.6f, 0.9f, 1.0f))
+            .DepthStencil(depth, RGClear::Depth(1.0f))
+            .Execute([this, skyView, skyTransmittance, vsConstants, psConstants](RGPassContext& context)
+            {
+                CommandList& commandList = context.GetCommandList();
+                // Create the pipeline state again if either shader was recompiled since the last frame.
+                m_skyRasterShaders->Update([this]() { CreateSkyRasterPipelineState(); });
+                commandList.SetPipelineState(m_skyRasterPSO);
+                commandList.SetGraphicsRootSignature(m_skyRasterRootSignature);
+                commandList.SetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+                commandList.SetGraphics32BitConstants(SkyRasterRoot::VsConstants, vsConstants);
+                commandList.SetGraphics32BitConstants(SkyRasterRoot::PsConstants, psConstants);
+                commandList.SetShaderResourceView(SkyRasterRoot::SkyViewLut, 0, context.GetTexture(skyView),
+                    D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                commandList.SetShaderResourceView(SkyRasterRoot::TransmittanceLut, 0,
+                    context.GetTexture(skyTransmittance), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                commandList.Draw(3); // no vertex buffer: sky_raster_vs makes the corners from SV_VertexID
+            });
+    }
+    else
+    {
+        rg.AddPass("Skybox")
+            .Read(skyboxCubemap, RGAccess::PixelShaderRead)
+            .RenderTarget(hdrColor, RGClear::Color(0.4f, 0.6f, 0.9f, 1.0f))
+            .DepthStencil(depth, RGClear::Depth(1.0f))
+            .Execute([this](RGPassContext& context)
+            {
+                SceneVisitor skyboxVisitor(context.GetCommandList(), m_camera, *m_skyboxPSO, false);
+                m_skybox->Accept(skyboxVisitor);
+            });
+    }
 
     // The ocean's vertex shader displaces the plane, its pixel shader shades it: both read the cascades.
     if (oceanPlaced)
@@ -2371,6 +2495,10 @@ void Ocean::DrawPathTracingPanel()
     ImGui::Text("Emissive lights: %u (%u triangles)", m_ptEmissiveLightCount, m_ptEmissiveTriangleCount);
     ImGui::Text("Env importance map: %u x %u, built %u x", g_envImportanceSize, g_envImportanceSize,
         m_envImportanceBuilds);
+    // SKY-3c: the raster background from the sky LUTs (SKY-1 to 3) instead of the HDR skybox. Its sun disk uses the
+    // three sun settings below. The image based lighting (the ocean's reflections) stays the HDR's until SKY-4.
+    ImGui::Checkbox("Physical sky (raster)", &m_physicalSky);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("SKY-3c: the Scene's background from the sky view LUT + the sun disk.");
     // M3 5d: the sun disk. Direction + color come from the Directional Light panel. Turn it off for a sky HDR that
     // already contains a sun (sky4k has none), or that sun is counted twice.
     ImGui::Checkbox("Sun disk", &m_ptSunEnabled);

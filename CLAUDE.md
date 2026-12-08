@@ -57,7 +57,9 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
 - 2026-12-07: **SKY-1 done** (pushed d8e8dc7). **SKY-2a + 2b done**: `shaders/sky/sky_multiscattering.hlsl`
   writes the finished Ψ_ms. **SKY-2 done** (2c: ground bounce + Ψ_ms, `GroundAlbedo` in sky_common.hlsli).
   **SKY-3a + 3b done** (2026-12-08, pushed): `shaders/sky/sky_view.hlsl` (texel to direction + the march, the sky's
-  radiance per texel) + C++ pass "Sky View LUT" (every frame) in `ocean_scene.cpp`. Next: 3c (raster sky + sun disk). Resume point: last build-log entry + the SKY-3 board under the SKY course hub on Patroni
+  radiance per texel) + C++ pass "Sky View LUT" (every frame) in `ocean_scene.cpp`. **SKY-3c done** (2026-12-08, pushed): `sky_raster_vs.hlsl` + `sky_raster.hlsl` + pass "Physical Sky" (Path
+  Tracing panel checkbox "Physical sky (raster)"). Next: SKY-4 (the ocean's lighting from the LUTs).
+  Resume point: last build-log entry + the SKY-3 board under the SKY course hub on Patroni
   (under the practice board).
 
 ## Pending Patroni updates (do these first; remove each item once it's done)

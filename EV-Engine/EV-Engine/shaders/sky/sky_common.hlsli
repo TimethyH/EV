@@ -126,4 +126,66 @@ float2 TransmittanceLutParamsToUv(float viewHeight, float viewZenithCos)
     return float2((d - dMin) / (dMax - dMin), rho / H);
 }
 
+// The sky view LUT's mapping (SKY-3a, [H] §5.3): the view direction texel uv stores, as seen from a camera viewHeight km
+// from the planet's CENTRE. uv = 0 … 1 with the edge texel CENTRES on 0 and 1 (sky_view.hlsl's main).
+// The LUT's own space: +y = up at the camera, the sun's azimuth = +x (the sun lies in the xy plane), so φ = 0 looks
+// towards the sun and φ = π away from it. Only 0 ≤ φ ≤ π is stored (the sky is mirror-symmetric around the sun's plane).
+// Returns a unit vector.
+float3 SkyViewUvToDirection(float2 uv, float viewHeight)
+{
+    // β = the angle between straight down and the ray that just touches the ground (sin β = R / r, right angle at the
+    // tangent point); the horizon's zenith angle is π − β.
+    float beta = asin(BottomRadius / viewHeight);
+    float zenith = SkyPi - beta;
+    float a = 1.0;
+    float aSq = 1.0;
+    float angle = 0.0;
+    // θ per row: a = 0 AT the horizon, squared, so the rows bunch up where the sky changes fastest ([H] §5.3).
+    if(uv.y < 0.5)
+    {
+        a = 1.0 - uv.y * 2.0;
+        aSq = a * a;
+        angle = zenith * (1.0 - aSq);
+    }
+    else
+    {
+        a = uv.y * 2.0 - 1.0;
+        aSq = a * a;
+        angle = zenith + beta * aSq;
+    }
+
+    // φ per column: u² maps linearly onto cos φ, so the columns bunch towards the sun (the Mie halo); sin φ ≥ 0 keeps
+    // z ≥ 0. Then the unit vector: height cos θ, floor shadow sin θ, split along +x (cos φ) and +z (sin φ).
+    float wSq = uv.x * uv.x;
+    float cosPhi = 1.0 - wSq * 2.0;
+    float sinPhi = sqrt(max(0.0, 1.0 - cosPhi * cosPhi));
+    float height = cos(angle);
+    float floorShadow = sin(angle);
+
+    return float3(floorShadow * cosPhi, height, floorShadow * sinPhi);
+}
+
+// SKY-3c: the inverse of SkyViewUvToDirection. Where in the LUT (uv, 0 … 1, as above) a view is stored whose zenith cos
+// is viewZenithCos and whose azimuth from the sun has the cos cosPhi, seen from viewHeight km from the planet's CENTRE.
+// uv.y undoes 3a's rows (the half from θ against π − β, then the square), uv.x undoes cos φ = 1 − 2u².
+float2 SkyViewDirectionToUv(float viewZenithCos, float cosPhi, float viewHeight)
+{
+    const float beta = asin(BottomRadius / viewHeight);
+    const float zenith = SkyPi - beta;
+    const float angle = acos(clamp(viewZenithCos, -1.0, 1.0));
+    float v;
+    if (angle < zenith)
+    {
+        const float a = sqrt(saturate(1.0 - angle / zenith));
+        v = (1.0 - a) * 0.5;
+    }
+    else
+    {
+        const float a = sqrt(saturate((angle - zenith) / beta));
+        v = (1.0 + a) * 0.5;
+    }
+    const float u = sqrt(saturate((1.0 - cosPhi) * 0.5));
+    return float2(u, v);
+}
+
 #endif // SKY_COMMON_HLSLI
