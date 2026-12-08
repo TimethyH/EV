@@ -106,6 +106,10 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
 - Ground bounce in Ψ_ms (SKY-2c): a grey ground of albedo 0.1 ([B17]; [H]'s Earth preset uses 0) makes Ψ_ms at the ground
   with the sun overhead (0.0218, 0.0275, 0.0385) instead of (0.0057, 0.0115, 0.0224): red ×3.8, blue ×1.7. So the
   albedo choice matters more than the order count. Only into L₂, as [H]. Python reference. (2026-12-07, "SKY-2c DONE")
+- Sky view march (SKY-3b, planned values): at the horizon towards a sun 30° up, single scattering is ~73 % of the blue
+  radiance and nearly all of it comes from the first ~100 km of the 1130 km ray (throughput). [H]'s Ψ_ms read
+  (fromUnitToSubUvs) sits ≈ 0.03 texel off the exact inverse of its own LUT mapping; EV uses the exact inverse.
+  Python reference + the board's JS port, not a GPU measurement. (2026-12-08, "SKY-3b issued")
 
 ### GI track research
 - Surfel radiance cascades: no paper exists; only SRC-DGI (BUAS student project 2025, Vulkan/Slang) → candidate C3.
@@ -160,6 +164,12 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
   term (surface terms carry no length; air terms do): it made the 100 km row 1000× too bright. (build log 2026-12-07)
 - Teaching format v1 (2026-12-07, after a questionnaire): the developer asked for the big picture first, a list of every
   helper the skeleton adds, and folded spoilers. First round in it (SKY-2c): 2 review rounds, no code asked for.
+- LUT parameterization (SKY-3a): the piecewise latitude mapping hid two bugs that a full image would not show:
+  swapped endpoints (rows packed at the zenith) and β for π − β (both ≈ 90° at sea level, 0.2° off). What caught them:
+  **plug in both endpoints, and check that the two halves agree at the seam** (v = 0.5). The vector part: sin/cos
+  swapped, cos of a length, sin² instead of sin; caught by the θ = 0 and θ = 60° checks. (build log 2026-12-08)
+- Teaching format v1.4 (SKY-3a): text-only derivation steps lost the developer; a tool card with a worked example on
+  other numbers + one interactive figure per derivation stage made it click ("a breakthrough"). (build log 2026-12-08)
 - To add when each milestone ends: the Patroni "Where I struggled" cards.
 
 ## 6. Figures already captured

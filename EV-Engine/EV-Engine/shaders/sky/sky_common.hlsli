@@ -40,6 +40,10 @@ static const uint2 TransmittanceLutSize = uint2(256, 64);
 // must match ocean_scene.cpp.
 static const uint MultiScatLutSize = 32;
 
+// The sky view LUT (SKY-3): x = the view azimuth from the sun's, y = the view zenith angle (the horizon in the middle).
+// 192 × 108 as in [H] §5.3; must match ocean_scene.cpp.
+static const uint2 SkyViewLutSize = uint2(192, 108);
+
 static const float SkyPi = 3.14159265358979; // own name: pt_common.hlsli already has Pi, and SKY-5 includes both
 
 // What the air does at one height. Everything per km of path.

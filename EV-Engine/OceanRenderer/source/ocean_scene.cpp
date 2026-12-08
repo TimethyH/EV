@@ -70,6 +70,21 @@ namespace
     }
     constexpr uint32_t g_skyMultiScatLutSize = 32; // x = cos sun zenith, y = height ([H] §5.5: 32 × 32)
     constexpr uint32_t g_skyMultiScatDirections = 64; // threads per texel = sphere directions; numthreads(1, 1, 64)
+    // SKY-3: the sky view LUT reads both LUTs (t0, t1 + linear clamp s0) and writes u0, every frame (camera + sun).
+    namespace SkyViewRoot
+    {
+        enum { Output, TransmittanceLut, MultiScatLut, Constants, Count };
+    }
+    constexpr uint32_t g_skyViewLutWidth = 192;  // x = view azimuth measured from the sun's ([H] §5.3: 192 × 108)
+    constexpr uint32_t g_skyViewLutHeight = 108; // y = view zenith angle, the horizon in the middle
+    // b0 of sky_view.hlsl: must match its SkyViewConstants (8 floats = 8 root constants).
+    struct SkyViewConstants
+    {
+        float cameraAltitude;    // km above the ground (EV's world is metres with y up; the ocean sits at y = 0)
+        float sunDirection[3];   // unit vector TOWARDS the sun, world space
+        float sunIlluminance[3]; // the sun's irradiance facing it, per color (Light Parameters color × PT "irradiance")
+        float padding;
+    };
 
     // Per instance (index = InstanceID), for fetching a hit's vertices: a fixed-size SRV table until the bindless heap
     // (M8a). Must match MaxRtInstances in pt_debug.hlsl.
@@ -952,6 +967,16 @@ bool Ocean::LoadContent()
     m_skyMultiScatShader = app.GetShaderLibrary().LoadSource("sky_multiscattering", L"cs_6_6");
     m_skyMultiScatPSO = std::make_shared<OceanCompute>(m_skyMultiScatShader, skyMultiScatRootParameters,
         _countof(skyMultiScatRootParameters), &ptLinearClamp, 1);
+    // SKY-3: u0 = the sky view LUT, t0 = transmittance, t1 = multiple scattering, b0 = SkyViewConstants, s0 = linear clamp.
+    CD3DX12_DESCRIPTOR_RANGE1 skyViewMultiScatRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 1); // t1
+    CD3DX12_ROOT_PARAMETER1 skyViewRootParameters[SkyViewRoot::Count];
+    skyViewRootParameters[SkyViewRoot::Output].InitAsDescriptorTable(1, &skyLutOutputRange);
+    skyViewRootParameters[SkyViewRoot::TransmittanceLut].InitAsDescriptorTable(1, &skyMultiScatTransmittanceRange);
+    skyViewRootParameters[SkyViewRoot::MultiScatLut].InitAsDescriptorTable(1, &skyViewMultiScatRange);
+    skyViewRootParameters[SkyViewRoot::Constants].InitAsConstants(sizeof(SkyViewConstants) / sizeof(uint32_t), 0);
+    m_skyViewShader = app.GetShaderLibrary().LoadSource("sky_view", L"cs_6_6");
+    m_skyViewPSO = std::make_shared<OceanCompute>(m_skyViewShader, skyViewRootParameters,
+        _countof(skyViewRootParameters), &ptLinearClamp, 1);
     // Committed resources start zeroed, as the shader expects.
     m_mipChainCounters = Application::Get().CreateBuffer(
         CD3DX12_RESOURCE_DESC::Buffer(m_oceanCascadesNumber * sizeof(uint32_t), D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS));
@@ -1025,6 +1050,10 @@ bool Ocean::LoadContent()
         g_skyMultiScatLutSize, 1, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     m_skyMultiScatLut = Application::Get().CreateTexture(skyMultiScatDesc);
     m_skyMultiScatLut->SetName(L"Sky Multiple Scattering LUT");
+    auto skyViewDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R32G32B32A32_FLOAT, g_skyViewLutWidth,
+        g_skyViewLutHeight, 1, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+    m_skyViewLut = Application::Get().CreateTexture(skyViewDesc);
+    m_skyViewLut->SetName(L"Sky View LUT");
     ResizeViewport(m_editor->GetViewportWidth(), m_editor->GetViewportHeight());
 
     auto convolutionFence = computeQueue.ExecuteCommandList(computeCommandList);
@@ -1636,6 +1665,41 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
                 commandList.Dispatch(g_skyMultiScatLutSize, g_skyMultiScatLutSize, 1);
                 m_skyMultiScatDirty = false;
                 m_skyMultiScatShaderSerial = skyMultiScatSerial;
+            });
+    }
+
+    // SKY-3: the sky view LUT, every frame: it depends on the camera's height and the sun, which can change any frame
+    // (192 × 108 texels, cheap). Reads both LUTs above, so the graph puts it after them.
+    const RGTexture skyView = rg.Import("Sky View LUT", m_skyViewLut);
+    {
+        SkyViewConstants skyViewConstants = {};
+        XMFLOAT3 cameraPosition;
+        XMStoreFloat3(&cameraPosition, m_camera.GetTranslation());
+        skyViewConstants.cameraAltitude = std::max(cameraPosition.y, 0.0f) * 0.001f; // metres to km
+        float sun[8];
+        GetPtSunConstants(sun); // [0..2] = the direction towards the sun (the same sun as the path tracer's)
+        const XMFLOAT4& sunColor = m_directionalLights[0].color;
+        for (int i = 0; i < 3; ++i)
+        {
+            skyViewConstants.sunDirection[i] = sun[i];
+            // Not switched off with the PT sun disk: the sky glow is there even when the disk itself isn't drawn.
+            skyViewConstants.sunIlluminance[i] = (&sunColor.x)[i] * m_ptSunIrradiance;
+        }
+        rg.AddPass("Sky View LUT")
+            .Read(skyTransmittance, RGAccess::NonPixelShaderRead)
+            .Read(skyMultiScat, RGAccess::NonPixelShaderRead)
+            .Write(skyView)
+            .Execute([this, skyTransmittance, skyMultiScat, skyView, skyViewConstants](RGPassContext& context)
+            {
+                CommandList& commandList = context.GetCommandList();
+                m_skyViewPSO->SetPipelineState(commandList);
+                commandList.SetUnorderedAccessView(SkyViewRoot::Output, 0, context.GetTexture(skyView), 0);
+                commandList.SetShaderResourceView(SkyViewRoot::TransmittanceLut, 0,
+                    context.GetTexture(skyTransmittance), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                commandList.SetShaderResourceView(SkyViewRoot::MultiScatLut, 0,
+                    context.GetTexture(skyMultiScat), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+                commandList.SetCompute32BitConstants(SkyViewRoot::Constants, skyViewConstants);
+                commandList.Dispatch((g_skyViewLutWidth + 7) / 8, (g_skyViewLutHeight + 7) / 8, 1);
             });
     }
 

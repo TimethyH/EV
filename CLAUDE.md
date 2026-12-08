@@ -12,8 +12,8 @@ EV is a DX12 C++ engine (static lib `EV-Engine`) with apps on top (`OceanRendere
   big-picture diagram first (where the function sits, what each blank adds); a "What I added for you" card + header
   comment listing every helper/variable the skeleton gives (signature, return value, units); math derived by the
   developer in guided steps, then a math-to-code bridge; at most 4 blanks (~45 min), each with its meaning, why, picture,
-  tools and a deep link shown beside it (board + 1–3 line code comment); sibling example, checks, rule, formula and code
-  folded in a "🔒 When stuck · <letter>" node per blank. Stuck: one guiding question, then the line + why. Review: the
+  tools and a deep link shown beside it (board + 1–3 line code comment); rule, formula and code folded as ONE card in a
+  "🔒 When stuck · <letter>" node per blank (v1.2, 2026-12-07). Stuck: one guiding question, then the line + why. Review: the
   line + why it's wrong, the developer fixes it. After each review: 3 check-in questions to keep tuning the format.
 - After a review passes, Claude removes the `TODO(human)` line and instruction-only comments (explanations stay).
 - **Before every commit/push**: comments of finished tasks are cut to a minimum (short headers, one-liners for
@@ -56,9 +56,9 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
 ## Work in progress (pushed unfinished on purpose)
 - 2026-12-07: **SKY-1 done** (pushed d8e8dc7). **SKY-2a + 2b done**: `shaders/sky/sky_multiscattering.hlsl`
   writes the finished Ψ_ms. **SKY-2 done** (2c: ground bounce + Ψ_ms, `GroundAlbedo` in sky_common.hlsli).
-  Next: SKY-3 sky view LUT.
-  New C++ pass "Sky Multiple Scattering LUT" in `ocean_scene.cpp`. Resume point: last build-log entry + the SKY-2 board
-  under the SKY course hub on Patroni (under the practice board).
+  **SKY-3a + 3b done** (2026-12-08, pushed): `shaders/sky/sky_view.hlsl` (texel to direction + the march, the sky's
+  radiance per texel) + C++ pass "Sky View LUT" (every frame) in `ocean_scene.cpp`. Next: 3c (raster sky + sun disk). Resume point: last build-log entry + the SKY-3 board under the SKY course hub on Patroni
+  (under the practice board).
 
 ## Pending Patroni updates (do these first; remove each item once it's done)
 (none)

@@ -2143,3 +2143,117 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
 - **Checkpoint 2 matched** (developer, Texture Viewer). The TEMP × 20 check view (`CheckViewScale`) removed: the LUT now
   holds the true Ψ_ms. Check-in on format v1: context good, big picture clear, "the code can give me a little bit less
   pre-written" (v1.1 from SKY-3). Committed + pushed with this entry (imgui.ini left out).
+## 2026-12-07 – SKY-3 started: round SKY-3a issued (sky view LUT, texel to view direction) (laptop)
+- **Split (Claude):** 3a texel to view direction (the [H] §5.3 mapping: horizon angle β, non-linear latitude, azimuth
+  from the sun), 3b the march (phase functions, single scattering + Ψ_ms · σs), 3c the raster sky + sun disk (inverse
+  mapping). First round in teaching format v1.1 (no pre-declared `___` lines: goal, inputs, tools per blank).
+- **Plumbing (Claude, C++: VS Release build needed):** `ocean_scene.cpp` `SkyViewRoot` (u0 output, t0 transmittance,
+  t1 multiple scattering, b0 8 root constants `SkyViewConstants`), PSO with the linear-clamp sampler, texture
+  "Sky View LUT" 192×108 RGBA32F, pass "Sky View LUT" EVERY frame after both LUTs (camera y × 0.001 km, clamped ≥ 0;
+  the PT sun's direction; color × `m_ptSunIrradiance`, not switched off with the PT sun disk), `Dispatch(24, 14, 1)`.
+  Members in `ocean_scene.h`.
+- **Shader (Claude):** new `shaders/sky/sky_view.hlsl` (numthreads 8×8, skips threads past 108 rows), `main`:
+  uv = texel / (size − 1) (= [H] `fromSubUvsToUnit`, simplified), viewHeight = R + max(altitude, 10 m), TEMP check view
+  (direction × 0.5 + 0.5, ground rays × 0.25). `sky_common.hlsli`: `SkyViewLutSize`. The header doesn't link the
+  answer lines (they sit in the 🔒 nodes). DXC clean.
+- **Expected (Python skyview_ref.py, camera 10 m):** β = 89.898°, horizon θ = 90.10°; row 0 (0.5, 1, 0.5), row 107
+  (0.125, 0, 0.125); row 53 left (1.0, 0.499, 0.5), col 135 (0.50, 0.499, 1.0), right (0, 0.499, 0.5); row 54 the first
+  ground row at every height (10 m, 20 m, 1 km); texel (96, 27) (0.73, 0.69, 0.90).
+- **TODO(human) SKY-3a:** `SkyViewUvToDirection(uv, viewHeight)`: A β, B θ sky half, C θ ground half, D φ + the unit
+  vector (+y up, sun azimuth +x, z ≥ 0).
+- **Patroni:** new SKY-3 topic board (node on the SKY hub, replacing the placeholder): summary strip, flow, Resume +
+  Recall; ③ cards 1–6 (β triangle derivation, row + column squeeze, the vector, the uv mapping) with dot-only graphs
+  (dip vs height, θ per row, φ per column: the shape without the formula); ④ round 3a (ticks, big picture, "What I
+  added", A–D cards each with a 🔒 node, checkpoint, if-not); ⑤ SKY3.Q1–Q3 + SKY3.1–3.4 + answer key; ⑥ checks.
+  Hub: SKY-2 done, SKY-3 doing. Highlights step "SKY / Step 3a – Sky view LUT: texel to direction".
+- **Board rework after "I didn't understand 3a" (developer):** the text-drawn (ASCII) triangle + top view replaced by
+  live figures (code cards: horizon triangle with height slider + "name the sides" switch, φ top view with a column
+  slider); ③ 2a approach card (5 steps for an angle in a right triangle) + worked ladder figure; ③ 3a ray fan (even vs
+  packed rows), the v / a / a² / θ pipeline with a follow-one-row slider, 3c line-through-two-points tool + worked
+  temperature graph, card 3 rewritten as "3d your turn" numbered to the pipeline. Teaching profile v1.3 + v1.4.
+- **Review 1 (A + B):** A correct: `beta = asin(BottomRadius / viewHeight)` (the sin route: R is opposite β, r the
+  hypotenuse; the board asked for cos β, same angle), `zenith = SkyPi - beta` = the horizon's θ; R / viewHeight ≤ 1
+  always (viewHeight ≥ R + 10 m), so asin is safe. B: `a = 1 - 2 uv.y` and `a * a` correct; `angle = zenith * aSq`
+  wrong: the line through (a² = 0, θ = 0) and (a² = 1, π − β), so straight up and the horizon are swapped (row 45 gives
+  2.27° instead of 87.83°). Developer fixes; C + D next.
+- **Correction (Claude):** I had said acos(√(r² − R²) / r) is the more accurate route than asin(R / r). Checked in
+  float32 at 10 m: both lose about 1–2 % of the 0.10° dip (r² − R² cancels; R / r sits 26 ulps under 1), well under
+  the 0.01° between row 53 and the horizon; r itself is already quantized to ~0.5 m (ulp of 6360 km). asin is fine.
+- **Review 2 (B + C):** C correct (`a = 2 uv.y - 1`, `zenith + beta * aSq`: π − β at the horizon, π straight down).
+  B now has the right shape (`1 - aSq`) but scales by `beta` instead of `zenith` (π − β): ends at β = 89.90° instead
+  of 90.10° at uv.y = 0.5, so B and C jump by 0.20° at the horizon and row 53 tips just ABOVE level (row 45: 87.63°
+  instead of 87.83°). β and π − β are both ≈ 90° at sea level, so only the v = 0.5 check shows it. Developer fixes.
+- **Board for D (developer's request, before starting D):** ③ 4a column fan (top view, even vs packed, count within
+  15°), the u / u² / cos φ / φ column pipeline (follow-one-column slider with cos φ + sin φ), 4c sin-from-cos tool +
+  unit-circle graph (worked cos = 0.6), 4d two-angles-to-a-vector tool + side/top view figure (θ, φ sliders, worked
+  60° / 45°); cards 4 + 5 rewritten as "your turn" steps; ④ D card points at them.
+- **Review 3 (B fix + D part 1):** B fixed (`zenith * (1.0 - aSq)`). D part 1 correct first try: `uv.x * uv.x`,
+  `cos φ = 1 - 2 u²`, `sin φ = sqrt(max(0, 1 - cos²))` (+ root = z ≥ 0, guarded). Developer didn't get the vector
+  tool: the side-view figure drew triangle O-F-P (height on the far side, θ not inside it); redrawn as O-H-P (height
+  along the up axis = adjacent θ, the line across = opposite θ, dashed copy = the floor shadow) + a new stepped 3D
+  figure (canvas projection, drag to turn; a three.js version stayed on "loading" in the card) and 4d rewritten
+  around "a stick of length 1". Vector part next.
+- **Review 4 (D part 2, developer stuck, 2026-12-08):** asked "what should θ be": θ = `angle` (B / C's zenith
+  angle, radians); the name hid it. `height = sin(angle)` should use cos (θ is measured from up, the height is
+  adjacent: θ = 0 must give 1); `floorShadow = cos(height)` takes the cos of a length (0 … 1), not of an angle.
+  Developer fixes; the x / z split + return still to do.
+- **Review 5:** `height = cos(angle)` correct. `floorShadow = 1.0 - height * height` = sin² θ (the 4c tool without
+  its √; 0.75 instead of 0.866 at 60°). Stuck on the last step (x / z split + return): guiding question via the 4d
+  worked example (x = 0.866 × 0.707: which variables?).
+- **Review 6: SKY-3a code PASSED (2026-12-08).** `floorShadow = sin(angle)`, return
+  `float3(floorShadow * cosPhi, height, floorShadow * sinPhi)`: the [H] §5.3 mapping, algebraically the same as
+  skyview_ref.py (β via asin instead of acos, same angle), so the checkpoint values in "SKY-3 started" apply. The 3D
+  figure sliders had no readouts (developer lost 60° / 45°): added value labels + a reset button. TODO(human) block
+  replaced by three one-line explanations; DXC (cs_6_6) clean. **Owed by the developer:** VS Release build (the C++
+  pass is new), then the CHECKPOINT in the Textures panel. Developer's verdict on the round: "a breakthrough ... not
+  too much not too little" (teaching profile v1.4 confirmed). Mistakes over 3a: B's endpoints swapped, then β for
+  π − β; D's sin/cos swap, cos of a length, sin² for sin. Next: 3b the march.
+- **SKY-3a checkpoint passed (developer, 2026-12-08)** after the VS build. Check-in: context "initially 2-3 but once
+  you understood how i would want it to be, 5"; big picture explained in own words (rows packed at the horizon where
+  the sky changes fast); spoiler level right.
+
+## 2026-12-08 · SKY-3b issued: the sky view march (laptop)
+- **Skeleton** (`shaders/sky/sky_view.hlsl`, shader only, hot reload; DXC cs_6_6 clean): `SkyViewSteps` 30,
+  `MiePhaseG` 0.8, `SampleTransmittanceLut`, `SampleMultiScatLut`, `RayleighPhase` / `MiePhase` shells (uniform
+  1/(4π)), `IntegrateSkyView(origin, direction, sunDirection)` shell (black), main's TEMP black output line. ONE
+  TODO(human) in `IntegrateSkyView` listing A (phases), B (main: the sun in the LUT's space + output × illuminance),
+  C (S per segment), D (the march). The 3a TEMP check view in main is gone.
+- **Decisions:** (1) 30 EQUAL midpoint segments, as SKY-1b/2b, ([H] SkyViewLutPS passes 30 as its sample count; its
+  march can also vary the count and space the samples non-linearly, compile-time options EV skips): one way of
+  marching across the whole milestone.
+  (2) No ground bounce in the sky view ([H] calls IntegrateScatteredLuminance with ground = false). (3) The Ψ_ms
+  LUT read is the exact inverse of SKY-2's main, `(unit · (N − 1) + 0.5) / N`; [H]'s fromUnitToSubUvs is ≈ 0.03
+  texel off it. (4) μ = dot(view, towards the sun), so Mie's peak is at μ = +1 ([H] passes −cos θ because its
+  function holds + 2g·cos θ). (5) TEMP `UseCheckSun` (sun zenith cos 0.5, illuminance 1) so the checkpoint values
+  are fixed whatever the scene's light does; off after the checkpoint.
+- **Checkpoint values** (pure-Python copy of the whole chain, `skyview3b_ref.py` in the session scratchpad: SKY-1b
+  40 steps, SKY-2 8 × 8 × 20 + albedo 0.1, the 3a mapping, the 3b march; camera 10 m; GPU within a few % because it
+  reads both LUTs bilinearly): (0, 0) (0.00386, 0.00845, 0.02059); (0, 23) (0.0375, 0.0460, 0.0681); (96, 27)
+  (0.0105, 0.0216, 0.0461); (0, 53) (0.1201, 0.1115, 0.0935); (135, 53) (0.0454, 0.0541, 0.0571); (191, 53)
+  (0.0686, 0.0802, 0.0800); (96, 80) ≈ 0. Phase checks: Rayleigh μ 1 / 0 = 0.1194 / 0.0597; Mie μ 1 / 0.5 / 0 / −1 =
+  4.069 / 0.0264 / 0.00775 / 0.00558; both integrate to 1 over the sphere (numeric check). Worked S at the camera
+  (μ 0, check sun): sunlight (0.000334, 0.000634, 0.001172) + glow (0.000128, 0.000307, 0.000945).
+- **Board (SKY-3, v1.4 format):** ③ 3b-1…3b-6 from y 9940 (view-ray side figure with view / sun sliders and the
+  planet's shadow; phase polar plot, Rayleigh linear + Mie log radius, angle + g sliders; a 30-segment chart that runs
+  a JS port of the reference live: single vs glow bars, throughput, the running sum, R/G/B, view / φ / sun sliders,
+  reset = texel (0, 53); S tool with numbers; "you wrote these before" card for D + B; your-turn A–D). ④ from y 7200:
+  NOW note, 6 ticks, big-picture flow, What I added, A–D cards + 🔒 nodes (one rule · formula · code card each),
+  checkpoint, if-not, 3b mistakes card. ⑤ SKY3.Q4–Q8 + SKY3.5–3.7 (answers on the key board), ⑥ 4 checks + "where
+  3b can bite". 3a ticks + NOW note set to done. The developer's pulled-out 🔒 card moved to x 2640, y 7990 (it lay
+  over the new flow).
+- **Board extras (developer's questions):** the polar card showed "paused off screen": Patroni runs at most 6 code
+  cards at once (`MAX_LIVE`, patroni-web `canvas/cards.rs`) and a waiting card never retries when a slot frees (the
+  slot list isn't reactive); the label is misleading too. Workaround: zoom in. Fix offered, not built. "What is the
+  zenith?": ③ 3b-7, a native graph (no code-card slot) of the zenith angle, the elevation and cos θ = the height.
+- **Review 1: SKY-3b code PASSED (2026-12-08).** All four parts right on the first review: Rayleigh + Cornette–Shanks
+  with μ = +1 as the peak, μ + phases once before the loop, the per-point up for T to the sun and Ψ_ms, the planet
+  shadow test from p, `(S - S * segmentT) / extinction` × throughput, the sun as (√(1 − c²), c, 0), × illuminance in
+  main. The same formulas as skyview3b_ref.py, so the checkpoint values above apply. TODO(human) block replaced by
+  short explanations; DXC (cs_6_6) clean. **Owed by the developer:** the CHECKPOINT texels in the Textures panel, then
+  `UseCheckSun = false`. Next: 3c the raster sky + sun disk.
+- Check-in: context 4/5; the 🔒 nodes were opened "because its getting late and i understood the concept"; big
+  picture "the sun is here" (the long horizon path is the second reason). Patroni's code-card slot bug goes to a
+  later Patroni session (developer's call).
+- **SKY-3a + 3b checkpoint passed (developer, 2026-12-08); committed + pushed.** Before the commit: the TEMP check sun
+  (`UseCheckSun`, `CheckSunZenithCos`) removed, main reads the scene's sun directly; the round-only header lists
+  ("What Claude added") cut to a short source header. DXC clean. `imgui.ini` left out.

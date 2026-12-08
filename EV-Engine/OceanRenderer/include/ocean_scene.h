@@ -348,6 +348,9 @@ private:
 	std::shared_ptr<EV::Texture>  m_skyMultiScatLut;        // SKY-2: 32 × 32 RGBA32F, x = cos sun zenith, y = height
 	bool     m_skyMultiScatDirty = true;                    // first frame, or the transmittance LUT was rebuilt
 	uint64_t m_skyMultiScatShaderSerial = 0;
+	std::shared_ptr<OceanCompute> m_skyViewPSO;             // sky_view.hlsl (SKY-3), run every frame
+	std::shared_ptr<EV::Shader>   m_skyViewShader;
+	std::shared_ptr<EV::Texture>  m_skyViewLut;             // SKY-3: 192 × 108 RGBA32F, x = azimuth from the sun, y = view zenith
 
 	// Everything the path tracer's image depends on, as of the last frame (M3 step 2b). A difference = start over.
 	struct PtSceneSnapshot
