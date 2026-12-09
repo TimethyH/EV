@@ -208,6 +208,11 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
   (`Texture::CreateViews` made a 2D-array view for every texture with depth > 1). And clear air at scale 20 (20 km,
   mean T ≈ 0.68) gives a soft fade, not a fog: the visible seam comes from the sky pixel behind the water holding
   hundreds of km of air. (build log 2026-12-08, "SKY-5a DONE")
+- Time of day (SKY-6a): the hard part was orientation, not math. The frame (E, M, P) only clicked after layers from
+  concrete to abstract (Earth, the sky ball, standing in NL, then the frame) and one end-point test per message; the
+  mistakes were angle vs length (atan2, `sin(P)`), latitude/longitude used in the wrong blank, sin/cos swapped between
+  the start and towards axes, and one variable holding a sine but named after the angle. Result checked at 5 points
+  (June noon 52° N = 61.44° south). (build log 2026-12-09, "SKY-6a DONE")
 - To add when each milestone ends: the Patroni "Where I struggled" cards.
 
 ## 6. Figures already captured

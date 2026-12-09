@@ -10,6 +10,7 @@
 #include "DX12/render_target.h"
 #include "raytracing/acceleration_structure.h"
 #include "raytracing/raytracing_scene_visitor.h"
+#include "sun_position.h"
 #include <complex>
 
 #define OCEAN_SUBRES 512
@@ -402,7 +403,16 @@ private:
 	std::shared_ptr<EV::PipelineShaders>     m_skyRasterShaders; // creates the pipeline state again after a reload
 	std::shared_ptr<EV::RootSignature>       m_skyRasterRootSignature;
 	std::shared_ptr<EV::PipelineStateObject> m_skyRasterPSO;
-	bool m_physicalSky = false; // Path Tracing panel, "Physical sky"
+	bool m_physicalSky = true; // Path Tracing panel, "Physical sky" (on at startup since SKY-6a: it fits the clock's sun)
+	// SKY-6a: the sun from a place + a clock time (Light Parameters panel, "Time of day"). While on, it overwrites the
+	// directional light's Position every frame; loading a preset turns it off (the preset's sun wins).
+	bool      m_sunFromTimeOfDay = true;
+	bool      m_timeOfDayFollowPcClock = true; // re-read the PC's clock every frame (off: the panel's time, or Play)
+	bool      m_timeOfDayPlaying = false;      // the clock runs at m_timeOfDaySpeed
+	float     m_timeOfDaySpeed = 600.0f;       // simulated seconds per real second (600 = 10 minutes per second)
+	float     m_northDegrees = 0.0f;           // turns the compass around +y: 0 = north is +z, 90 = north is +x
+	TimeOfDay m_timeOfDay;
+	void UpdateSunFromTimeOfDay(float deltaSeconds);
 	void CreateSkyRasterPipelineState();
 	// SKY-5: aerial perspective. A 32³ froxel volume in front of the camera (sky_aerial_perspective.hlsl, every frame),
 	// put on top of the raster image by a full-screen pass (sky_raster_vs.hlsl + sky_aerial_apply.hlsl, hot reload).

@@ -86,7 +86,13 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   3"); developer rebuilt: "indeed better". Pushed as work in progress 2026-12-08. **Fix B DONE** (2026-12-08,
   Claude, uncommitted): phase 2 = two persistent physical sky sets (`m_physicalSkyMaps`) + a direct-queue COMMON
   release before the compute rewrite; tested (worst frame after a sun change ~5–12 ms, build start 0.2–0.6 ms CPU,
-  Debug silent), TEMP timer removed; build log "Fix B phase 2: tests". Next: SKY-6.
+  Debug silent), TEMP timer removed; build log "Fix B phase 2: tests". Pushed 4bcb894.
+  **SKY-6a done** (2026-12-09, developer built it + played a day; pushed): time of day. Claude's plumbing:
+  `sun_position.h/.cpp` (new, in the vcxproj; `ReadPcClock` done), Light Parameters "Time of day" panel, PC clock at
+  startup, Play/Speed/North, `UpdateSunFromTimeOfDay` (0.1° step), bake while playing, Physical sky ON at startup,
+  presets turn the clock off. The developer wrote `SunDeclinationDegrees`, `SolarHourAngleDegrees`,
+  `SunDirectionFromTimeOfDay` in `sun_position.cpp` (D's code lines given on request at the end). Board: SKY-6 under
+  the SKY course hub. Next: 6b, Claude's Mitsuba `sunsky` check (install Mitsuba + numpy, uninstall afterwards).
   Resume point: last build-log entry + the SKY-5 board under the SKY course hub on Patroni
   (under the practice board).
 

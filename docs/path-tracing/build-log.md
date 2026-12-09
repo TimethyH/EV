@@ -2799,3 +2799,78 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   clean). **The developer must VS-build OceanRenderer again** (only the panel line goes away).
 - **Fix B is DONE** (phases 1, 2, 3). Possible later step if the leftover bump matters with SKY-6's moving sun: split
   the specular convolution over a few frames (one mip or face per frame) or lower the compute queue's priority.
+
+## 2026-12-09 · SKY-6a issued: time of day (dev PC)
+
+- **Developer's choices:** the simple solar model (declination + hour angle, no equation of time), and "can the engine
+  pick up the current time when it starts?" = yes: the PC's clock + time zone at startup. 6b (Mitsuba `sunsky` check):
+  Claude installs Mitsuba 3 + numpy, compares, then removes them again (developer: "clean up afterwards").
+- **Claude's plumbing (uncommitted, `cl /Zs` clean, the developer must VS-build OceanRenderer):**
+  - new `OceanRenderer/include/sun_position.h` + `source/sun_position.cpp` (added to `OceanRenderer.vcxproj`):
+    `TimeOfDay` (φ, λ, day of year N with 0 = Jan 1, clock hours, UTC offset), `ReadPcClock` (done: `localtime_s` /
+    `gmtime_s`, offset = local − UTC clock with a day/year wrap), and the developer's three functions.
+  - `ocean_scene.h/.cpp`: `m_sunFromTimeOfDay` (on at startup), `m_timeOfDayFollowPcClock`, Play + Speed (simulated
+    s per real s, wraps into the next day), "North" (turns the compass around +y), `UpdateSunFromTimeOfDay` before
+    the sky updates in `OnUpdate`: writes the light's Position only when the sun moved > 0.1° (a clock sun creeps
+    every frame and would never get 8 still frames for its bake; 0.1° ≈ 24 s of real sun), keeping Position's length.
+    The bake ignores the 8-frame rule while Play runs (bakes whenever the last build finished, Fix B).
+    `ApplyOceanPreset` turns the clock off (the preset's sun wins; `--preset` at startup too).
+    **`m_physicalSky` now starts ON** (a clock sun with the HDR photo's painted sun makes no sense).
+  - Light Parameters panel: "Time of day" header (latitude, longitude, Follow PC clock, day of year shown as a
+    date, clock time as hh:mm, UTC offset, Play/Pause + Speed, North, readouts "Declination, hour angle" and "Sun:
+    elevation, azimuth" from the developer's functions); Position is greyed out while the clock drives it.
+  - EV's compass: +x east, +y up, +z north (left-handed y-up seen from above: north at the top, east to the right).
+- **The developer's ONE TODO(human)** in `sun_position.cpp`: A `SunDeclinationDegrees` (yearly cosine), B
+  `SolarHourAngleDegrees` (clock to UTC to solar time to 15°/h), C the sun in the equator frame (E, M, P), D the tilt
+  by φ into (east, north, up) + EV's axes. Checkpoint 1 after A + B (panel readout), checkpoint 2 = Play one day.
+- **Sources (verified 2026-12-09):** Wikipedia "Position of the Sun" §Calculations (δ = −23.44°·cos(360°/365·(N+10)),
+  N = 0 on Jan 1, sine-only error up to 0.26°); "Hour angle" §Solar hour angle (0 at solar noon, negative before);
+  "Solar zenith angle" §Formula; "Solar azimuth angle" §The formula based on the subsolar point (Zhang et al. 2021:
+  unit vector x east, y north, z up, λs − λo = −h). The E, M, P frame derivation is mine (it gives Zhang's
+  components). Solar time = clock − offset + λ/15 (no equation of time: up to ~16 min off).
+- **Expected numbers** (`sky6_ref.py`, scratchpad): 52° N 5° E, June 21 (N 171), 13:40 UTC+2: δ +23.43, h 0, elevation
+  61.4°, azimuth 180 · Dec 9 (N 342) 15:00 UTC+1: δ −22.86, h +35.0, elevation 9.1°, azimuth 212.4 · Dec 9 08:30:
+  h −62.5, elevation −2.5 (before sunrise) · equinox noon 52° N: elevation 37.5 (δ −0.5 at N 80).
+- **Board:** SKY-6 topic board (node on the SKY hub): ③ 6a with a three.js sun-path card (tested in headless Chrome),
+  the yearly-wave, Madrid clock, searchlight and ramp tool cards; ④ 6a with the code shape, 🔒 nodes A–D,
+  checkpoints; ⑤ SKY6.Q1–Q4 + SKY6.1–4 with the key; ⑥.
+- **Next:** the developer writes A + B, builds, checkpoint 1; C + D, checkpoint 2; review. Then 6b (Mitsuba).
+- **Same evening:** A + B written by the developer (two points open: A still returns the placeholder, B divides the
+  latitude instead of the longitude by 15). Stuck at C (the E, M, P frame vs EV's axes) and stopped for the day.
+  Board: card A got a facts block (the tropics, ±23.44° at the solstices; the developer had read δ's range off the
+  latitude slider), and a new "C foundations" section (frame + globe analogy, a 3D E/M/P card with the flat part and
+  its readouts, 4 small steps + an endpoint table) sits before C; the C/D section moved down.
+- **2026-12-10, A + B reviewed:** both points fixed by the developer (A returns `value`, B divides the longitude).
+  A peaks at N = 172 (Wikipedia's form peaks at 172.5): N 171 gives +23.43, N 354 −23.44, N 80 −0.30, all inside the
+  end checks. `XM_2PI * (dayOfYear - peak) / 365` multiplies by a float first, so no int division. Both mistakes on the
+  ④ card. Next: VS build + checkpoint 1, then C from the foundations section (guiding questions, no line on the first ask).
+- **C foundations rebuilt (developer: "still vague", new terms like Greenwich and pole star):** the old foundations card
+  compared M to "the globe's Greenwich", a term that was never explained. Now two sections in 3 layers, each with a
+  three.js card (tested in headless Chrome): C1 Earth (axis, equator, latitude/longitude, meridian, Greenwich 1884,
+  UTC; h and δ measured at Earth's centre), C2 the sky ball (celestial sphere, Polaris < 1° from the pole, celestial
+  equator, δ and h = a latitude and longitude on it), C3 standing in NL (P 52° above north, the sky's equator crosses
+  the horizon due east/west, M = its highest point 38° above south), then C4 the frame + the recolored 3D frame card
+  (h and δ arcs) + the 4 small steps. First board on the color key (profile v1.10): red δ, blue h, green P, purple M,
+  orange E on every C/D card and in the 3D cards (Patroni's dark-theme text colors); colored inline code shows its
+  backticks raw, so colored code names are written without backticks. ② got an orientation reading list (PVEducation
+  Motion of the Sun, Wikipedia Celestial sphere / Celestial equator / Polaris / Greenwich; the PVEducation Elevation
+  Angle + Sun's Position pages hold the finished formula: after D only).
+- **C done (2026-12-09, the developer's code, all 5 end points pass):** E = −sin h·cos δ, M = cos δ·cos h, P = sin δ,
+  angles converted with `XMConvertToRadians` once at the top; temporary `return XMFLOAT3(E, M, P)` until D. Path there
+  (for "My mistakes vs how it should be"): atan2 for the parts (angle vs length: `sin(P)`); latitude/longitude used
+  in C (longitude is already in h, latitude is D's); M/P swapped (sin vs cos for start/towards); `h` held `sin(-h)` so
+  `cos(h)` became cos of a sine (fixed by naming angles and parts apart); E's shrink sin δ instead of cos δ; the west
+  minus lost and found again; degrees into sin/cos. What worked: ONE test per message (the developer asked for step by
+  step after a 4-point review), each test an end point from the board.
+- **D math derived by the developer (2026-12-09):** green(P) = cos φ·north + sin φ·up, purple(M) = cos φ·up − sin φ·north,
+  sun = E·east + M·purple(M) + P·green(P) (right first time in vector form). Stumbles: longitude instead of latitude
+  for φ, M first started on E (E never tilts), "what are north and up?" (ground arrows vs sky arrows, answered with
+  EV's x/y/z table). The code step failed on C++ only (XMFLOAT3 has no operators, `float` for a direction); the
+  developer had to leave and asked for the answer: given the slot form (x = E, y = M·cos φ + P·sin φ, z = −M·sin φ +
+  P·cos φ) + why. Not built yet.
+- **SKY-6a DONE (2026-12-09):** Claude checked the lines numerically before the build: June 21 solar noon 52° N =
+  61.44° due south, equinox noon 38.0° south, equinox 09:00 solar at the equator 45.0° due east, June 18:00 solar
+  18.3° at azimuth 285°, December noon 14.6° south, every vector length 1.0000. The developer built OceanRenderer
+  in VS and played a day: "the day plays correctly". Cleanup before the push: TODO(human) + blank instructions
+  removed, the commented-out first try removed, short function headers kept (+ a PVEducation source line for the
+  declination model), "Blank A/B/C+D" wording gone from `sun_position.h`. Next: 6b (Mitsuba `sunsky` check).

@@ -176,6 +176,7 @@
     <ClInclude Include="include\ocean_pso.h" />
     <ClInclude Include="include\ocean_scene.h" />
     <ClInclude Include="include\rc_toy.h" />
+    <ClInclude Include="include\sun_position.h" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="..\EV-Engine\resources\app_icon.rc" />
@@ -187,6 +188,7 @@
     <ClCompile Include="source\ocean_pso.cpp" />
     <ClCompile Include="source\rc_toy.cpp" />
     <ClCompile Include="source\ocean_scene.cpp" />
+    <ClCompile Include="source\sun_position.cpp" />
   </ItemGroup>
   <ItemGroup>
     <FxCompile Include="shaders\animate_waves.hlsl">
