@@ -438,9 +438,11 @@ private:
 		float emissiveStrength = 0.0f;
 		uint32_t doubleSided = 0;
 		uint32_t hasEmissiveTexture = 0;
-		uint32_t padding = 0;
+		float metallic = 0.0f;  // M3 6a
+		float roughness = 0.0f; // M3 6a
+		uint32_t padding[3] = {};
 	};
-	static_assert(sizeof(PtMaterialKey) == 48, "PtMaterialKey must have no hidden padding (memcmp)");
+	static_assert(sizeof(PtMaterialKey) == 64, "PtMaterialKey must have no hidden padding (memcmp)");
 
 	struct PtSceneSnapshot
 	{

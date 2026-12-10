@@ -3015,3 +3015,35 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   which corner?") did not help, still confused about barycentric weights (explained with corner examples).
 - Markers → final comments; no `TODO(human)` left. VS left an untracked `EV-Engine/enc_temp_folder/` (remove before
   the push). Uncommitted. **S0 task 1 done. Next: M3 step 6** (plan.md: "S0 task 1, then step 6, then 6b, then 7").
+- Committed + pushed 08b4007.
+
+## 2026-12-10 · M3 step 6a issued: GGX BSDF evaluation (laptop, chat)
+- **Optional M3-ref asked: SKIPPED for now** (developer); GPU checks instead (white furnace per roughness, UseNee
+  A/B). Offer again before 6b (glass).
+- **Step 6 split:** 6a = EVALUATE glTF's metal-roughness BSDF (GGX specular + Lambert diffuse) everywhere f is used,
+  sampling stays cosine (so every MIS pdf stays cos/π and the change is isolated); 6b = VNDF sampling + lobe selection;
+  6c = material texture slots (base color, metal-rough, normal map).
+- **Claude's plumbing:** `Material::GetMetallic/GetRoughness`; `PtInstanceData` / `InstanceInfo` padding[3] became
+  `metallic, roughness, padding` (still 112 B); instance loop fills them (no material = metallic 0, roughness 1);
+  `PtMaterialKey` + metallic/roughness (64 B) so a slider edit resets the accumulation. Editor sliders + .evscene
+  already existed. New `shaders/raytracing/pt_bsdf.hlsli` (included by path_tracer.hlsl). DXC + `cl /Zs` clean.
+  Developer must VS-build EV-Engine + OceanRenderer before testing (until then the shader reads roughness 0).
+- **TODO(human) markers:** **A** `GgxD(nDotH, alpha)` (derive the cos form from pbr-book eq. 9.16; check α = 1 gives
+  1/π); **B** `SmithLambda` + `SmithG2` (height-correlated, eq. 9.20 + 9.22); **C** `EvalBsdf` (h, α = roughness² with a
+  floor, F0 = lerp(0.04, base, metallic), Schlick, spec = D·G2·F / (4 cos cos), diffuse (1 − F)(1 − metallic)·base/π);
+  **D** path_tracer.hlsl: EvalBsdf in the 4 NEE blocks + the bounce (pick the new direction first, then
+  throughput ×= f·cos/pdf).
+- **Checkpoints:** 1 (developer): an object at Metallic 1, Roughness 0.2 vs 0.7: a sharp vs a broad highlight tinted
+  by the base color; Metallic 0: a white highlight on the colored diffuse. 2 (Claude): white furnace at metallic 1,
+  base 1, roughness 0.2 / 0.5 / 1 (low roughness ≈ vanishes, roughness 1 slightly darker = single-scatter GGX's
+  expected loss), UseNee A/B on a metal.
+- **Re-scoped the same day (developer: "i already understand this fully"):** D, Fresnel and the diffuse/specular mix
+  are identical to the developer's raster `pixel.hlsl`, so Claude ported them (`GgxD`, `FresnelSchlick`, `EvalBsdf`).
+  The only BSDF difference is G: raster = Schlick-GGX with k = α/2 (the IBL k, used for direct light too), separable;
+  PT = exact height-correlated Smith (needed by 6b: the VNDF weight F·G2/G1 cancels only with the exact Smith G1).
+  Blanks now: **A** `SmithLambda` + `SmithG2`; **B** the wiring in path_tracer.hlsl (was D).
+- **Project files (Claude, developer's question):** the 10 `shaders/sky/*` files + `pt_bsdf.hlsli` were not in
+  EV-Engine.vcxproj; added as `None` items ("listed for editing, not built", like pt_common.hlsli). `path_tracer.hlsl`
+  changed from `FxCompile` to `None` too: it is compiled at runtime by ShaderLibrary (no .cso), so VS shouldn't build
+  it with FXC (SM 6.0 project default).
+

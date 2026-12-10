@@ -177,7 +177,9 @@ namespace
         XMFLOAT4 emission;     // M3 3d: light the surface gives off itself (rgb; a unused), 0 for most surfaces
         float objectToWorld[3][4]; // M3 4b: the instance's transform (= its instance desc's rows), for points on lights
         uint32_t hasEmissiveTexture; // S0 1b: 1 = slot g_ptTextureSlotEmissive holds its emissive texture, 0 = a null view
-        uint32_t padding[3];
+        float metallic;        // M3 6a: glTF metallicFactor (0 = dielectric, 1 = metal)
+        float roughness;       // M3 6a: glTF roughnessFactor (the slider; the shader squares it into GGX's alpha)
+        uint32_t padding;
     };
     static_assert(sizeof(PtInstanceData) == 112, "must match pt_common.hlsli's InstanceInfo");
 
@@ -1565,6 +1567,8 @@ bool Ocean::PathTracerSceneChanged()
             current.materials[i].emissiveStrength = properties.emissiveStrength;
             current.materials[i].doubleSided = properties.doubleSided;
             current.materials[i].hasEmissiveTexture = properties.hasEmissiveTexture;
+            current.materials[i].metallic = properties.metallic;
+            current.materials[i].roughness = properties.roughness;
         }
     }
 
@@ -1657,6 +1661,9 @@ void Ocean::BindPathTracingResources(CommandList& commandList, const std::shared
 		const float emissionStrength = (material ? material->GetEmissiveStrength() : 1.0f);
 		data.emission =  XMFLOAT4(emission.x * emissionStrength, emission.y * emissionStrength,emission.z * emissionStrength, 1.0f);
 		data.doubleSided = (material ? (material->IsDoubleSided() ? 1u : 0u) : 0u);
+        // M3 6a: the GGX inputs (factors only; the metal-rough TEXTURE comes in 6c). No material = rough dielectric.
+        data.metallic = material ? material->GetMetallic() : 0.0f;
+        data.roughness = material ? material->GetRoughness() : 1.0f;
         // S0 1a: glTF's emitted radiance = emissive color × strength (× the texture in the shader, S0 1b);
         // doubleSided = the emitter shines from both sides.
         // NEE samples points on lights without a ray hit, so the shader needs the transform itself (a hit gets it from

@@ -171,6 +171,9 @@ namespace EV
 
         const void SetMetallic(float metallic);
         const void SetRoughness(float roughness);
+        // M3 6a: glTF metallicFactor / roughnessFactor (0 … 1), read by the path tracer.
+        float GetMetallic() const;
+        float GetRoughness() const;
 
         // When using bump maps, we can adjust the "intensity" of the normals generated
         // from the bump maps. We can even inverse the normals by using a negative intensity.

@@ -431,9 +431,6 @@
     <None Include="shaders\raytracing\pt_debug.hlsl">
       <Filter>Resource Files</Filter>
     </None>
-    <None Include="shaders\raytracing\path_tracer.hlsl">
-      <Filter>Resource Files</Filter>
-    </None>
     <None Include="shaders\raytracing\pt_common.hlsli">
       <Filter>Resource Files</Filter>
     </None>
@@ -441,6 +438,42 @@
       <Filter>Resource Files</Filter>
     </None>
     <None Include="shaders\raytracing\env_importance_mips.hlsl">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\raytracing\path_tracer.hlsl">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\raytracing\pt_bsdf.hlsli">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\sky\sky_common.hlsli">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\sky\sky_march.hlsli">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\sky\sky_transmittance.hlsl">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\sky\sky_multiscattering.hlsl">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\sky\sky_view.hlsl">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\sky\sky_raster_vs.hlsl">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\sky\sky_raster.hlsl">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\sky\sky_panorama.hlsl">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\sky\sky_aerial_perspective.hlsl">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\sky\sky_aerial_apply.hlsl">
       <Filter>Resource Files</Filter>
     </None>
   </ItemGroup>

@@ -98,10 +98,10 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   strength + double-sided emitters (developer: `ImportMaterial`, the instance loop, the hit branch + NEE in
   `path_tracer.hlsl`); Claude's plumbing: MaterialProperties fields, Material panel, .evscene, material edits reset
   the accumulation. UseNee A/B passed. Build log "S0 task 1a DONE". **S0 task 1b done** (2026-12-10, laptop, chat;
-  uncommitted): emissive texture in the PT (developer: `TriangleUV`, hit + NEE emission × texture, the bind in the
+  pushed 08b4007): emissive texture in the PT (developer: `TriangleUV`, hit + NEE emission × texture, the bind in the
   instance loop; Claude: the `MaterialTextures` table t0 space3, root signature now 64/64 DWORDs, null view, s1 wrap
-  sampler). Helmet A/B passed. **S0 task 1 done; next: M3 step 6.** Remove the untracked VS `EV-Engine/enc_temp_folder/`
-  before the push. **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
+  sampler). Helmet A/B passed. **S0 task 1 done.** **M3 step 6a issued** (2026-12-10, laptop, chat; uncommitted): GGX BSDF
+  evaluation, blanks A–C in `shaders/raytracing/pt_bsdf.hlsli`, D in `path_tracer.hlsl`; M3-ref skipped for now. **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
   a brute-force MC of EV's air (build log "SKY-6b"; Mitsuba venv deleted); GPU spot check passed (panorama texels =
   the port within 0.3 %). **SKY-6 done = SKY done.** FOG skipped again (ask when M3 ends). Next: back to M3, S0
   task 1.
@@ -118,6 +118,10 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   content in build log "S0 task 1a issued" + "S0 task 1a DONE". ③ 1b / ④ 1b done too (blanks A–D; mistakes card = D's
   unguarded `material->GetTexture`, A's dropped b2 · t2 term in a rename, C's (weight1, weight2); build log "S0 task 1b
   issued" + "DONE"). Also the M3 Roadmap "YOU ARE HERE" = M3 step 6.
+- 2026-12-10 (Patroni down, round issued in chat): M3 step 6 topic board (course format) with ③ 6a / ④ 6a (GGX
+  evaluation; D, Fresnel, EvalBsdf ported from the raster pixel.hlsl, so the open blanks are A = Smith Λ + height-
+  correlated G2 and B = the wiring in path_tracer.hlsl; content in build log "M3 step 6a issued" + "Re-scoped").
+  The developer continues 6a on this board at home.
 
 ## Queued Claude tasks (run only when the developer says they're NOT developing)
 - **Persistent render-graph textures ("option C")**: `docs/tasks/persistent-render-graph-textures.md` – the graph

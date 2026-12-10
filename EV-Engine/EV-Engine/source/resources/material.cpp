@@ -127,6 +127,16 @@ const void Material::SetRoughness(float roughness)
     m_materialProperties->roughness = roughness;
 }
 
+float Material::GetMetallic() const
+{
+    return m_materialProperties->metallic;
+}
+
+float Material::GetRoughness() const
+{
+    return m_materialProperties->roughness;
+}
+
 void Material::SetOpacity(float opacity)
 {
     m_materialProperties->opacity = opacity;

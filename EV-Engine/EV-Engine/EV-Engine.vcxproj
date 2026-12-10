@@ -164,8 +164,19 @@
     <None Include="shaders\raytracing\pt_debug.hlsl" />
     <None Include="shaders\raytracing\path_tracer.hlsl" />
     <None Include="shaders\raytracing\pt_common.hlsli" />
+    <None Include="shaders\raytracing\pt_bsdf.hlsli" />
     <None Include="shaders\raytracing\env_importance.hlsl" />
     <None Include="shaders\raytracing\env_importance_mips.hlsl" />
+    <None Include="shaders\sky\sky_common.hlsli" />
+    <None Include="shaders\sky\sky_march.hlsli" />
+    <None Include="shaders\sky\sky_transmittance.hlsl" />
+    <None Include="shaders\sky\sky_multiscattering.hlsl" />
+    <None Include="shaders\sky\sky_view.hlsl" />
+    <None Include="shaders\sky\sky_raster_vs.hlsl" />
+    <None Include="shaders\sky\sky_raster.hlsl" />
+    <None Include="shaders\sky\sky_panorama.hlsl" />
+    <None Include="shaders\sky\sky_aerial_perspective.hlsl" />
+    <None Include="shaders\sky\sky_aerial_apply.hlsl" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>

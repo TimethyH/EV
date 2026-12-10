@@ -26,7 +26,9 @@ struct InstanceInfo
     float4 emission;   // M3 3d: light the surface gives off itself (rgb), 0 for most surfaces
     float4 objectToWorld[3]; // M3 4b: the instance transform's 3 rows (from object to world), see InstanceToWorld
     uint hasEmissiveTexture; // S0 1b: 1 = MaterialTextures holds its emissive texture (slot TextureSlotEmissive)
-    uint3 padding;
+    float metallic;          // M3 6a: glTF metallicFactor (0 = dielectric, 1 = metal)
+    float roughness;         // M3 6a: glTF roughnessFactor (the slider, NOT yet GGX's alpha = roughness²)
+    uint padding;
 };
 StructuredBuffer<InstanceInfo> InstanceData : register(t2);
 

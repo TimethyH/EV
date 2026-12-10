@@ -5,6 +5,7 @@
 // bounce by bounce; its radiance is added to the running average in Accumulation.
 
 #include "pt_common.hlsli"
+#include "pt_bsdf.hlsli"
 
 // Every surface is Lambert with its instance's base color + emission (3d); lights = the sky, the sun disk, emissive
 // surfaces and point lights.
@@ -264,6 +265,10 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                     }
                 }
             }
+            // TODO(human) 6a · B: use EvalBsdf (pt_bsdf.hlsli) instead of Lambert's albedo / π, in 5 places:
+            //    the 4 NEE blocks above (lamp, env, sun, point lights: f = EvalBsdf(albedo, metallic, roughness,
+            //    shadingNormal, ωo = −ray.Direction, ωi = the direction to the light)) and this bounce: the weight
+            //    f·cos/pdf (pdf = cos/π, unchanged in 6a) now depends on the NEW direction, so pick it first.
             // Emitted light leaves the surface, so it is added BEFORE this surface's albedo colors the throughput.
             throughput = throughput * albedo;
 
