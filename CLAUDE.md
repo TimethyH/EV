@@ -4,8 +4,10 @@ EV is a DX12 C++ engine (static lib `EV-Engine`) with apps on top (`OceanRendere
 `DadsBirthday` are not used for current work). Active work: the **path tracer** on branch `path-tracing`.
 
 ## Path tracer: how we work
-- **The developer writes all the code.** Claude tutors: knowledge first, then a skeleton with exactly ONE `TODO(human)`,
-  then reviews the developer's change (`git diff`). Exception: tasks the developer explicitly hands to Claude.
+- **The developer writes all the code.** Claude tutors: knowledge first, then a skeleton with one `TODO(human)` marker
+  per open blank (`TODO(human) <step> · <letter>: <title>`, clickable in the ClaudeHighlights VS window; a passed
+  blank's marker becomes its short final comment; developer's request 2026-12-10), then reviews the developer's
+  change (`git diff`). Exception: tasks the developer explicitly hands to Claude.
 - Every step is issued in three parts: (1) what we build + why, (2) the knowledge, with concrete reading pointers
   (section / page / paragraph + what to look for), (3) the `TODO(human)` task.
 - **Round format v1 (developer's questionnaire, 2026-12-07; full profile in Claude's memory `ev-teaching-profile`):**
@@ -92,7 +94,14 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   startup, Play/Speed/North, `UpdateSunFromTimeOfDay` (0.1° step), bake while playing, Physical sky ON at startup,
   presets turn the clock off. The developer wrote `SunDeclinationDegrees`, `SolarHourAngleDegrees`,
   `SunDirectionFromTimeOfDay` in `sun_position.cpp` (D's code lines given on request at the end). Board: SKY-6 under
-  the SKY course hub. **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
+  the SKY course hub. **S0 task 1a done** (2026-12-10, laptop, in chat while Patroni was down; uncommitted): emissive
+  strength + double-sided emitters (developer: `ImportMaterial`, the instance loop, the hit branch + NEE in
+  `path_tracer.hlsl`); Claude's plumbing: MaterialProperties fields, Material panel, .evscene, material edits reset
+  the accumulation. UseNee A/B passed. Build log "S0 task 1a DONE". **S0 task 1b done** (2026-12-10, laptop, chat;
+  uncommitted): emissive texture in the PT (developer: `TriangleUV`, hit + NEE emission × texture, the bind in the
+  instance loop; Claude: the `MaterialTextures` table t0 space3, root signature now 64/64 DWORDs, null view, s1 wrap
+  sampler). Helmet A/B passed. **S0 task 1 done; next: M3 step 6.** Remove the untracked VS `EV-Engine/enc_temp_folder/`
+  before the push. **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
   a brute-force MC of EV's air (build log "SKY-6b"; Mitsuba venv deleted); GPU spot check passed (panorama texels =
   the port within 0.3 %). **SKY-6 done = SKY done.** FOG skipped again (ask when M3 ends). Next: back to M3, S0
   task 1.
@@ -103,6 +112,12 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
 - 2026-12-10 (Patroni MCP failed to connect on the laptop: SELF_SIGNED_CERT_IN_CHAIN): SKY-6 board
   `01a2580b-0244-71d2-8d29-651a56d1beff`: add a "6b · Mitsuba check" result note (verdict PASS, the 4 figures and the
   link to the claude.ai artifact "EV sky vs Mitsuba" https://claude.ai/artifact/SdagDMjjjFys8FT4ZhfsxM, see build log "SKY-6b") beside ④ 6a, and update the Resume note.
+- 2026-12-10 (Patroni down, round issued in chat): S0 task 1 board (under the M3 course hub): topic board in the
+  course format for S0-1 with ③ 1a / ④ 1a (emissive strength, double-sided emitters: blanks A–D, checkpoints, ticks
+  all done, mistakes card = B's null dereference twice + C's no-op abs) and later ③ 1b / ④ 1b (emissive texture);
+  content in build log "S0 task 1a issued" + "S0 task 1a DONE". ③ 1b / ④ 1b done too (blanks A–D; mistakes card = D's
+  unguarded `material->GetTexture`, A's dropped b2 · t2 term in a rename, C's (weight1, weight2); build log "S0 task 1b
+  issued" + "DONE"). Also the M3 Roadmap "YOU ARE HERE" = M3 step 6.
 
 ## Queued Claude tasks (run only when the developer says they're NOT developing)
 - **Persistent render-graph textures ("option C")**: `docs/tasks/persistent-render-graph-textures.md` – the graph

@@ -316,6 +316,7 @@ private:
 	std::shared_ptr<OceanCompute> m_ptDebugPSO;    // M2: engine pt_debug.hlsl, compiled at runtime (no .cso)
 	int  m_ptDebugView = 1;                        // pt_debug.hlsl ViewMode (Path Tracing panel)
 	std::shared_ptr<EV::ShaderResourceView> m_ptNullBufferSrv; // fills unused instance slots in PT Debug's SRV tables
+	std::shared_ptr<EV::ShaderResourceView> m_ptNullTextureSrv; // S0 1b: fills MaterialTextures slots without a texture
 	int  m_sceneView = 0;                          // what Tonemap shows: SceneView in ocean_scene.cpp (raster / PT Debug / path tracer)
 
 	// M3 path tracer (path_tracer.hlsl): same root signature as PT Debug, its own output.
@@ -428,6 +429,19 @@ private:
 	void CreateSkyAerialApplyPipelineState();
 
 	// Everything the path tracer's image depends on, as of the last frame (M3 step 2b). A difference = start over.
+	// S0 1a: the material values the path tracer reads, per instance, so an edit in the Material panel resets the
+	// accumulation. Every byte is a named field (no hidden padding), so memcmp is safe; step 6 adds its fields here.
+	struct PtMaterialKey
+	{
+		DirectX::XMFLOAT4 baseColor = {};
+		DirectX::XMFLOAT4 emissive = {};
+		float emissiveStrength = 0.0f;
+		uint32_t doubleSided = 0;
+		uint32_t hasEmissiveTexture = 0;
+		uint32_t padding = 0;
+	};
+	static_assert(sizeof(PtMaterialKey) == 48, "PtMaterialKey must have no hidden padding (memcmp)");
+
 	struct PtSceneSnapshot
 	{
 		DirectX::XMMATRIX view = DirectX::XMMatrixIdentity();
@@ -437,6 +451,7 @@ private:
 		uint64_t shaderReloadCount = 0;                       // ShaderLibrary: +1 per recompile (path_tracer, pt_common)
 		float sun[8] = {};                                    // M3 5d: GetPtSunConstants
 		std::vector<PtPointLight> pointLights;                // M3 5d-3: GetPtPointLights
+		std::vector<PtMaterialKey> materials;                 // S0 1a: per m_rtInstanceTable entry
 	};
 	PtSceneSnapshot m_ptLastSnapshot;
 

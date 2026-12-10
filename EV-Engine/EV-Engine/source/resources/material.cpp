@@ -62,6 +62,26 @@ void Material::SetEmissiveColor(const DirectX::XMFLOAT4& emissive)
     m_materialProperties->emissive = emissive;
 }
 
+float Material::GetEmissiveStrength() const
+{
+    return m_materialProperties->emissiveStrength;
+}
+
+void Material::SetEmissiveStrength(float strength)
+{
+    m_materialProperties->emissiveStrength = strength;
+}
+
+bool Material::IsDoubleSided() const
+{
+    return m_materialProperties->doubleSided != 0;
+}
+
+void Material::SetDoubleSided(bool doubleSided)
+{
+    m_materialProperties->doubleSided = doubleSided ? 1u : 0u;
+}
+
 const DirectX::XMFLOAT4& Material::GetSpecularColor() const
 {
     return m_materialProperties->specular;

@@ -48,8 +48,14 @@ namespace
     namespace PtDebugRoot
     {
         enum { OutputUAV, Constants, Tlas, RasterDepth, InstanceVertices, InstanceIndices, InstanceData, Environment,
-            EmissiveLights, EnvImportance, PointLights, TransmittanceLut, Count };
+            EmissiveLights, EnvImportance, PointLights, TransmittanceLut, MaterialTextures, Count };
     }
+
+    // S0 1b: texture slots per instance in the MaterialTextures table (t0 space3): slot s of instance i sits at index
+    // i * g_ptTextureSlots + s. The root signature has no DWORD left for another table, so step 6 adds its slots here
+    // (base color, metal-rough, normal) instead of new tables. Must match pt_common.hlsli.
+    constexpr uint32_t g_ptTextureSlots = 1;
+    constexpr uint32_t g_ptTextureSlotEmissive = 0;
 
     // The "Env Importance" pass (env_importance.hlsl + env_importance_mips.hlsl share it).
     namespace EnvImportanceRoot
@@ -166,12 +172,14 @@ namespace
         uint32_t indexSize;    // 2 (R16_UINT) or 4 (R32_UINT)
         uint32_t vertexStride; // bytes per vertex (60 for EV's VertexPositionNormalTangentBitangentTexture)
         uint32_t emissiveTriangleCount; // M3 4d: its triangles when it is in the light list, else 0 (MIS: light pdf of a hit)
-        uint32_t padding;
+        uint32_t doubleSided;  // S0 1a: 1 = its emission leaves both sides (glTF doubleSided), 0 = only the front
         XMFLOAT4 baseColor;    // M3 3d: Lambert albedo (rgb; a unused)
         XMFLOAT4 emission;     // M3 3d: light the surface gives off itself (rgb; a unused), 0 for most surfaces
         float objectToWorld[3][4]; // M3 4b: the instance's transform (= its instance desc's rows), for points on lights
+        uint32_t hasEmissiveTexture; // S0 1b: 1 = slot g_ptTextureSlotEmissive holds its emissive texture, 0 = a null view
+        uint32_t padding[3];
     };
-    static_assert(sizeof(PtInstanceData) == 96, "must match pt_common.hlsli's InstanceInfo");
+    static_assert(sizeof(PtInstanceData) == 112, "must match pt_common.hlsli's InstanceInfo");
 
     // M3 4a: StructuredBuffer<EmissiveLight> in pt_common.hlsli: one entry per instance that gives off light, so NEE
     // can pick a light without searching every instance.
@@ -210,7 +218,8 @@ namespace
         uint32_t padding;
         float sun[8]; // M3 5d: SunDirection, SunCosThetaMax, SunRadiance, CameraAltitude (Ocean::GetPtSunConstants)
     };
-    // 48 DWORDs of root constants; with the other root parameters the signature uses 63 of its 64 DWORDs.
+    // 48 DWORDs of root constants; with the other root parameters the signature uses all 64 of its 64 DWORDs (S0 1b's
+    // MaterialTextures table took the last one: new data goes into existing buffers / tables from now on).
     static_assert(sizeof(PtDebugConstants) == 192, "must match pt_common.hlsli's Constants");
 
     // What the Scene panel shows (Path Tracing panel).
@@ -1092,13 +1101,30 @@ bool Ocean::LoadContent()
     // t7: SKY-1's transmittance LUT (SKY-4b: the sun's light through the air), read with the same linear clamp s0.
     CD3DX12_DESCRIPTOR_RANGE1 ptTransmittanceRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 7);
     ptDebugRootParameters[PtDebugRoot::TransmittanceLut].InitAsDescriptorTable(1, &ptTransmittanceRange);
+    // S0 1b: t0 space3 = per instance g_ptTextureSlots material textures (slot 0 = emissive). Volatile: slots without a
+    // texture hold a null Texture2D view (reads return 0; InstanceInfo.hasEmissiveTexture says whether to read).
+    CD3DX12_DESCRIPTOR_RANGE1 ptMaterialTextureRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, g_maxRtInstances * g_ptTextureSlots,
+        0, 3, D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE);
+    ptDebugRootParameters[PtDebugRoot::MaterialTextures].InitAsDescriptorTable(1, &ptMaterialTextureRange);
+    D3D12_SHADER_RESOURCE_VIEW_DESC nullTextureDesc = {};
+    nullTextureDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    nullTextureDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+    nullTextureDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+    nullTextureDesc.Texture2D.MipLevels = 1;
+    m_ptNullTextureSrv = app.CreateShaderResourceView(nullptr, &nullTextureDesc);
+
+    // s0: linear clamp (sky, LUTs). s1 (S0 1b): linear WRAP for material textures, glTF's default sampler repeats uvs
+    // outside 0…1 (glTF 2.0 spec, "Samplers": wrapS/wrapT default 10497 = REPEAT).
     const CD3DX12_STATIC_SAMPLER_DESC ptLinearClamp(0, D3D12_FILTER_MIN_MAG_MIP_LINEAR,
         D3D12_TEXTURE_ADDRESS_MODE_CLAMP, D3D12_TEXTURE_ADDRESS_MODE_CLAMP, D3D12_TEXTURE_ADDRESS_MODE_CLAMP);
+    const CD3DX12_STATIC_SAMPLER_DESC ptSamplers[2] = { ptLinearClamp,
+        CD3DX12_STATIC_SAMPLER_DESC(1, D3D12_FILTER_MIN_MAG_MIP_LINEAR,
+            D3D12_TEXTURE_ADDRESS_MODE_WRAP, D3D12_TEXTURE_ADDRESS_MODE_WRAP, D3D12_TEXTURE_ADDRESS_MODE_WRAP) };
     m_ptDebugPSO = std::make_shared<OceanCompute>(app.GetShaderLibrary().LoadSource("pt_debug", L"cs_6_6"),
-        ptDebugRootParameters, _countof(ptDebugRootParameters), &ptLinearClamp, 1);
+        ptDebugRootParameters, _countof(ptDebugRootParameters), ptSamplers, 2);
     // M3: the path tracer uses the same bindings (u0 = its accumulation instead of the debug texture).
     m_pathTracerPSO = std::make_shared<OceanCompute>(app.GetShaderLibrary().LoadSource("path_tracer", L"cs_6_6"),
-        ptDebugRootParameters, _countof(ptDebugRootParameters), &ptLinearClamp, 1);
+        ptDebugRootParameters, _countof(ptDebugRootParameters), ptSamplers, 2);
 
     // The importance map's two shaders share one root signature (u0, u1, t3 + the same sampler at s0).
     CD3DX12_DESCRIPTOR_RANGE1 envDestinationRange(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0); // u0
@@ -1527,6 +1553,20 @@ bool Ocean::PathTracerSceneChanged()
     current.shaderReloadCount = Application::Get().GetShaderLibrary().GetReloadCount();
     GetPtSunConstants(current.sun);
     current.pointLights = GetPtPointLights();
+    // S0 1a: the material values the path tracer reads (an instance without a material keeps the zero key).
+    current.materials.resize(m_rtInstanceTable.size());
+    for (size_t i = 0; i < m_rtInstanceTable.size(); ++i)
+    {
+        if (const auto& material = m_rtInstanceTable[i].material)
+        {
+            const EV::MaterialProperties& properties = material->GetMaterialProperties();
+            current.materials[i].baseColor = properties.diffuse;
+            current.materials[i].emissive = properties.emissive;
+            current.materials[i].emissiveStrength = properties.emissiveStrength;
+            current.materials[i].doubleSided = properties.doubleSided;
+            current.materials[i].hasEmissiveTexture = properties.hasEmissiveTexture;
+        }
+    }
 
     // Any byte different = changed. Matrices / instance descs have no ==, so memcmp; the instance bytes only when the
     // counts match (else memcmp would read past the shorter vector). Always store the new state, also when changed.
@@ -1542,6 +1582,10 @@ bool Ocean::PathTracerSceneChanged()
     changed |= current.pointLights.size() != m_ptLastSnapshot.pointLights.size() ||
         memcmp(current.pointLights.data(), m_ptLastSnapshot.pointLights.data(),
             current.pointLights.size() * sizeof(PtPointLight)) != 0;
+    // S0 1a: a material edited in the Material panel (same count first, as above).
+    changed |= current.materials.size() != m_ptLastSnapshot.materials.size() ||
+        memcmp(current.materials.data(), m_ptLastSnapshot.materials.data(),
+            current.materials.size() * sizeof(PtMaterialKey)) != 0;
     m_ptLastSnapshot = std::move(current);
 
     return changed;
@@ -1573,6 +1617,12 @@ void Ocean::BindPathTracingResources(CommandList& commandList, const std::shared
     uint32_t emissiveTriangles = 0;
     for (uint32_t i = 0; i < g_maxRtInstances; ++i)
     {
+        // S0 1b: every texture slot starts as the null view (the table is copied whole); the material code below
+        // replaces the slots that have a texture.
+        for (uint32_t slot = 0; slot < g_ptTextureSlots; ++slot)
+        {
+            commandList.SetShaderResourceView(PtDebugRoot::MaterialTextures, i * g_ptTextureSlots + slot, m_ptNullTextureSrv);
+        }
         const Mesh* mesh = i < m_rtInstanceTable.size() ? m_rtInstanceTable[i].mesh : nullptr;
         if (!mesh)
         {
@@ -1594,11 +1644,21 @@ void Ocean::BindPathTracingResources(CommandList& commandList, const std::shared
         data.indexSize = indexBuffer->GetIndexFormat() == DXGI_FORMAT_R16_UINT ? 2u : 4u;
         data.vertexStride = static_cast<uint32_t>(vertexBuffer->GetVertexStride());
 
-        // The instance's material (no material means mid grey). The emissive color only counts without an emissive texture:
-        // glTF reports factor 1 next to a texture, which would light up the whole mesh (same rule as ModelPreview).
+        // The instance's material (no material means mid grey). S0 1b: its emissive texture goes into its slot of
+        // MaterialTextures (else the null view stays); the shader multiplies it in (glTF: factor × texture × strength).
 		const auto& material = m_rtInstanceTable[i].material;
+        if (material && material->GetTexture(Material::TextureType::Emissive))
+        {
+			commandList.SetShaderResourceView(PtDebugRoot::MaterialTextures, i * g_ptTextureSlots + g_ptTextureSlotEmissive, material->GetTexture(Material::TextureType::Emissive), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+            data.hasEmissiveTexture = 1u;
+        }
 		data.baseColor = material ? material->GetDiffuseColor() : XMFLOAT4(0.7f, 0.7f, 0.7f, 1.0f);
-		data.emission = (material && !material->GetTexture(Material::TextureType::Emissive)) ? material->GetEmissiveColor() : XMFLOAT4(0.0f, 0.0f, 0.0f, 1.0f);
+		XMFLOAT4 emission = material ? material->GetEmissiveColor() : XMFLOAT4(0.0f, 0.0f, 0.0f, 1.0f);
+		const float emissionStrength = (material ? material->GetEmissiveStrength() : 1.0f);
+		data.emission =  XMFLOAT4(emission.x * emissionStrength, emission.y * emissionStrength,emission.z * emissionStrength, 1.0f);
+		data.doubleSided = (material ? (material->IsDoubleSided() ? 1u : 0u) : 0u);
+        // S0 1a: glTF's emitted radiance = emissive color × strength (× the texture in the shader, S0 1b);
+        // doubleSided = the emitter shines from both sides.
         // NEE samples points on lights without a ray hit, so the shader needs the transform itself (a hit gets it from
         // RayQuery). m_rtInstances[i] is the same instance as m_rtInstanceTable[i] (RaytracingSceneVisitor).
         if (i < m_rtInstances.size())

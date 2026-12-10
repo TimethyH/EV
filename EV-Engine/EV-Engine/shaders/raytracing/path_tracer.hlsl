@@ -152,15 +152,19 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
         }
         float3 albedo = WhiteFurnace ? float3(1.0, 1.0, 1.0) : InstanceData[info.instanceID].baseColor.xyz;
         float3 emission = WhiteFurnace ? float3(0.0, 0.0, 0.0) : InstanceData[info.instanceID].emission.xyz;
+        // S0 1b: glTF emission = factor × strength × texture(uv); only with a texture (the null view reads 0).
+        emission = InstanceData[info.instanceID].hasEmissiveTexture ? emission * MaterialTextures[NonUniformResourceIndex(info.instanceID * PtTextureSlots + TextureSlotEmissive)].SampleLevel(LinearWrapSampler, TriangleUV(info.instanceID, info.primitiveIndex, info.barycentrics), 0).xyz : emission;
         if (info.hit == true)
         {
             SurfaceHit surface = GetSurfaceHit(ray, info);
 
-            // Emitters are one-sided (4c+): light only leaves their front, here and in NEE below (same rule in both,
-            // or UseNee on/off converge to different images).
+            // Emitters are one-sided (4c+): light only leaves their front, unless the material is double-sided (S0 1a);
+            // the same rule here and in NEE below, or UseNee on/off converge to different images.
             // MIS (4d): a light found by a bounce ray could also have been found by NEE at the previous surface, so it
             // counts with the bounce's share; NEE below gets the other share. Camera ray: only this way exists, so the weight is 1.
-            if (surface.frontFace == true)
+            // cosLight needs no abs on a back hit: GetSurfaceHit already turned geometricNormal towards the ray.
+            bool doubleSided = InstanceData[info.instanceID].doubleSided == 1;
+            if (surface.frontFace == true || doubleSided)
             {
                 if (UseNee)
                 {
@@ -190,6 +194,10 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                 float3 direction = lightSample.position - surface.position;
                 float sqLength = dot(direction, direction);
                 float cosLight = dot(lightSample.normal, -normalize(direction));
+                doubleSided = InstanceData[lightSample.instanceID].doubleSided == 1;
+                // S0 1a: lightSample.normal is the light's FRONT normal, so behind a double-sided light cosLight < 0;
+                // |cosLight| then serves the test, the pdf and the estimate below (pbrt-v4: Triangle::PDF uses AbsDot).
+                cosLight = doubleSided ? abs(cosLight) : cosLight;
                 direction = normalize(direction);
                 float cosSurface = dot(surface.shadingNormal, direction);
                 if (cosSurface > 0 && cosLight > 0 && IsVisible(OffsetRay(surface.position, surface.geometricNormal), lightSample.position))

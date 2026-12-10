@@ -108,8 +108,10 @@ namespace EV
         uint32_t hasBumpTexture;
         uint32_t hasOpacityTexture;
         uint32_t hasMetallicRoughnessTexture;
-        //------------------------------------ ( 16 bytes )
-        // Total:                              ( 16 * 8 = 128 bytes )
+        // S0 1a: added at the END on purpose. pixel.hlsl's Material cbuffer reads only the fields above, and a
+        // constant buffer may be bigger than what the shader declares, so the raster shaders keep working unchanged.
+        float    emissiveStrength = 1.0f; // glTF KHR_materials_emissive_strength: emitted light = emissive × this
+        uint32_t doubleSided = 0;         // glTF material.doubleSided: 1 = an emitter shines from both sides
     };
     // clang-format on
 
@@ -145,6 +147,12 @@ namespace EV
 
         const DirectX::XMFLOAT4& GetEmissiveColor() const;
         void                     SetEmissiveColor(const DirectX::XMFLOAT4& emissive);
+
+        // S0 1a: glTF's emissive strength (1 = no change) and doubleSided flag (see MaterialProperties).
+        float GetEmissiveStrength() const;
+        void  SetEmissiveStrength(float strength);
+        bool  IsDoubleSided() const;
+        void  SetDoubleSided(bool doubleSided);
 
         const DirectX::XMFLOAT4& GetSpecularColor() const;
         void                     SetSpecularColor(const DirectX::XMFLOAT4& specular);

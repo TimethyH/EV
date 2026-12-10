@@ -176,6 +176,8 @@ void Scene::ImportMaterial(CommandList& commandList, const aiMaterial& material,
     aiColor4D   specularColor;
     aiColor4D   ambientColor;
     aiColor4D   emissiveColor;
+    float       emissiveStrength = 1.0f;
+    bool        doubleSided = false;
     float       opacity;
     float       indexOfRefraction;
     float       reflectivity;
@@ -193,6 +195,16 @@ void Scene::ImportMaterial(CommandList& commandList, const aiMaterial& material,
     if (material.Get(AI_MATKEY_COLOR_EMISSIVE, emissiveColor) == aiReturn_SUCCESS)
     {
         pMaterial->SetEmissiveColor(XMFLOAT4(emissiveColor.r, emissiveColor.g, emissiveColor.b, emissiveColor.a));
+    }
+    // S0 1a: glTF KHR_materials_emissive_strength + doubleSided. Missing keys (OBJ, no extension) keep the
+    // MaterialProperties defaults: strength 1, one-sided. Get's bool& overload reads glTF's 1-byte bool safely.
+    if (material.Get(AI_MATKEY_EMISSIVE_INTENSITY, emissiveStrength) == aiReturn_SUCCESS)
+    {
+        pMaterial->SetEmissiveStrength(emissiveStrength);
+    }
+    if (material.Get(AI_MATKEY_TWOSIDED, doubleSided) == aiReturn_SUCCESS)
+    {
+        pMaterial->SetDoubleSided(doubleSided);
     }
     if (material.Get(AI_MATKEY_COLOR_DIFFUSE, diffuseColor) == aiReturn_SUCCESS)
     {

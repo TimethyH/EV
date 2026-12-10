@@ -2911,3 +2911,107 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   when M3 ends, before M4. Next: back to M3 (S0 task 1, then step 6, 6b, 7).
 - Committed with the developer's own change in `ocean_scene.h` (Light Parameters panel open at startup, aerial
   perspective Distance scale default 23×).
+
+## 2026-12-10 · S0 task 1a issued: emissive strength + double-sided emitters (laptop)
+- **Patroni was down** (MCP SELF_SIGNED_CERT_IN_CHAIN on the laptop), so this round was issued in chat; the S0 board
+  update is queued in EV `CLAUDE.md` "Pending Patroni updates".
+- **Task 1 split in two rounds:** 1a = `KHR_materials_emissive_strength` + `doubleSided` emitters; **1b** = the emissive
+  texture in the path tracer (a per-instance texture table + uv at the hit / at the NEE point), which also drops round
+  3d-1's "emissive texture means ignore the color" rule. Dropping that rule without the texture would light the whole
+  DamagedHelmet (factor 1, 1, 1 + texture) and the whole Cornell pendant.
+- **Scenes on the laptop:** the Bokšanský glTFs weren't here (assets are git-ignored). Downloaded from
+  boksajak.github.io/files/… (Cornell 2026, Whitted, Walter, Cook-Torrance Watch; not the 1.16 M-triangle Modern watch,
+  no EXRs yet), embedded images unpacked to `<scene>_imageN.png` + Cornell's version "6.4" set to "2.0" (same
+  stopgap as 2026-12-03; script in the session scratchpad).
+- **Emitters in the scenes** (read from the JSON): Whitted disk (1, 1, 1) × 120, no texture, one-sided; Walter overhead
+  (1, 1, 1) × 25, one-sided; Cornell pendant (1, .92, .8) × 15000 + texture, one-sided; Cook-Torrance LEDs (1, 0, 0) ×
+  1.8 + texture, **double-sided** (17 segments); DamagedHelmet (1, 1, 1) + texture, no strength.
+- **Assimp facts:** glTF2 importer writes strength as `AI_MATKEY_EMISSIVE_INTENSITY` (float, only when the extension is
+  present) and `doubleSided` as `AI_MATKEY_TWOSIDED` (a 1-byte bool buffer; `aiMaterial::Get(…, bool&)` reads both that
+  and the int other formats store), `glTF2Importer.cpp` lines ~279 / ~376.
+- **Claude's plumbing:** `MaterialProperties` gains `emissiveStrength` (1) + `doubleSided` (0) at the END (pixel.hlsl's
+  cbuffer reads only the prefix) + getters/setters; Material panel "Emissive strength" + "Double-sided"; `.evscene`
+  save/load (old files keep the imported values); `PtInstanceData` / `InstanceInfo` `padding` became `doubleSided`;
+  `LightSample.instanceID`; **material edits now reset the accumulation** (`PtMaterialKey` per instance in the
+  snapshot: base color, emissive, strength, doubleSided, hasEmissiveTexture; 48 B, no hidden padding for memcmp).
+  `cl /Zs` clean (laptop scratchpad zs.bat, VS 18 vcvars64).
+- **TODO(human)** (one marker in `scene.cpp`, blanks searchable as "S0 1a ·"): **A** `ImportMaterial` reads strength +
+  doubleSided with the defaults kept; **B** `data.emission` × strength + `data.doubleSided` (ocean_scene.cpp; texture rule
+  stays until 1b); **C** hit branch: a back hit counts for a double-sided emitter; **D** NEE: the same rule for the
+  sampled point (cosLight < 0 behind it, used in the test, the pdf and the estimate).
+- **Checkpoints:** 1 (after A + B, VS build EV-Engine + OceanRenderer): Whitted Spheres lit ~120× brighter than before
+  (the disk shows "Emissive strength 120" in the Material panel). 2 (after C + D, hot reload): Walter's overhead light,
+  tick "Double-sided": the ceiling right above it lights up. Claude then checks UseNee on/off converge to the same image.
+- **Expected review point:** in C, `surface.geometricNormal` is already turned towards the ray, so the hit branch's
+  `cosLight` is positive on a back hit as well (no abs needed there); in D `lightSample.normal` is the unturned front
+  normal, so |cosLight| is needed in the test, the pdf and the estimate (pbrt-v4: `DiffuseAreaLight::L` `twoSided`,
+  `Triangle::PDF` `AbsDot`).
+
+## 2026-12-10 · S0 task 1a DONE (emissive strength + double-sided emitters) (laptop)
+- **A** (`ImportMaterial`) passed first try: `Get` into a `float` / `bool` with `== aiReturn_SUCCESS`, setters only on
+  success (defaults from MaterialProperties); nit: `doubleSided != 0` on a bool.
+- **B** (instance loop) in 3 tries: the strength line dereferenced `material` without the null check twice (the check
+  only guarded the color read above it); third version guards every read, strength fallback 1, `data.doubleSided`
+  null-guarded 0/1. `cl /Zs` clean. **Checkpoint 1** (developer, VS build): Whitted Spheres lit, strength 120 ✓.
+- **C + D** first try: C `frontFace || doubleSided`; D `abs(cosLight)` before the test, so test + pdf + estimate share
+  it. Review point: C's `abs` was a no-op (GetSurfaceHit turns geometricNormal towards the ray), the developer removed
+  it. Naming nit left: D reuses C's `doubleSided` variable for the light's instance. DXC clean. **Checkpoint 2**
+  (developer): Walter overhead light ticked double-sided, the ceiling area above it lights up ✓.
+- **Own-words why** (C and D must agree): "NEE and the bounce must account for the same lights, else dimmer" = right;
+  refined: it's bias, not noise (MIS shares w_nee + w_bsdf = 1 only when both see the light; NEE-only back side
+  converges to w_nee · L, BSDF-only to 0).
+- **A/B by Claude** (developer's EV, SkyOff + UseNee flipped via hot reload, restored): NEE on 2460 spp vs off 616 spp,
+  32² block means: panel 22.40 vs 22.01, back wall above the light 191.9 vs 190.9 /255; the uniform −0.4…−1 offset =
+  the noisier image under a concave tonemap. PASS. Screenshots `Resources/Screenshots/PathTracing/S0/`.
+- **Developer's request:** one `TODO(human)` marker per open blank (clickable in the ClaudeHighlights window), each
+  replaced by its final comment when it passes (EV CLAUDE.md + teaching profile v1.12).
+- Check-in: context 5/5 in chat only ("i knew exactly what to do"), spoilers right, big picture right minus the
+  material to PtInstanceData hop.
+- Markers → final comments; no `TODO(human)` left. Uncommitted. **Next: S0 1b** (emissive texture in the PT: texture
+  table + uv at the hit and at the NEE point; drop the "texture means ignore the color" rule).
+
+## 2026-12-10 · S0 task 1b issued: the emissive texture in the path tracer (laptop, chat)
+- First texture in the PT; step 6 reuses the mechanism (more slots, same uv lookup).
+- **Claude's plumbing:** root parameter `MaterialTextures` = ONE descriptor table at t0 space3 with
+  `g_maxRtInstances × g_ptTextureSlots` Texture2D views (slot s of instance i = i·slots + s; slots = 1, emissive = 0).
+  **The root signature is now full (64/64 DWORDs)**, so step 6 adds slots to this table instead of new tables. Null
+  Texture2D view (`m_ptNullTextureSrv`) fills every slot each frame before the material code; static sampler s1 =
+  linear WRAP (glTF default sampler = REPEAT), s0 stays linear clamp (`ptLinearClamp` still shared by the sky/env
+  passes). `PtInstanceData` / `InstanceInfo` + `hasEmissiveTexture` + padding (96 to 112 B). Emissive textures load
+  as sRGB (`LoadTextureFromFile(…, true)` then `MakeSRGB`), so a read is linear. `cl /Zs` + DXC (path_tracer, pt_debug)
+  clean. Running EV (old root signature) was closed when checked; the new shader needs the C++ rebuild.
+- **TODO(human) markers** (one per blank): **A** `TriangleUV(instanceID, primitiveIndex, barycentrics)` in
+  pt_common.hlsli (uv at +48 bytes, RayQuery's (b1, b2) convention); **B** hit emission × texture(uv) when
+  `hasEmissiveTexture` (path_tracer.hlsl); **C** the same at the NEE point in `SampleEmissiveLight` (map weight1..3
+  of P0..P2 to (b1, b2) = (weight2, weight3)); **D** ocean_scene.cpp: bind the emissive texture into its slot, set the
+  flag, drop round 3d-1's rule.
+- **Checkpoints:** 1 (D + A + B, VS build): DamagedHelmet glows only where its emissive texture does (the camera sees
+  it), Cornell pendant's bulb lit. 2 (C): Cornell 2026 room brightness drops to plausible (before C, NEE still sends
+  untextured factor × 15000 from the whole pendant mesh); Claude runs the UseNee A/B.
+
+## 2026-12-10 · S0 task 1b DONE (the emissive texture in the path tracer) (laptop, chat)
+- **D** (ocean_scene.cpp, bind + flag) in 2 tries: `material->GetTexture` in the `if` without `material &&` (same
+  null-guard pattern as 1a's B); then fine. **B** (hit emission × texture) passed; review point: the table index is
+  `instanceID * PtTextureSlots + TextureSlotEmissive`, not the bare instanceID (same while slots = 1, wrong at step 6).
+- **A** (`TriangleUV`) passed, then broke during the developer's own cleanup (rename n0..n2 to t0..t2 + `Load2`): the
+  t2 load and the `b2 · t2` term were dropped. Symptom: the helmet's shell full of scattered cyan/yellow line
+  fragments, no visor HUD (raster view correct, so material + texture fine). Claude's diagnosis: a TEMP uv-as-color
+  view (red = u, green = v) showed a per-triangle patchwork with a dark corner per triangle (vertex 2 pulled to uv 0)
+  instead of smooth uv islands; removed after the capture. Fix by the developer.
+- **C** (NEE point × texture) in 2 tries: first `TriangleUV(…, float2(weight1, weight2))`; review point: the point is
+  `weight1·P0 + weight2·P1 + weight3·P2`, so RayQuery's (b1, b2) = (weight2, weight3). DXC clean.
+- **Checkpoint 2 corrected:** the Cornell 2026 pendant's emissive texture is a 1×1 WHITE pixel (`image0.png`), so C
+  doesn't change that room (its brightness came from 1a's strength 15000). The helmet (factor 1, mostly black texture)
+  is the only textured emitter that tests C. Developer's view on the helmet: PT visor = raster HUD ✓.
+- **UseNee A/B by Claude** (helmet, SkyOff, flags restored): first try 169 vs 22,380 spp gave NEE-on 0.31/255 darker
+  (accumulation had restarted: unequal spp, Jensen); redone at 27,503 vs 22,380 spp: helmet region (225 blocks of 32²)
+  6.19 vs 6.18 /255, max block 0.15. PASS. At low spp NEE-on is speckled around the lamp dots: uniform-by-area triangle
+  picking on a mostly black texture (unbiased, high variance; power-weighted light picking would fix it). Screenshots
+  `Resources/Screenshots/PathTracing/S0/s0_1b_helmet_visor_nee_{on_27503spp,off_22380spp}.png`.
+- **Own-words why** (why the uv of the exact NEE point): "the light it would get is the same, maybe occlusion?" =
+  not yet: the answer (texture varies inside a triangle; NEE must estimate the same textured light as the BSDF hits,
+  or MIS mixes two different lights = bias) given in chat with an example.
+- Check-in: clarity 3/5; "the line + why" was right for the helmet bug; C's marker question ("which weight belongs to
+  which corner?") did not help, still confused about barycentric weights (explained with corner examples).
+- Markers → final comments; no `TODO(human)` left. VS left an untracked `EV-Engine/enc_temp_folder/` (remove before
+  the push). Uncommitted. **S0 task 1 done. Next: M3 step 6** (plan.md: "S0 task 1, then step 6, then 6b, then 7").

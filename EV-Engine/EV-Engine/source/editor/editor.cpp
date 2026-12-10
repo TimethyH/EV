@@ -1260,6 +1260,14 @@ void Editor::DrawMaterial(const std::shared_ptr<Material>& materialPtr, int inde
         bool changed = false;
         changed |= ImGui::ColorEdit4("Diffuse", &properties.diffuse.x, ImGuiColorEditFlags_Float);
         changed |= ImGui::ColorEdit4("Emissive", &properties.emissive.x, ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR);
+        // S0 1a: glTF strength multiplies the emissive color; double-sided lets an emitter shine from its back too.
+        changed |= ImGui::DragFloat("Emissive strength", &properties.emissiveStrength, 0.1f, 0.0f, 100000.0f);
+        bool doubleSided = properties.doubleSided != 0;
+        if (ImGui::Checkbox("Double-sided", &doubleSided))
+        {
+            properties.doubleSided = doubleSided ? 1u : 0u;
+            changed = true;
+        }
         changed |= ImGui::ColorEdit4("Specular", &properties.specular.x, ImGuiColorEditFlags_Float);
         changed |= ImGui::ColorEdit4("Ambient", &properties.ambient.x, ImGuiColorEditFlags_Float);
         changed |= ImGui::SliderFloat("Metallic", &properties.metallic, 0.0f, 1.0f);

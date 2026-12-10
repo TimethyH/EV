@@ -21,12 +21,21 @@ struct InstanceInfo
     uint indexSize;    // 2 (16-bit indices) or 4 (32-bit)
     uint vertexStride; // bytes per vertex: 60 = position, normal, tangent, bitangent, texCoord (5 × float3)
     uint emissiveTriangleCount; // M3 4d: its triangles when it is in the light list (EmissiveLights), else 0
-    uint padding;
+    uint doubleSided;  // S0 1a: 1 = the emission leaves BOTH sides (glTF doubleSided), 0 = only the front (4c+)
     float4 baseColor;  // M3 3d: Lambert albedo (rgb)
     float4 emission;   // M3 3d: light the surface gives off itself (rgb), 0 for most surfaces
     float4 objectToWorld[3]; // M3 4b: the instance transform's 3 rows (from object to world), see InstanceToWorld
+    uint hasEmissiveTexture; // S0 1b: 1 = MaterialTextures holds its emissive texture (slot TextureSlotEmissive)
+    uint3 padding;
 };
 StructuredBuffer<InstanceInfo> InstanceData : register(t2);
+
+// S0 1b: slot s of instance i = MaterialTextures[i * PtTextureSlots + s] (NonUniformResourceIndex; null view = 0).
+// sRGB textures read as linear. Same layout as g_ptTextureSlots in ocean_scene.cpp; step 6 adds slots here.
+static const uint PtTextureSlots = 1;
+static const uint TextureSlotEmissive = 0;
+Texture2D<float4> MaterialTextures[MaxRtInstances * PtTextureSlots] : register(t0, space3);
+SamplerState LinearWrapSampler : register(s1); // glTF's default: uvs outside 0…1 repeat
 
 // M3: the environment = the skybox's HDR cubemap (all mips), sampled like skybox_PS.hlsl.
 TextureCube<float4> Environment : register(t3);
@@ -174,6 +183,22 @@ float3 HitWorldNormal(HitInfo info)
     float3 normal = (1.0 - info.barycentrics.x - info.barycentrics.y) * n0 + info.barycentrics.x * n1 + info.barycentrics.y * n2;
     normal = normalize(mul((float3x3)info.objectToWorld, normal));
     return normal;
+}
+
+// S0 1b: the texture uv at a point inside a triangle, from RayQuery-style barycentrics (b1, b2), b0 = 1 − b1 − b2.
+// The texCoord sits at byte 48 of the 60-byte vertex (position, normal, tangent, bitangent, texCoord).
+float2 TriangleUV(uint instanceID, uint primitiveIndex, float2 barycentrics)
+{
+	if (instanceID >= MaxRtInstances)
+	{
+        return float2(0.0, 0.0);
+    }
+    uint3 indices = LoadTriangleIndices(instanceID, primitiveIndex);
+    float2 t0 = asfloat(InstanceVertices[NonUniformResourceIndex(instanceID)].Load2(indices.x * InstanceData[instanceID].vertexStride + 48));
+    float2 t1 = asfloat(InstanceVertices[NonUniformResourceIndex(instanceID)].Load2(indices.y * InstanceData[instanceID].vertexStride + 48));
+    float2 t2 = asfloat(InstanceVertices[NonUniformResourceIndex(instanceID)].Load2(indices.z * InstanceData[instanceID].vertexStride + 48));
+    float2 coords = (1.0 - barycentrics.x - barycentrics.y) * t0 + barycentrics.x * t1 + t2 * barycentrics.y;
+    return coords;
 }
 
 // What a ray that leaves the scene sees = the light arriving from the sky in that direction.
@@ -327,8 +352,9 @@ struct LightSample
     float3 position; // world space
     float3 normal;   // the light triangle's FRONT normal = normalize(cross(p1 − p0, p2 − p0)) in world space (4c+: the
                      // side it emits to; same rule as SurfaceHit.frontFace)
-    float3 emission; // the light's emitted radiance (its instance's emission)
+    float3 emission; // the light's emitted radiance AT THIS POINT (S0 1b: its instance's emission × its texture there)
     float  pdfArea;  // probability density of picking THIS point, per unit of area (1 / m²)
+    uint   instanceID; // S0 1a: which instance the light is, e.g. for InstanceData[instanceID].doubleSided
 };
 
 // Picks a light, a triangle on it and a point on that triangle, each uniformly. Only call with EmissiveLightCount > 0.
@@ -359,8 +385,12 @@ LightSample SampleEmissiveLight(inout uint rng)
         float triangleProb = 1.0 / eLight.triangleCount;
         float area = length(cross(worldP1 - worldP0, worldP2 - worldP0)) * 0.5;
         float pdfArea = lightProb * triangleProb * (1.0 / area);
+		// S0 1b: the same emission rule as the hit branch (MIS needs both to agree); (b1, b2) = (weight2, weight3).
+		float3 emission = InstanceData[eLight.instanceID].emission.xyz;
+		emission *=(InstanceData[eLight.instanceID].hasEmissiveTexture ? MaterialTextures[NonUniformResourceIndex(eLight.instanceID * PtTextureSlots + TextureSlotEmissive)].SampleLevel(LinearWrapSampler, TriangleUV(eLight.instanceID, selectedTriangle, float2(weight2, weight3)), 0).xyz : 1.0);
         result.pdfArea = pdfArea;
-        result.emission = InstanceData[eLight.instanceID].emission.xyz;
+		result.emission = emission;
+        result.instanceID = eLight.instanceID;
         result.position = samplePoint;
         result.normal = normalize(cross(worldP1 - worldP0, worldP2 - worldP0));
 

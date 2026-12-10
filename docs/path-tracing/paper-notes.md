@@ -76,6 +76,16 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
   spp); white furnace vanishes with env NEE on and off (≤ 0.33 %, 64 bounces). Cost ≈ 1.9× per sample (405 vs 216
   spp/s, 1852×941, Cornell box), noise per sample only ≈ 13 % lower in the Cornell box (sky enters through the front
   only) → env IS pays off in open, sun-lit scenes, not in closed rooms. (2026-12-06, "M3 round 5c-2b DONE")
+- Double-sided emitters (S0 1a, laptop): Walter Globe, sky off, overhead light ticked double-sided; NEE on (2460 spp)
+  vs BSDF-only (616 spp), 32² block means of the 8-bit captures: whole panel 22.40 vs 22.01, back wall above the light
+  (lit only by its back side) 191.9 vs 190.9. The small uniform offset is the noisier image's: the tonemap is concave,
+  so noise lowers the mean of tonemapped pixels (Jensen); a side-rule mismatch would cost that wall tens of levels.
+  Screenshots `PathTracing/S0/s0_1a_walter_doublesided_nee_{on_2460spp,off_616spp}.png`. (2026-12-10, "S0 task 1a DONE")
+- Textured emitters (S0 1b, laptop): DamagedHelmet, sky off, emission = factor × texture(uv) at the hit AND at the NEE
+  point; NEE on (27,503 spp) vs BSDF-only (22,380 spp) over the helmet: 6.19 vs 6.18 /255, max 32² block 0.15. An
+  unequal-spp run (169 vs 22,380) showed a 0.31 offset: compare A/B at similar, high spp. Uniform-by-area light picking
+  is noisy on a mostly black emissive texture (lamp dots): a reason for power-weighted light sampling later.
+  (2026-12-10, "S0 task 1b DONE")
 
 ### SKY (Hillaire 2020 atmosphere)
 - Reference check: Hillaire 2020 Table 1 (PDF p. 3) prints Mie absorption σma = 4.40·10⁻⁶ /m, but his reference code
@@ -223,6 +233,14 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
   mistakes were angle vs length (atan2, `sin(P)`), latitude/longitude used in the wrong blank, sin/cos swapped between
   the start and towards axes, and one variable holding a sine but named after the angle. Result checked at 5 points
   (June noon 52° N = 61.44° south). (build log 2026-12-09, "SKY-6a DONE")
+- glTF emitters (S0 1a): a null check that guards one line doesn't guard the next. The strength multiply was added
+  below the guarded color read and dereferenced a missing material twice; naming the condition once fixed it.
+  The two emitter code paths use two normal conventions (the hit's normal is already turned towards the ray, NEE's
+  light normal isn't), so only NEE needs |cos θ_light|. (build log 2026-12-10, "S0 task 1a DONE")
+- Textured emitters (S0 1b): a rename-only cleanup dropped one barycentric term (b2 · t2); the uv-as-color view finds
+  that in one look (per-triangle patchwork instead of smooth uv islands). Two barycentric conventions meet in NEE
+  (the sampler's weight1..3 for P0..P2 vs RayQuery's (b1, b2) for corners 1 and 2); mapping them was the confusing
+  part. (build log 2026-12-10, "S0 task 1b DONE")
 - To add when each milestone ends: the Patroni "Where I struggled" cards.
 
 ## 6. Figures already captured
@@ -236,6 +254,8 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
 | `Resources/Screenshots/PathTracing/Sky/sky4b_pt_sunset_strip` (+ the five `sky4b_pt_sun*deg`; laptop) | The PT sun through the air: white at 30°, orange at 2°, skylight only below the horizon; blue falls first (SKY-4b, build log 2026-12-08) | SKY-4b |
 | `Resources/Screenshots/PathTracing/Sky/sky5_sun30_scale20_ap_on` / `_off`, `sky5_sun5_scale20_ap_on` / `_off` (+ `_horizon_x4`; laptop) | Aerial perspective at Distance scale 20: far water pale blue at a 30° sun, warm at 5°; the ~8 px dark band at the ocean's far edge is the scene (build log 2026-12-08 "SKY-5a DONE") | SKY-5a |
 | `Resources/Screenshots/PathTracing/Sky/sky6b/sky6b_sun{61_4,30}_{ev,t1,t2,t3}_{same,colors}.png` (+ `shot.png` = the whole sheet, scripts beside them; laptop) | Fisheye skies: EV (port) vs Mitsuba sunsky T 1/2/3 at one exposure and colors only, 61.4° and 30° sun (build log 2026-12-10 "SKY-6b") | SKY-6b |
+| `Resources/Screenshots/PathTracing/S0/s0_1a_walter_doublesided_nee_on_2460spp` / `_nee_off_616spp` (laptop) | Walter Globe lit only by its overhead light made double-sided: the back wall above the light is lit by the back side; NEE on vs off agree (build log 2026-12-10 "S0 task 1a DONE") | S0 1a |
+| `Resources/Screenshots/PathTracing/S0/s0_1b_helmet_visor_nee_on_27503spp` / `_nee_off_22380spp` (laptop) | DamagedHelmet's visor HUD from its emissive texture, sky off; NEE on vs off agree within 0.15/255 (build log 2026-12-10 "S0 task 1b DONE") | S0 1b |
 | `Resources/Screenshots/PathTracing/PointLights/cornell_point_I0.05_d0.25`, `_I0.2_d0.5` | Inverse square: same I/d² → same spot centre (136 vs 140 /255), the far light spreads wider (build log 2026-12-06 5d-3) | M3 5d-3 |
 
 Tip for later figures: save the `.evscene` + seed next to each screenshot (or the EXR dump from M7 on), so the

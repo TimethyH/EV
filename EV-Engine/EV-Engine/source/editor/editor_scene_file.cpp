@@ -145,6 +145,8 @@ namespace
         result["specularPower"] = properties.specularPower;
         result["indexOfRefraction"] = properties.indexOfRefraction;
         result["bumpIntensity"] = properties.bumpIntensity;
+        result["emissiveStrength"] = properties.emissiveStrength; // S0 1a
+        result["doubleSided"] = properties.doubleSided != 0;      // S0 1a
 
         // Textures loaded from a file are stored by path, empty slots as null. Other textures (created in code)
         // are left out, the model's own texture is kept for those.
@@ -183,6 +185,13 @@ namespace
         ReadFloat(values, "specularPower", properties.specularPower);
         ReadFloat(values, "indexOfRefraction", properties.indexOfRefraction);
         ReadFloat(values, "bumpIntensity", properties.bumpIntensity);
+        // S0 1a. Older .evscene files lack both keys, so they keep the imported values.
+        ReadFloat(values, "emissiveStrength", properties.emissiveStrength);
+        const auto doubleSided = values.find("doubleSided");
+        if (doubleSided != values.end() && doubleSided->is_boolean())
+        {
+            properties.doubleSided = doubleSided->get<bool>() ? 1u : 0u;
+        }
         material.SetMaterialProperties(properties);
 
         const auto textures = values.find("textures");
