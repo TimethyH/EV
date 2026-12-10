@@ -92,12 +92,17 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   startup, Play/Speed/North, `UpdateSunFromTimeOfDay` (0.1° step), bake while playing, Physical sky ON at startup,
   presets turn the clock off. The developer wrote `SunDeclinationDegrees`, `SolarHourAngleDegrees`,
   `SunDirectionFromTimeOfDay` in `sun_position.cpp` (D's code lines given on request at the end). Board: SKY-6 under
-  the SKY course hub. Next: 6b, Claude's Mitsuba `sunsky` check (install Mitsuba + numpy, uninstall afterwards).
+  the SKY course hub. **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
+  a brute-force MC of EV's air (build log "SKY-6b"; Mitsuba venv deleted); GPU spot check passed (panorama texels =
+  the port within 0.3 %). **SKY-6 done = SKY done.** FOG skipped again (ask when M3 ends). Next: back to M3, S0
+  task 1.
   Resume point: last build-log entry + the SKY-5 board under the SKY course hub on Patroni
   (under the practice board).
 
 ## Pending Patroni updates (do these first; remove each item once it's done)
-(none)
+- 2026-12-10 (Patroni MCP failed to connect on the laptop: SELF_SIGNED_CERT_IN_CHAIN): SKY-6 board
+  `01a2580b-0244-71d2-8d29-651a56d1beff`: add a "6b · Mitsuba check" result note (verdict PASS, the 4 figures and the
+  link to the claude.ai artifact "EV sky vs Mitsuba" https://claude.ai/artifact/SdagDMjjjFys8FT4ZhfsxM, see build log "SKY-6b") beside ④ 6a, and update the Resume note.
 
 ## Queued Claude tasks (run only when the developer says they're NOT developing)
 - **Persistent render-graph textures ("option C")**: `docs/tasks/persistent-render-graph-textures.md` – the graph

@@ -122,6 +122,16 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
   1024 instead of 4096 elsewhere, 16× less work, max display error 0.018) to ~5–12 ms (two persistent texture sets,
   build start 9 ms to 0.2–0.6 ms CPU). Matters for a moving sun (SKY-6) and the PT's environment importance map,
   which is rebuilt in the same frame. (2026-12-08, build log "Fix B phase 1: tests" … "Fix B phase 2: tests")
+- Sky vs references (SKY-6b, numpy port of EV's sky shaders; scale-free: L_sky / E_sun at the ground, 1/sr). (1) A
+  brute-force Monte Carlo of EV's own medium (all orders, Lambert ground 0.1) agrees within 3 % at the zenith and away
+  from the sun, 2–6 % low 10° up at the side, and 5–12 % low 45° up towards the sun (red most: 0.889 at 61.4°, 0.875
+  at 30°): Hillaire's isotropic multiple scattering (§5.5) loses the Mie forward peak of the 2nd+ bounces. (2) Mitsuba
+  3.9.1 `sunsky` (Hosek–Wilkie): EV's colors and sky shape sit at turbidity ≈ 2 (zenith blue/red at 61.4°: EV 6.16, T 1
+  7.30, T 2 5.59), but EV's sky is ≈ 0.5× as bright relative to its sun (zenith green 0.0154 vs T 1 0.0262, T 2 0.0319;
+  Mitsuba spectral at 550 nm gives the same 0.028, so not an RGB quirk). EV's air is very clean (Mie depth ≈ 0.005);
+  single Rayleigh alone ≈ 0.011. Near the horizon EV is warmer (blue/red 2.3 vs 2.5–2.9). (3) The port = the GPU:
+  4 panorama texels at the same sun agree within 0.3 % per channel (LUT interpolation included). (2026-12-10, build log
+  "SKY-6b"; figures `Resources/Screenshots/PathTracing/Sky/sky6b/`)
 
 ### GI track research
 - Surfel radiance cascades: no paper exists; only SRC-DGI (BUAS student project 2025, Vulkan/Slang) → candidate C3.
@@ -225,6 +235,7 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
 | `Resources/Screenshots/PathTracing/Sun/cornell_sun_nee_0.27deg`, `_5deg`, `cornell_sun_mis_20deg_nee_on`, `_bsdf_only` | Sun as a cone light: disk size changes shadow softness, not brightness (f·L·cos/p = f·E·cos); sun NEE + MIS vs BSDF-only agree within 0.15/255 at 20° (build log 2026-12-06 5d-2b) | M3 5d |
 | `Resources/Screenshots/PathTracing/Sky/sky4b_pt_sunset_strip` (+ the five `sky4b_pt_sun*deg`; laptop) | The PT sun through the air: white at 30°, orange at 2°, skylight only below the horizon; blue falls first (SKY-4b, build log 2026-12-08) | SKY-4b |
 | `Resources/Screenshots/PathTracing/Sky/sky5_sun30_scale20_ap_on` / `_off`, `sky5_sun5_scale20_ap_on` / `_off` (+ `_horizon_x4`; laptop) | Aerial perspective at Distance scale 20: far water pale blue at a 30° sun, warm at 5°; the ~8 px dark band at the ocean's far edge is the scene (build log 2026-12-08 "SKY-5a DONE") | SKY-5a |
+| `Resources/Screenshots/PathTracing/Sky/sky6b/sky6b_sun{61_4,30}_{ev,t1,t2,t3}_{same,colors}.png` (+ `shot.png` = the whole sheet, scripts beside them; laptop) | Fisheye skies: EV (port) vs Mitsuba sunsky T 1/2/3 at one exposure and colors only, 61.4° and 30° sun (build log 2026-12-10 "SKY-6b") | SKY-6b |
 | `Resources/Screenshots/PathTracing/PointLights/cornell_point_I0.05_d0.25`, `_I0.2_d0.5` | Inverse square: same I/d² → same spot centre (136 vs 140 /255), the far light spreads wider (build log 2026-12-06 5d-3) | M3 5d-3 |
 
 Tip for later figures: save the `.evscene` + seed next to each screenshot (or the EXR dump from M7 on), so the

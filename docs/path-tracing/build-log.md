@@ -2874,3 +2874,40 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   in VS and played a day: "the day plays correctly". Cleanup before the push: TODO(human) + blank instructions
   removed, the commented-out first try removed, short function headers kept (+ a PVEducation source line for the
   declination model), "Blank A/B/C+D" wording gone from `sun_position.h`. Next: 6b (Mitsuba `sunsky` check).
+
+## 2026-12-10 · SKY-6b: EV's sky vs Mitsuba `sunsky` + a brute-force reference (Claude, laptop)
+
+- **Setup:** Mitsuba 3.9.1 + numpy in a throwaway venv (deleted afterwards, the developer's "clean up afterwards").
+  EV's window was NOT driven (the developer was using the laptop for an exam), so EV's side is a numpy port of
+  `sky_common.hlsli`, `sky_transmittance.hlsl` (direct, no 256×64 LUT), `sky_multiscattering.hlsl` (the 32×32 LUT,
+  read bilinearly) and `IntegrateSkyView` (30 steps); the 192×108 sky view interpolation is skipped. Metric:
+  L_sky / E_sun at the ground in each model's own units (1/sr), so the sun's color and the units cancel. Suns 61.4°
+  (June noon 52° N) and 30°, camera 10 m, ground albedo 0.1 in both. Mitsuba `sunsky`: up = +z, sky and sun evaluated
+  apart (`sun_scale` / `sky_scale` 0), the sun integrated over its 0.5358° disk.
+- **EV vs a brute-force Monte Carlo of EV's own medium** (delta tracking, NEE at every event, all orders, spherical
+  planet; 200k / 100k paths per channel): port ÷ truth, R/G/B. 61.4°: zenith 0.959/0.991/0.999, 45° up away
+  1.003/0.985/0.988, 10° up side 0.981/0.977/0.972, 45° up towards the sun 0.889/0.938/0.968. 30°: zenith
+  0.995/0.985/0.999, away 0.990/0.970/0.968, side 0.975/0.957/0.941, towards 0.875/0.923/0.950. So EV computes its air
+  right; the loss towards the sun = Hillaire's isotropic 2nd+ bounces (§5.5) missing the Mie forward peak.
+- **EV vs Mitsuba (T 1–4):** colors + sky shape match T ≈ 2 (zenith blue/red at 61.4°: EV 6.16, T 1 7.30, T 2 5.59,
+  T 3 4.26); EV's sky is ≈ 0.5× as bright next to its sun (zenith green 0.0154 vs T 1 0.0262, T 2 0.0319). Mitsuba's
+  spectral variant at 550 nm gives 0.028 (RGB 0.026), so the gap is the air model, not an RGB quirk. Hand check:
+  single Rayleigh alone ≈ τ·p = 0.108 × 0.106 ≈ 0.011; EV's Mie depth is only ≈ 0.005 (very clean air). Near the
+  horizon EV is warmer than every Mitsuba sky (blue/red 2.34 vs 2.65–2.90 at 2° up). Not checked: how much aerosol
+  Hosek–Wilkie's T 1 holds.
+- **Verdict:** high-sun colors within the expected range (plan.md SKY-6 row) = PASS.
+- **Figures:** comparison sheet as a claude.ai artifact "EV sky vs Mitsuba" (fisheyes at one exposure / colors only,
+  profile chart, tables); files + scripts (compare.py, mc_truth.py, spectral_check.py, render_figs.py) in
+  `C:\Projects\DX12\Resources\Screenshots\PathTracing\Sky\sky6b\` (laptop, outside the repo).
+- **GPU spot check (same day, after the exam, the developer closed EV):** Release build, Time of day June 21 13:40
+  UTC+2 (readout 61.4°, azimuth 180; Position (−0.004, 387.549, −210.978)), "Physical Sky Panorama" texels in the
+  Texture Viewer vs the port at the same texel directions × Sun irradiance 5: (1025, 28) zenith-ish, (1025, 256) 45° up
+  away, (7, 256) 45° up towards the sun, (1537, 455) 10° up side: GPU ÷ port 0.999–1.003 in every channel (camera ≤ 10 m;
+  a 50 m camera would give 1.003–1.017). So the port = the shaders, LUT interpolation included, and the whole 6b
+  comparison holds for EV's real output. Evidence: `gpu_*.png` + `gpu_check.py` in the sky6b folder.
+- **Open:** the PT vs Mitsuba EXR check waits for S0 task 5. Optional art knob: more haze (Mie × N) moves EV towards
+  T 3–4.
+- **SKY-6 DONE = SKY DONE.** Optional FOG: the developer skipped it again ("ask me at the next milestone"): ask
+  when M3 ends, before M4. Next: back to M3 (S0 task 1, then step 6, 6b, 7).
+- Committed with the developer's own change in `ocean_scene.h` (Light Parameters panel open at startup, aerial
+  perspective Distance scale default 23×).

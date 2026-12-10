@@ -214,7 +214,7 @@ private:
 	bool m_toggleFullscreen = false; // Applied at the start of the next OnRender.
 	double m_FPS;
 	bool m_showOceanParams = true;
-	bool m_showLightParams = false;
+	bool m_showLightParams = true;
 	bool m_showPathTracingPanel = true;
 	// Not read yet (M2/M3). Must stay false when RenderCaps::SupportsPathTracing() is false.
 	bool m_pathTracingEnabled = false;
@@ -424,7 +424,7 @@ private:
 	std::shared_ptr<EV::RootSignature>       m_skyAerialApplyRootSignature;
 	std::shared_ptr<EV::PipelineStateObject> m_skyAerialApplyPSO;
 	bool  m_skyAerialPerspectiveEnabled = true; // Path Tracing panel, "Aerial perspective" (only with "Physical sky")
-	float m_skyAerialDistanceScale = 1.0f;      // the scene read as this many times bigger: 1 = real air
+	float m_skyAerialDistanceScale = 23.0f;      // the scene read as this many times bigger: 1 = real air
 	void CreateSkyAerialApplyPipelineState();
 
 	// Everything the path tracer's image depends on, as of the last frame (M3 step 2b). A difference = start over.
