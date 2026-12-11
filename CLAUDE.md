@@ -100,8 +100,16 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   the accumulation. UseNee A/B passed. Build log "S0 task 1a DONE". **S0 task 1b done** (2026-12-10, laptop, chat;
   pushed 08b4007): emissive texture in the PT (developer: `TriangleUV`, hit + NEE emission × texture, the bind in the
   instance loop; Claude: the `MaterialTextures` table t0 space3, root signature now 64/64 DWORDs, null view, s1 wrap
-  sampler). Helmet A/B passed. **S0 task 1 done.** **M3 step 6a issued** (2026-12-10, laptop, chat; uncommitted): GGX BSDF
-  evaluation, blanks A–C in `shaders/raytracing/pt_bsdf.hlsli`, D in `path_tracer.hlsl`; M3-ref skipped for now. **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
+  sampler). Helmet A/B passed. **S0 task 1 done.** **M3 step 6a done** (2026-12-11, laptop; uncommitted): GGX BSDF
+  evaluation, A (Smith Λ + G2) in `shaders/raytracing/pt_bsdf.hlsli`, B (wiring) in `path_tracer.hlsl`; checkpoint 1,
+  white furnace + UseNee A/B by Claude passed (build log "M3 step 6a DONE"). **M3 step 6b issued** (2026-12-11,
+  uncommitted, shader only): GGX sampling, blanks A–C in `pt_bsdf.hlsli`, D in `path_tracer.hlsl` (build log "M3 step
+  6b issued"); M3-ref folded into Claude's post-review checks. **M3 step 6b done** (2026-12-11, uncommitted):
+  the developer's A–D passed review, Python pdf checks + UseNee A/B + white furnace in EV passed (build log "M3 step
+  6b DONE"). Check scenes started: `EV-Engine/scenes/checks/` (gold + plastic, README with the unsaved settings);
+  plan.md "Check + showcase scenes" (remind the developer at each trigger). Committed + pushed with 6a. **Next: the
+  atrium showcase scene** (developer 2026-12-11: "lets do it now"; Claude composes it, plan.md tier 2 row 1), then 6c
+  (textures + normal maps). **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
   a brute-force MC of EV's air (build log "SKY-6b"; Mitsuba venv deleted); GPU spot check passed (panorama texels =
   the port within 0.3 %). **SKY-6 done = SKY done.** FOG skipped again (ask when M3 ends). Next: back to M3, S0
   task 1.
@@ -118,10 +126,6 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   content in build log "S0 task 1a issued" + "S0 task 1a DONE". ③ 1b / ④ 1b done too (blanks A–D; mistakes card = D's
   unguarded `material->GetTexture`, A's dropped b2 · t2 term in a rename, C's (weight1, weight2); build log "S0 task 1b
   issued" + "DONE"). Also the M3 Roadmap "YOU ARE HERE" = M3 step 6.
-- 2026-12-10 (Patroni down, round issued in chat): M3 step 6 topic board (course format) with ③ 6a / ④ 6a (GGX
-  evaluation; D, Fresnel, EvalBsdf ported from the raster pixel.hlsl, so the open blanks are A = Smith Λ + height-
-  correlated G2 and B = the wiring in path_tracer.hlsl; content in build log "M3 step 6a issued" + "Re-scoped").
-  The developer continues 6a on this board at home.
 
 ## Queued Claude tasks (run only when the developer says they're NOT developing)
 - **Persistent render-graph textures ("option C")**: `docs/tasks/persistent-render-graph-textures.md` – the graph

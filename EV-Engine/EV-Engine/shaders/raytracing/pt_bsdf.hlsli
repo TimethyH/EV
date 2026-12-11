@@ -1,18 +1,14 @@
 // M3 step 6: the surface BSDF of the path tracer = glTF's metal-roughness model: a GGX microfacet specular lobe on
 // top of a Lambert diffuse lobe (glTF 2.0 spec, Appendix B "BRDF Implementation").
-// 6a (this round): EVALUATE it, f(ωo, ωi), used by every NEE block and by the bounce. Directions are still picked by
-// cosine sampling, so every MIS pdf stays cos/π; 6b replaces the sampling with VNDF + lobe selection.
-//
-// What I added for you (Claude, 6a plumbing):
-//   InstanceData[id].metallic, .roughness   glTF metallicFactor / roughnessFactor (0 … 1, from the Material panel)
-//   GgxD, FresnelSchlick, EvalBsdf          ported from the developer's raster pixel.hlsl (same D, F and mix)
-//   Pi                                      pt_common.hlsli
+// 6a: EvalBsdf = f(ωo, ωi). 6b: SampleBsdf picks ωi (a lobe, then VNDF for the specular one), PdfBsdf = its pdf.
 // Conventions in this file: n = the shading normal, ωo = towards where the light goes (the camera side, = −ray
 // direction), ωi = towards where the light comes from; all unit vectors, all pointing AWAY from the surface.
 // α (alpha) = roughness², glTF's convention (pbrt-v4 uses its own mapping; EV's raster pixel.hlsl squares it too).
 
 #ifndef PT_BSDF_HLSLI
 #define PT_BSDF_HLSLI
+
+#include "pt_common.hlsli"
 
 // GGX (Trowbridge-Reitz) normal distribution D(h), isotropic: the density of microfacet normals along h (1/sr).
 // Ported from the developer's raster PBRCalculateNormalDistribution (OceanRenderer/shaders/pixel.hlsl), with α passed
@@ -24,17 +20,27 @@ float GgxD(float nDotH, float alpha)
     return a2 / (Pi * denom * denom);
 }
 
-// TODO(human) 6a · A: Smith Λ and the height-correlated masking-shadowing G2(ωo, ωi) = 1 / (1 + Λ(ωo) + Λ(ωi))
-//    Λ(ω) = (√(1 + α² tan²θ) − 1) / 2 (pbr-book eq. 9.20); you get cos θ = n · ω (> 0), so build tan²θ from it.
-//    Check: straight above (cos θ = 1) gives Λ = 0, so G2 = 1 when both directions are at the normal.
+// Smith Λ for GGX (pbr-book 4ed eq. 9.20) and the height-correlated masking-shadowing G2 = 1 / (1 + Λo + Λi)
+// (eq. 9.22). cos θ > 0 is guaranteed by EvalBsdf, so tan²θ = (1 − cos²θ) / cos²θ never divides by 0.
 float SmithLambda(float cosTheta, float alpha)
 {
-    return 0.0;
+    float cos2 = cosTheta * cosTheta;
+    float sin2 = 1.0 - cos2;
+    float tan2 = sin2 / cos2;
+    float smith = (sqrt( 1.0 + alpha * alpha * tan2) - 1.0) / 2.0;
+
+	return smith;
 }
 
 float SmithG2(float nDotO, float nDotI, float alpha)
 {
-    return 0.0;
+    return 1.0 / (1.0 + SmithLambda(nDotO, alpha) + SmithLambda(nDotI, alpha));
+}
+
+float SmithG1(float nDotV, float alpha)
+{
+	float G1 = 1.0 / (1.0 + SmithLambda(nDotV, alpha));
+	return G1;
 }
 
 // Schlick's Fresnel: the reflected fraction at angle cos θ between the light and the microfacet normal h.
@@ -65,6 +71,99 @@ float3 EvalBsdf(float3 baseColor, float metallic, float roughness, float3 n, flo
     const float3 specular = GgxD(dot(n, h), alpha) * SmithG2(nDotO, nDotI, alpha) * F / (4.0 * nDotO * nDotI);
     const float3 diffuse = (1.0 - F) * (1.0 - metallic) * baseColor / Pi;
     return diffuse + specular;
+}
+
+// ---- 6b: sampling ------------------------------------------------------------------------------------------------
+
+// Chance to pick the specular lobe: its share of the reflected light, estimated with Fresnel at ωo (the specular
+// lobe's albedo ≈ F(n·ωo)) against the diffuse lobe's (1 − F)(1 − metallic)·baseColor. A metal gives 1 (no diffuse).
+// Any value in (0, 1] keeps the estimate unbiased as long as PdfBsdf uses the SAME value; a good one only lowers
+// noise. The 0.1 floor keeps sharp highlights on plastic from being picked too rarely. (A common heuristic: the
+// lobe's chance from its estimated albedo; knowledge.md §3.6 "Lobe selection".)
+float SpecularProbability(float3 baseColor, float metallic, float nDotO)
+{
+    const float3 f0 = lerp(float3(0.04, 0.04, 0.04), baseColor, metallic);
+    const float3 F = FresnelSchlick(nDotO, f0);
+    const float specular = Luminance(F);
+    const float diffuse = Luminance((1.0 - F) * (1.0 - metallic) * baseColor);
+    if (diffuse <= 0.0)
+    {
+        return 1.0; // a metal or a black base color: the diffuse lobe is 0, never pick it
+    }
+    return max(specular / (specular + diffuse), 0.1);
+}
+
+// A microfacet normal h picked with the GGX distribution of VISIBLE normals for ωo (Heitz 2018, JCGT 7(4)), with the
+// spherical-cap method of Dupuy & Benyoub 2023, "Sampling Visible GGX Normals with Spherical Caps" (arXiv
+// 2306.05044, HPG 2023): Listing 1 = the stretch around it, Listing 3 = the cap. pdf of h: pbr-book 4ed eq. 9.23.
+// Local frame: the normal = +z. u = two random numbers in [0, 1).
+float3 SampleGgxVndf(float2 u, float3 woLocal, float alpha)
+{
+    // 1. Stretch: scaling x, y by α turns the GGX surface into the α = 1 case, a plain hemisphere of unit normals.
+    const float3 woStd = normalize(float3(alpha * woLocal.xy, woLocal.z));
+
+    // 2. A uniform point on the spherical cap z ∈ [−woStd.z, 1] around +z (Listing 3); the halfway vector between it
+    //    and ωo is a visible normal (the floor keeps it above the surface).
+    float z = 1.0 - u.y * (1.0 + woStd.z);
+    float sinTheta = sqrt(max(0.0, 1.0 - z * z));
+    float phi = 2.0 * Pi * u.x;
+    float3 dir = float3(sinTheta * cos(phi), sinTheta * sin(phi), z);
+	float3 hStd = dir + woStd;
+
+    // 3. Unstretch: back to the GGX surface with roughness α (normals scale the other way, so normalize).
+    return normalize(float3(alpha * hStd.xy, hStd.z));
+}
+
+// The pdf (per sr) that SampleBsdf picks ωi, for the whole BSDF: both lobes, each weighted by its chance to be
+// picked (one-sample MIS over the lobes, knowledge.md §3.6). 0 if either direction is below the surface.
+float PdfBsdf(float3 baseColor, float metallic, float roughness, float3 n, float3 wo, float3 wi)
+{
+    const float nDotO = dot(n, wo);
+    const float nDotI = dot(n, wi);
+    if (nDotO <= 0.0 || nDotI <= 0.0)
+    {
+        return 0.0;
+    }
+
+    const float3 h = normalize(wo + wi);
+    const float r = max(roughness, 0.04);
+    const float alpha = r * r;
+    const float pSpec = SpecularProbability(baseColor, metallic, nDotO);
+
+    // Specular: VNDF pdf of h (pbr-book 4ed eq. 9.23) ÷ 4(ωo·h) for the mirror = G1(ωo) D(h) / (4 cos θo).
+    float pdfSpec = SmithG1(nDotO, alpha) * GgxD(dot(n,h), alpha) / (4.0 * nDotO);
+    float pdfDiffuse = nDotI / Pi;
+    // Either lobe can make ωi, so the pdf = each lobe's chance × its pdf (the same pSpec as SampleBsdf).
+    float pDiffuse = 1.0 - pSpec;
+	return pSpec * pdfSpec + pDiffuse * pdfDiffuse;
+}
+
+// Picks the bounce direction ωi (unit, world) for the surface (n, ωo): first a lobe, then a direction from that lobe.
+// The caller weighs it with EvalBsdf · cos / PdfBsdf: the pdf of the WHOLE BSDF, not only the lobe it picked.
+float3 SampleBsdf(float3 baseColor, float metallic, float roughness, float3 n, float3 wo, inout uint rng)
+{
+    const float r = max(roughness, 0.04);
+    const float alpha = r * r;
+    const float pSpec = SpecularProbability(baseColor, metallic, dot(n, wo));
+
+    float3 tangent;
+    float3 bitangent;
+    BuildOrthonormalBasis(n, tangent, bitangent);
+    const float3 woLocal = float3(dot(wo, tangent), dot(wo, bitangent), dot(wo, n)); // ωo in the frame where n = +z
+
+    // The lobe coin (the same pSpec as PdfBsdf). Specular: a visible normal h, to world, then ωo mirrored in it
+    // (= reflect(−ωo, h)); can land below the surface, which PdfBsdf/EvalBsdf turn into 0. Diffuse: cosine.
+    if (RandomFloat(rng) < pSpec)
+    {
+	    float3 hLocal = SampleGgxVndf(float2(RandomFloat(rng), RandomFloat(rng)), woLocal, alpha);
+        float3 h = float3(hLocal.x * tangent + hLocal.y * bitangent + hLocal.z * n);
+	    float3 wi = -wo - 2.0 * dot(h, -wo) * h;
+        return wi;
+    }
+	else
+	{
+		return CosineSampleHemisphere(n, rng);
+	}
 }
 
 #endif

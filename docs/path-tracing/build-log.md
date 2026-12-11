@@ -3047,3 +3047,123 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   changed from `FxCompile` to `None` too: it is compiled at runtime by ShaderLibrary (no .cso), so VS shouldn't build
   it with FXC (SM 6.0 project default).
 
+- **Board (2026-12-10 evening, laptop, Patroni back):** S10 topic board "S10 · GGX metal + rough surfaces (step 6)"
+  under the M3 course hub (board 01a261b7-823e-7431-840a-37a8b898275b; S9 node renamed ✓). ③ 6a: a step-through
+  microfacet code card (masking, shadowing, seen AND lit on a toy 1D surface), tool card cos θ to tan²θ (ladder
+  example + unit-circle graph), Λ / G1 / G2 graph + endpoint numbers, why height-correlated (separable vs 1/(1+Λo+Λi),
+  the raster's PBRCalculateGeometry = ggx1 * ggx2), your turn A1–A3, the bounce weight order for B, a 6b preview graph
+  (weight spike at the mirror direction). ④ 6a: task, ticks, What I added, code shape, blanks A/B + 🔒 nodes,
+  checkpoint 1, mistakes card. ⑤ S10.Q1–Q4 + S10.1–S10.4 + key; ⑥. Finding while testing the toy figure: on a 1D
+  surface with the camera and light on opposite sides, "seen AND lit" is not reliably ≥ G1 · G1 (back-facing facets
+  dominate), so height correlation is taught with the formula card, not the toy.
+
+### M3 step 6a DONE: GGX BSDF evaluation (2026-12-11, laptop)
+- **A** (`pt_bsdf.hlsli`): `SmithLambda` (tan²θ from cos θ, pbr-book 4ed eq. 9.20) + `SmithG2` = 1 / (1 + Λo + Λi)
+  (eq. 9.22), first try. Own-words why height-correlated: "multiplying counts the hiding twice, so it's too dark"
+  (refined: G1·G1 = 1 / (1 + Λo + Λi + ΛoΛi), the extra ΛoΛi term; tall bumps that hide from the camera are the same
+  ones that hide from the light, so the two are correlated).
+- **B** (`path_tracer.hlsl`): `EvalBsdf` in the lamp / env / sun / point-light NEE blocks, and the bounce picks ωi
+  first, then weights f·cos/pdf = f·π (cosine pdf). Review points, one per message, fixed by the developer:
+  (1) `f` was put into the two MIS weights (miss-branch sun, lamp hit): MIS weights take pdfs only, bsdfPdf restored;
+  (2) env NEE evaluated f with `sunSample.direction` instead of `envSample.direction`; (3) the point lights still used
+  Lambert; (4a) bounce weight `* f * bsdfPdf`, then `/ Pi`: the answer `* f * Pi` given on request; (4b) `float f`
+  instead of `float3 f` (lost the gold tint).
+- **Checkpoint 1** (Claude, on request; temp Cornell scenes, deleted): gold metal (1, 0.77, 0.34) at roughness 0.2
+  = a sharp highlight + mirrored room, at 0.7 = a broad gold sheen, no matte color ✓. Red plastic, metallic 0: a soft
+  white highlight at 0.5, close to Lambert at 1.0 ✓. Cosine sampling makes the 0.2 lobe sparkly (expected; 6b fixes it).
+- **White furnace** (Claude): (a) in EV, the Cornell box with WhiteFurnace on: the 0.7 sphere has the same brightness
+  as the floor next to it (158 vs 160 /255) and the 0.2 sphere reflects the open front = the sky (179 vs 180); the
+  box interior sits below the sky because MaxBounces = 8 cuts the closed box (not a BSDF issue). (b) A pure-Python
+  port of `EvalBsdf` (scratch, not kept), directional albedo with base color 1, by cos θo 1.0 / 0.7 / 0.4 / 0.15:
+  metal r 0.2 = 0.999 / 0.998 / 0.993 / 0.957, r 0.5 = 0.916 / 0.885 / 0.844 / 0.868, r 0.7 = 0.698 / 0.691 / 0.721 /
+  0.822, r 1.0 = 0.307 / 0.379 / 0.499 / 0.694: never above 1, the loss = single-scattering GGX (Kulla & Conty 2017).
+  Dielectric r 1.0 = 0.97–0.99, but r 0.2 = 1.000 / 1.001 / 1.067 / **1.349**: the glTF mix (diffuse × (1 − F(ωo·h)))
+  GAINS energy at grazing angles for smooth plastic. Same in the raster (same mix). Not the developer's code.
+- **UseNee A/B** (Claude, gold scene, 90 s each, 40² patch means /255, off vs on): back wall 83.8 vs 85.2, floor
+  78.4 vs 79.3, left wall 44.3 vs 45.1, ceiling 92.1 vs 93.4, 0.7 sphere top 79.6 vs 80.8: within ~1.5 %, the usual
+  slight undershoot of the noisier image under the tonemap. The 0.2 sphere's floor reflection 29.2 vs 45.3: with NEE
+  off that region is sparse sparks (glossy f·π weights up to ~600 × rare lamp hits), clipped at 255, so its 8-bit
+  mean undershoots; no path in that region differs from a wall path except the shared sphere prefix. PASS.
+- **Screenshots:** `Resources/Screenshots/PathTracing/S10/` `s10_6a_gold_metal_r02_r07_nee_{on,off}_90s.png`,
+  `s10_6a_red_plastic_r05_r10.png`, `s10_6a_white_furnace_box.png`.
+- **Own-words why B** (MIS weights = pdfs only): "f would change how much each sample counts" = half right; given in
+  chat: the same path can be found by NEE and by the bounce, the two weights must add to 1 so it counts once; f is the
+  same for both ways (same path), so it carries no "which sampler is better" information and breaks the sum = bias.
+- **Check-in:** context 5/5; one review point per message = right ("understand the pieces rather than being
+  overwhelmed"); an f-vs-pdf table on the task card would have helped, added for 6b on (teaching profile v1.16).
+- Markers replaced by final comments, no `TODO(human)` left. Uncommitted. **Next: 6b** (VNDF sampling + lobe selection; the MIS pdfs change from cos/π to the real sampling pdf).
+
+### M3 step 6b issued: GGX sampling, VNDF + lobe pick (2026-12-11, laptop)
+- **Scope** (S10 board naming: 6a evaluate, 6b sample, 6c textures; knowledge.md's older "6b = RGB dielectric" comes
+  after 6c). M3-ref as a separate round: skipped by the developer on Claude's advice, folded into Claude's checks
+  (the developer gets the idea of the two tests + one question on reading a result).
+- **Skeleton (Claude, shader only, DXC clean, no VS build):** `pt_bsdf.hlsli` gets `SpecularProbability` (p_s from
+  Fresnel at ωo vs the diffuse albedo, floor 0.1, metals 1), `SampleGgxVndf` (stretch + unstretch given, Dupuy &
+  Benyoub 2023 Listings 1 + 3), `PdfBsdf` and `SampleBsdf` (guards, frame, woLocal given). Markers: **A** SmithG1 +
+  PdfBsdf = p_s · G1(ωo) D(h) / (4 cos θo) + (1 − p_s) · cos θi / π; **B** the cap sample (z = 1 − u.y (1 + woStd.z),
+  the developer's SampleSun cone with another floor); **C** the lobe coin + local-to-world + reflect(−ωo, h); **D**
+  (`path_tracer.hlsl`) bounce = SampleBsdf, f · cos / PdfBsdf with a break on lost picks, bsdfPdf = PdfBsdf, and
+  PdfBsdf in the lamp / env / sun MIS weights.
+- **Pre-check of the given sampler** (Claude, pure Python, scratch): the cap VNDF reflected to ωi vs the analytic pdf
+  G1 D / (4 cos θo), α 0.09 / 0.49 / 1 × cos θo 0.9 / 0.3, 300k samples: the pdf's integral over the upper hemisphere =
+  the sampled share above the surface within 0.001 in all 6 cases (e.g. α 1, cos 0.9: 0.526 vs 0.525 = 47 % of
+  picks lost below the surface), worst 16×16 bin within sampling noise. Sources checked (pbr-book 4ed eq. 9.23 = the
+  VNDF pdf, §9.6.5 the half-direction transform; Listing numbers in the cap paper).
+- **Board:** S10 ③ 6b (x 2625: what changes, the f-or-pdf table (profile v1.16), the cap tool + graph, an 8-step code
+  card deriving pdf_spec, the lobe mix + endpoint numbers, D's wiring, a weight graph 6a vs 6b), ④ 6b (x 3685: task,
+  ticks, What I added, code shape, blanks A–D + 🔒 nodes, checkpoint 1, mistakes card); ⑤ moved to 4545 (+ S10.Q5–Q7,
+  S10.5–S10.7, answers on the key board), ⑥ to 5605 (+ 4 I-cans, where 6b can bite).
+- **Endpoint numbers for A:** G1(0.5, α 0.5) = 0.861; roughness 0.5, ωo = ωi = n: pdf_spec 1.273, white plastic
+  PdfBsdf 0.414, gold 1.273; α 1 from above: 1/(4π) = 0.0796.
+
+### M3 step 6b DONE: GGX sampling, VNDF + lobe pick (2026-12-11, laptop)
+- **Walked through step by step in chat** (developer: "walk me through it step by step because im not connecting the
+  dots"), one small piece per message. Asked about first: 1/sr, VNDF, D(h), f, ∝, woStd.z, dθ, red α, the sun disk;
+  card 4 got a pink pdf_spec lobe from step 6 on (its α slider changed nothing before step 6), and a ring code card
+  (why the cap point's x/y are sin θ·cos φ, sin θ·sin φ looking down the z axis).
+- **A** (`pt_bsdf.hlsli`): `SmithG1` = 1 / (1 + Λ); `PdfBsdf` = p_s · G1(ωo) D(h) / (4 cos θo) + (1 − p_s) · cos θi / π.
+  **B**: the cap point z = 1 − u.y (1 + woStd.z), sin θ, φ = 2π u.x, hStd = point + woStd. **C**: the lobe coin,
+  local-to-world h, ωi = reflect(−ωo, h). **D** (`path_tracer.hlsl`): bounce = SampleBsdf, f · cos / PdfBsdf, break on
+  pdf or cos ≤ 0, bsdfPdf = PdfBsdf, PdfBsdf in the lamp / env / sun MIS weights. The developer added
+  `#include "pt_common.hlsli"` to `pt_bsdf.hlsli` (RandomFloat, Pi).
+- **Review points, one per message, fixed by the developer:** the coin compared `rng` instead of `RandomFloat(rng)`
+  (twice, once a discarded return value); a hand-written reflect mirrored in n instead of h; a missing return; C++ `&`
+  in HLSL (DXC "pointers are unsupported"); a missing semicolon; bsdfPdf = cos/pdf, then the weight × pdf instead of
+  ÷; the MIS lines called SampleBsdf (with `-direction, rng`) instead of PdfBsdf; wo = −direction then a dirToOrigin
+  vector (now `-ray.Direction`); float3 metallic/roughness (truncation warnings). The developer also removed the
+  now unused `bounceOrigin`.
+- **Claude's checks (M3-ref folded in):** DXC `cs_6_5` clean, no warnings. Python port of the developer's
+  SampleBsdf + PdfBsdf, 300–400k samples, share of picks above the surface vs ∫PdfBsdf: white plastic r 0.5 θo 30°
+  0.9939 / 0.9939; gold r 0.3 0.9913 / 0.9914; gold r 1.0 θo 0° 0.5005 / 0.5000; red plastic r 0.7 θo 60° 0.9637 /
+  0.9635; sharp plastic r 0.1 θo 70° 1.0000 / 1.0000 (fine grid; the coarse one read 0.857 because it can't resolve a
+  ~1° lobe); worst bin within noise. Endpoint PdfBsdf at ωo = ωi = n: plastic 0.414, gold 1.273 (= the board's numbers).
+- **Checkpoint 1** (developer): "i think it looks right now".
+- **In EV** (Claude, new check scene `scenes/checks/check_ggx_gold.evscene`, the 6a gold scene: r 0.2 left, r 0.7
+  right; 2560×1600, Release, night sun): (a) UseNee A/B, 90 s each, 40² patch means /255 on vs off: back wall 82.9 vs
+  82.8, floor 75.6 / 75.3, left wall 37.7 / 37.6, right wall 37.9 / 37.8, ceiling 43.8 / 43.5, r 0.7 sphere 55.5 /
+  55.4, r 0.2 sphere 32.2 / 32.1, r 0.2 floor reflection 61.5 / 61.1: PASS. (b) vs 6a (same spots, 6a shot shifted
+  −20, +12 px): walls within 0.5 of 255, so the same average; noise (patch std, includes real shading) with NEE off:
+  back wall 11.0 to 4.4, r 0.2 sphere 19.1 to 3.1; with NEE on, back wall 3.0 to 1.6, r 0.2 sphere 5.6 to 2.5. 6a's
+  NEE-off undershoot on the r 0.2 sphere (22.5, its floor reflection 40.1, from clipped sparks) is gone (32.1 / 61.1).
+  The wall fireflies of 6a (wall paths bouncing off the glossy sphere with a cosine pick) are gone too. (c) White
+  furnace, 40 s: sky 180, the r 0.2 sphere mirroring the open front 179, the r 0.7 sphere 158 (6a: 158), nothing above
+  the sky; the box interior stays below the sky because MaxBounces 8 cuts the closed box (as in 6a). PASS.
+  (d) `check_ggx_plastic` (red, r 0.5 / 1.0), 60 s: looks like 6a (that scene was already low-noise).
+- **Screenshots:** `Resources/Screenshots/PathTracing/S10/` `s10_6b_gold_metal_r02_r07_nee_{on,off}_90s.png`,
+  `s10_6b_white_furnace_box.png`, `s10_6b_red_plastic_r05_r10.png`. 🖼 Gallery: two before/after rows (gold NEE on
+  6a vs 6b, furnace 6a vs 6b); the plastic gets no row (Gallery rule: only new features or visible progress).
+- **Own-words why** (both lobes in PdfBsdf): "there is still a chance that the random bounce picked that direction
+  as well … if only specular counts it the result would be incorrect because it wont add up to 1 anymore" = right in
+  spirit; refined: divide by the pdf of the whole sampling process (coin + lobe), otherwise the estimate is biased.
+  Big-picture correction given: 6a = f, 6b = sampler + pdf; the average stays the same, only the noise drops.
+- **Check-in:** context 2/5. The information was hard to find: pdf_spec lived only inside a step card, many terms were
+  never defined, the task didn't say what to build from the pieces. Changes (teaching profile v1.18): formulas as text
+  on ③, a 📖 Words card, key terms as term() with their color, the 📋 "what each blank asks" card gives hints + item
+  links to where the information is (not formulas + "compute"; a trial, revert if less clear); the chat walkthrough
+  only when the developer struggles with a topic for a while.
+- **Also this session:** 🖼 Gallery node on the practice board (10 rows from 5c to 6a + the developer's 📷 section);
+  plan.md "Check + showcase scenes" (tier 1 check scenes, tier 2 showcase: the developer's composed Sponza atrium,
+  Bistro, San Miguel, Zero-Day, each with a reminder trigger) + the Gallery rule.
+- Uncommitted (6a + 6b together). **Next: 6c** (material textures: base color, metal-rough, normal maps), first round
+  with profile v1.18; then the glass step, then step 7 (RR). Reminder due now: the composed atrium scene's first
+  version (plan.md trigger "after the 6b checks").

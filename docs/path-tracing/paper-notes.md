@@ -143,6 +143,24 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
   4 panorama texels at the same sun agree within 0.3 % per channel (LUT interpolation included). (2026-12-10, build log
   "SKY-6b"; figures `Resources/Screenshots/PathTracing/Sky/sky6b/`)
 
+### M3 step 6a (GGX BSDF evaluation)
+- White furnace of EV's glTF BSDF (directional albedo, base color 1): GGX metal never exceeds 1 and loses energy with
+  roughness (single scattering: 0.999 at r 0.2, 0.698 at r 0.7, 0.307 at r 1.0 at normal view). The glTF mix
+  diffuse × (1 − F(ωo·h)) gains energy for smooth plastic at grazing views (r 0.2, cos θo 0.15: 1.349); the raster has
+  the same mix. Candidate fix later: albedo scaling (Kulla & Conty 2017). (2026-12-11, build log "M3 step 6a DONE")
+- Height-correlated Smith G2 vs the raster's separable Schlick-GGX (k = α/2): at α 0.5, cos θi 0.5 the raster is
+  10–20 % darker at grazing views (cos θo 0.3: 0.505 vs 0.625). (2026-12-11, S10 board card 5b)
+
+### M3 step 6b (GGX sampling: VNDF spherical caps + lobe pick)
+- Same average, much less noise: in the gold Cornell scene (r 0.2 / 0.7) at equal time (90 s), NEE on vs off agree
+  within 0.4 of 255 everywhere, and match 6a within 0.5. Patch std with NEE off: back wall 11.0 to 4.4, r 0.2 sphere
+  19.1 to 3.1. 6a's sparks on the r 0.2 sphere (glossy f·π weights) clipped in 8 bits and pulled its mean down (22.5
+  vs 32.1); with VNDF sampling the weights stay near 1 and that undershoot is gone. White furnace: the r 0.7 sphere
+  158 in 6a and 6b. (2026-12-11, build log "M3 step 6b DONE")
+- Sampler check without a GPU: the share of VNDF picks above the surface equals ∫PdfBsdf over the hemisphere within
+  0.0005 in 5 cases (plastic / gold, r 0.1–1.0, θo 0–70°); a sharp lobe needs a fine integration grid (a coarse one
+  read 0.857 for r 0.1). This is M3-ref (a) done in Python. (same entry)
+
 ### GI track research
 - Surfel radiance cascades: no paper exists; only SRC-DGI (BUAS student project 2025, Vulkan/Slang) → candidate C3.
   (2026-12-01, "GI track: surfel radiance cascades researched")
@@ -241,6 +259,13 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
   that in one look (per-triangle patchwork instead of smooth uv islands). Two barycentric conventions meet in NEE
   (the sampler's weight1..3 for P0..P2 vs RayQuery's (b1, b2) for corners 1 and 2); mapping them was the confusing
   part. (build log 2026-12-10, "S0 task 1b DONE")
+- GGX sampling (M3 6b): the pdf to divide by is the pdf of the whole sampling process (lobe coin × each lobe's pdf,
+  summed), because either lobe can produce the same direction. The developer's own words: "if only specular counts
+  … it wont add up to 1 anymore". The hard part was not the code but finding the pieces: a formula shown only inside
+  an interactive step card, and terms (VNDF, D(h), 1/sr) used before they were defined; context rated 2/5. That led
+  to the teaching format v1.18 (formulas as text, a words card, links to where each piece is). Code slips: HLSL has
+  no references (`&`), `RandomFloat(rng)` vs `rng`, multiplying by the pdf instead of dividing. (build log
+  2026-12-11, "M3 step 6b DONE")
 - To add when each milestone ends: the Patroni "Where I struggled" cards.
 
 ## 6. Figures already captured
@@ -256,6 +281,8 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
 | `Resources/Screenshots/PathTracing/Sky/sky6b/sky6b_sun{61_4,30}_{ev,t1,t2,t3}_{same,colors}.png` (+ `shot.png` = the whole sheet, scripts beside them; laptop) | Fisheye skies: EV (port) vs Mitsuba sunsky T 1/2/3 at one exposure and colors only, 61.4° and 30° sun (build log 2026-12-10 "SKY-6b") | SKY-6b |
 | `Resources/Screenshots/PathTracing/S0/s0_1a_walter_doublesided_nee_on_2460spp` / `_nee_off_616spp` (laptop) | Walter Globe lit only by its overhead light made double-sided: the back wall above the light is lit by the back side; NEE on vs off agree (build log 2026-12-10 "S0 task 1a DONE") | S0 1a |
 | `Resources/Screenshots/PathTracing/S0/s0_1b_helmet_visor_nee_on_27503spp` / `_nee_off_22380spp` (laptop) | DamagedHelmet's visor HUD from its emissive texture, sky off; NEE on vs off agree within 0.15/255 (build log 2026-12-10 "S0 task 1b DONE") | S0 1b |
+| `Resources/Screenshots/PathTracing/S10/s10_6a_gold_metal_r02_r07_nee_{on,off}_90s`, `s10_6a_red_plastic_r05_r10`, `s10_6a_white_furnace_box` (laptop) | First GGX surfaces: gold metal at roughness 0.2 / 0.7, red plastic at 0.5 / 1.0, cosine-sampled (sparkly glossy lobe before 6b); NEE on vs off within ~1.5 % (build log 2026-12-11 "M3 step 6a DONE") | M3 6a |
+| `Resources/Screenshots/PathTracing/S10/s10_6b_gold_metal_r02_r07_nee_{on,off}_90s`, `s10_6b_white_furnace_box`, `s10_6b_red_plastic_r05_r10` (laptop; scene `scenes/checks/check_ggx_gold.evscene`) | The same scenes with VNDF + lobe sampling: the sparkle gone at equal time, furnace smooth; pairs with the 6a files as before/after (build log 2026-12-11 "M3 step 6b DONE") | M3 6b |
 | `Resources/Screenshots/PathTracing/PointLights/cornell_point_I0.05_d0.25`, `_I0.2_d0.5` | Inverse square: same I/d² → same spot centre (136 vs 140 /255), the far light spreads wider (build log 2026-12-06 5d-3) | M3 5d-3 |
 
 Tip for later figures: save the `.evscene` + seed next to each screenshot (or the EXR dump from M7 on), so the

@@ -1,0 +1,396 @@
+{
+  "applicationScenes": [],
+  "builtInObjects": [],
+  "camera": {
+    "fov": 45.0,
+    "position": [
+      -0.325416624546051,
+      5.167806148529053,
+      -16.93198013305664
+    ],
+    "rotation": [
+      0.03577139601111412,
+      0.003488369984552264,
+      -0.00012486452760640532,
+      0.9993538856506348
+    ]
+  },
+  "environment": "assets/sky4k.hdr",
+  "format": "EV Scene",
+  "materials": [
+    {
+      "ambient": [
+        0.8,
+        0.1,
+        0.1,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        0.8,
+        0.1,
+        0.1,
+        1.0
+      ],
+      "emissive": [
+        0,
+        0,
+        0,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "doubleSided": false,
+      "indexOfRefraction": 0.0,
+      "metallic": 0,
+      "opacity": 1.0,
+      "reflectance": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "roughness": 0.5,
+      "specular": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "specularPower": 10.0,
+      "textures": {
+        "Ambient": null,
+        "Bump": null,
+        "Diffuse": null,
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": null,
+        "Normal": null,
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      }
+    },
+    {
+      "ambient": [
+        0.8,
+        0.1,
+        0.1,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        0.8,
+        0.1,
+        0.1,
+        1.0
+      ],
+      "emissive": [
+        0,
+        0,
+        0,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "doubleSided": false,
+      "indexOfRefraction": 0.0,
+      "metallic": 0,
+      "opacity": 1.0,
+      "reflectance": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "roughness": 1.0,
+      "specular": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "specularPower": 10.0,
+      "textures": {
+        "Ambient": null,
+        "Bump": null,
+        "Diffuse": null,
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": null,
+        "Normal": null,
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      }
+    },
+    {
+      "ambient": [
+        0.725,
+        0.71,
+        0.68,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        0.725,
+        0.71,
+        0.68,
+        1.0
+      ],
+      "emissive": [
+        0,
+        0,
+        0,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "doubleSided": false,
+      "indexOfRefraction": 0.0,
+      "metallic": 0.0,
+      "opacity": 1.0,
+      "reflectance": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "roughness": 1.0,
+      "specular": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "specularPower": 10.0,
+      "textures": {
+        "Ambient": null,
+        "Bump": null,
+        "Diffuse": null,
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": null,
+        "Normal": null,
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      }
+    },
+    {
+      "ambient": [
+        0.78,
+        0.78,
+        0.78,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        0.78,
+        0.78,
+        0.78,
+        1.0
+      ],
+      "emissive": [
+        10,
+        10,
+        10,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "doubleSided": false,
+      "indexOfRefraction": 0.0,
+      "metallic": 0.0,
+      "opacity": 1.0,
+      "reflectance": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "roughness": 1.0,
+      "specular": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "specularPower": 10.0,
+      "textures": {
+        "Ambient": null,
+        "Bump": null,
+        "Diffuse": null,
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": null,
+        "Normal": null,
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      }
+    },
+    {
+      "ambient": [
+        0.63,
+        0.065,
+        0.05,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        0.63,
+        0.065,
+        0.05,
+        1.0
+      ],
+      "emissive": [
+        0,
+        0,
+        0,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "doubleSided": false,
+      "indexOfRefraction": 0.0,
+      "metallic": 0.0,
+      "opacity": 1.0,
+      "reflectance": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "roughness": 1.0,
+      "specular": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "specularPower": 10.0,
+      "textures": {
+        "Ambient": null,
+        "Bump": null,
+        "Diffuse": null,
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": null,
+        "Normal": null,
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      }
+    },
+    {
+      "ambient": [
+        0.161,
+        0.133,
+        0.427,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        0.161,
+        0.133,
+        0.427,
+        1.0
+      ],
+      "emissive": [
+        0,
+        0,
+        0,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "doubleSided": false,
+      "indexOfRefraction": 0.0,
+      "metallic": 0.0,
+      "opacity": 1.0,
+      "reflectance": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "roughness": 1.0,
+      "specular": [
+        0,
+        0,
+        0,
+        1
+      ],
+      "specularPower": 10.0,
+      "textures": {
+        "Ambient": null,
+        "Bump": null,
+        "Diffuse": null,
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": null,
+        "Normal": null,
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      }
+    }
+  ],
+  "models": [
+    "assets/cornell/CornellBox-Sphere.obj"
+  ],
+  "objects": [
+    {
+      "name": "CornellBox-Sphere",
+      "root": {
+        "meshes": [
+          {
+            "material": 0,
+            "mesh": 0,
+            "model": 0
+          },
+          {
+            "material": 1,
+            "mesh": 1,
+            "model": 0
+          },
+          {
+            "material": 2,
+            "mesh": 2,
+            "model": 0
+          },
+          {
+            "material": 3,
+            "mesh": 3,
+            "model": 0
+          },
+          {
+            "material": 4,
+            "mesh": 4,
+            "model": 0
+          },
+          {
+            "material": 5,
+            "mesh": 5,
+            "model": 0
+          }
+        ],
+        "name": "$MergedNode_0",
+        "transform": [
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          -0.15495485067367554,
+          3.911961555480957,
+          -12.875873565673828,
+          1.0
+        ]
+      }
+    }
+  ],
+  "version": 1
+}

@@ -157,6 +157,38 @@ materials.
 matte; after step 5 + S0 5 come both watches lit correctly (as matte/rough metal until step 6); after step 6 come watches
 and Cornell textures/metals; after 6b + 7 come Whitted, Walter, Cornell glass, watch crystal.
 
+## Check + showcase scenes (added 2026-12-11, developer: "add it to the plan so i dont need to remember")
+
+Two tiers. **Claude reminds the developer when a trigger below is met** (checked in the after-round checklist).
+
+**Tier 1 · check scenes** (`EV-Engine/scenes/checks/*.evscene` + `README.md` with the settings `.evscene` does not
+save: sun / time of day, physical sky, PT toggles). Small, converge in seconds, one feature each; used for every A/B,
+furnace and before/after shot, so pictures of different steps compare like with like.
+
+| Scene | Content | Checks |
+|---|---|---|
+| `check_ggx_gold` / `check_ggx_plastic` (**built 2026-12-11**) | `CornellBox-Sphere.obj`, the two spheres gold metal (r 0.2 / 0.7) / red plastic (r 0.5 / 1.0) | GGX evaluate + sample (6a/6b), furnace, UseNee A/B |
+| `check_emitters` | Walter Globe (`walter_globe/`) | emissive NEE + MIS, double-sided emitters; later rough glass |
+| `check_helmet` | Damaged Helmet | emissive texture, later normal + metal-rough maps (6c) |
+| `check_sky_chess` | A Beautiful Game under the physical sky | sun + sky NEE/MIS, metals; later the glass pieces (`KHR_materials_transmission` + `volume`) |
+| `check_glass` | Whitted Spheres | delta lobes, glass (the glass step) |
+| hero | Cornell Box 2026 | everything at once, Bokšanský reference renders |
+
+**Tier 2 · showcase scenes** (good-looking, real geometry, for the Gallery / portfolio / paper figures):
+
+| Scene | What it shows | Trigger (when Claude reminds) |
+|---|---|---|
+| **Composed "atrium" scene** (developer's idea): Crytek Sponza (`assets/sponza`) as the set, sun + physical sky through the open roof; on a plinth in the middle the chess set, the Cook-Torrance watch, the Damaged Helmet, lit by the Walter Globe lamps | sun/sky MIS, color bleeding from the banners, GGX metals, emissive textures; later glass + normal maps | first version **after the 6b checks** (works today minus foliage; developer 2026-12-11: "lets do it now", next session); revisit after S0 task 2 (alpha cutout: Sponza plants + chains), after 6c (textures + normal maps), after the glass step (chess pieces) |
+| **Bistro interior** (1.05 M tris, CC BY 4.0; McGuire OBJ remaster or ORCA FBX / RTXPT glTF) | real-world interior, many materials, lamps | **after S0 task 2 (alpha cutout)**; textures as BC7 for the laptop's 8 GB |
+| **Bistro exterior** (2.83 M tris) | outdoor street under the sky, foliage | after Bistro interior runs; VRAM check on the 3070 |
+| **San Miguel 2.0** (McGuire OBJ, CC BY 3.0, 536 MB; the scene TinyBVH benchmarks with its `sanmiguel.bin`) | stress test: dense geometry + alpha foliage | after Bistro exterior; at the latest at M1b / O1 (BVH + speed) |
+| **Zero-Day** (Beeple, ORCA, CC BY 4.0, ~10k emissive tris) | many-lights | at R2 (ReSTIR DI, M8b) |
+
+Sources + licences: `research/test_scenes.md` (§3 bigger scenes, §5a San Miguel in TinyBVH).
+
+**Gallery rule (developer, 2026-12-11):** only new features or visible progress get a snapshot + a before/after row
+on the 🖼 Gallery board; routine re-checks of something already shown stay in the build log.
+
 ## SKY milestone steps (started 2026-12-06, developer: "Do SKY now", right after M3 step 5)
 
 Built on `path-tracing` (not on the old `atmosphere-scatter` branch: one stub commit on a base from before the render

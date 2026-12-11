@@ -7,8 +7,8 @@
 #include "pt_common.hlsli"
 #include "pt_bsdf.hlsli"
 
-// Every surface is Lambert with its instance's base color + emission (3d); lights = the sky, the sun disk, emissive
-// surfaces and point lights.
+// Every surface is glTF metal-roughness (GGX + Lambert, pt_bsdf.hlsli) with its instance's base color + emission;
+// lights = the sky, the sun disk, emissive surfaces and point lights.
 // Hot reload: edit and save.
 static const uint MaxBounces = 8; // path length cap (Russian roulette comes in step 7)
 
@@ -104,12 +104,11 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
     const float2 jitter = float2(RandomFloat(rng), RandomFloat(rng));
     const float2 uv = (pixel + jitter) / float2(OutputSize);
     RayDesc ray = MakeCameraRay(uv);
-
     float3 radiance = float3(0.0, 0.0, 0.0); // light gathered along the path so far
     float3 throughput = float3(1.0, 1.0, 1.0); // how much of light found further along still reaches the camera
-    float bsdfPdf = 1.0; // cosine pdf of the direction the ray left the previous surface with (MIS at a lamp hit)
+    float bsdfPdf = 1.0; // PdfBsdf of the direction the ray left the previous surface with (MIS at a lamp hit)
     // Follow the path backwards from the camera. A miss = the sky lights it (weighted by what the bounces let through);
-    // a hit = Lambert with cosine sampling, where f·cos/pdf = (ρ/π)·cos / (cos/π) = ρ. Paths that don't escape within
+    // a hit = the GGX + Lambert BSDF (pt_bsdf.hlsli), sampled by SampleBsdf. Paths that don't escape within
     // MaxBounces add nothing (slightly too dark; Russian roulette in step 7).
     // SKY-4b: the sun as the scene receives it, for all three places that add sunlight (pdfs unchanged: T dims the
     // light, not the disk).
@@ -153,12 +152,13 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
         }
         float3 albedo = WhiteFurnace ? float3(1.0, 1.0, 1.0) : InstanceData[info.instanceID].baseColor.xyz;
         float3 emission = WhiteFurnace ? float3(0.0, 0.0, 0.0) : InstanceData[info.instanceID].emission.xyz;
+        float metallic = InstanceData[info.instanceID].metallic;
+        float roughness = InstanceData[info.instanceID].roughness;
         // S0 1b: glTF emission = factor × strength × texture(uv); only with a texture (the null view reads 0).
         emission = InstanceData[info.instanceID].hasEmissiveTexture ? emission * MaterialTextures[NonUniformResourceIndex(info.instanceID * PtTextureSlots + TextureSlotEmissive)].SampleLevel(LinearWrapSampler, TriangleUV(info.instanceID, info.primitiveIndex, info.barycentrics), 0).xyz : emission;
         if (info.hit == true)
         {
             SurfaceHit surface = GetSurfaceHit(ray, info);
-
             // Emitters are one-sided (4c+): light only leaves their front, unless the material is double-sided (S0 1a);
             // the same rule here and in NEE below, or UseNee on/off converge to different images.
             // MIS (4d): a light found by a bounce ray could also have been found by NEE at the previous surface, so it
@@ -188,7 +188,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
             
             // NEE: one light point per hit. f = albedo/π of THIS surface, so it uses the throughput before the albedo
             // multiply below; cosLight / d² turns the area pdf into a solid-angle one. cosLight ≤ 0 = behind the light.
-            // × the MIS weight: NEE's share of this path (neeBsdfPdf = the cosine pdf of the direction to the light).
+            // × the MIS weight: NEE's share of this path (neeBsdfPdf = PdfBsdf of the direction to the light).
             if (UseNee && EmissiveLightCount > 0 && !WhiteFurnace)
             {
                 LightSample lightSample = SampleEmissiveLight(rng);
@@ -203,11 +203,11 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                 float cosSurface = dot(surface.shadingNormal, direction);
                 if (cosSurface > 0 && cosLight > 0 && IsVisible(OffsetRay(surface.position, surface.geometricNormal), lightSample.position))
                 {
-                    
-                    float neeBsdfPdf = cosSurface / Pi;
+                    float3 f = EvalBsdf(albedo, InstanceData[info.instanceID].metallic, InstanceData[info.instanceID].roughness, surface.shadingNormal, -ray.Direction, direction);
+                    float neeBsdfPdf = PdfBsdf(albedo, metallic, roughness, surface.shadingNormal, -ray.Direction, direction);
                     float lightPdf = (sqLength * lightSample.pdfArea) / cosLight;
                     float powerHeuristicWeight = PowerHeuristic(lightPdf, neeBsdfPdf);
-                    radiance += throughput * (albedo / Pi) * lightSample.emission * cosSurface * cosLight / (sqLength * lightSample.pdfArea) * powerHeuristicWeight;
+                    radiance += throughput * f * lightSample.emission * cosSurface * cosLight / (sqLength * lightSample.pdfArea) * powerHeuristicWeight;
                 }
             }
 
@@ -220,10 +220,11 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                 float cosSurface = dot(surface.shadingNormal, envSample.direction);
                 if (validPdf && cosSurface > 0 && IsVisibleDirection(OffsetRay(surface.position, surface.geometricNormal), envSample.direction))
                 {
-                    float3 f = albedo / Pi;
+                    float3 f = EvalBsdf(albedo, InstanceData[info.instanceID].metallic, InstanceData[info.instanceID].roughness, surface.shadingNormal, -ray.Direction, envSample.direction);
                     float3 L = EnvironmentRadiance(envSample.direction);
                     float3 skyEstimate = f * L * cosSurface / envSample.pdf;
-                    float powerHeuristic = PowerHeuristic(envSample.pdf, cosSurface / Pi);
+                    float neeBsdfPdf = PdfBsdf(albedo, metallic, roughness, surface.shadingNormal, -ray.Direction, envSample.direction);
+                    float powerHeuristic = PowerHeuristic(envSample.pdf, neeBsdfPdf);
                     radiance += throughput * skyEstimate * powerHeuristic;
                 }
             }
@@ -236,10 +237,11 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                 float cosSurface = dot(surface.shadingNormal, sunSample.direction);
                 if (validPdf && cosSurface > 0 && IsVisibleDirection(OffsetRay(surface.position, surface.geometricNormal), sunSample.direction))
                 {
-                    float3 f = albedo / Pi;
+                    float3 f = EvalBsdf(albedo, InstanceData[info.instanceID].metallic, InstanceData[info.instanceID].roughness, surface.shadingNormal, -ray.Direction, sunSample.direction);
                     float3 L = transmittedSun;
                     float3 sunEstimate = f * L * cosSurface / sunSample.pdf;
-                    float powerHeuristic = PowerHeuristic(1.0 / ((2.0 * Pi) * (1.0 - SunCosThetaMax)), cosSurface / Pi);
+                    float neeBsdfPdf = PdfBsdf(albedo, metallic, roughness, surface.shadingNormal, -ray.Direction, sunSample.direction);
+                    float powerHeuristic = PowerHeuristic(1.0 / ((2.0 * Pi) * (1.0 - SunCosThetaMax)), neeBsdfPdf);
                     radiance += throughput * sunEstimate * powerHeuristic;
                 }
 
@@ -260,27 +262,33 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                     if (cosLight > 0.0 && IsVisible(OffsetRay(surface.position, surface.geometricNormal), pointLight.position))
                     {
                         float3 lightRadiance = pointLight.intensity * cosLight / dSq;
-                        float3 lambert = albedo / Pi;
-                        radiance += throughput * lambert * lightRadiance;
+                        float3 f = EvalBsdf(albedo, InstanceData[info.instanceID].metallic, InstanceData[info.instanceID].roughness, surface.shadingNormal, -ray.Direction, dirToLight);
+                        radiance += throughput * f * lightRadiance;
                     }
                 }
             }
-            // TODO(human) 6a · B: use EvalBsdf (pt_bsdf.hlsli) instead of Lambert's albedo / π, in 5 places:
-            //    the 4 NEE blocks above (lamp, env, sun, point lights: f = EvalBsdf(albedo, metallic, roughness,
-            //    shadingNormal, ωo = −ray.Direction, ωi = the direction to the light)) and this bounce: the weight
-            //    f·cos/pdf (pdf = cos/π, unchanged in 6a) now depends on the NEW direction, so pick it first.
-            // Emitted light leaves the surface, so it is added BEFORE this surface's albedo colors the throughput.
-            throughput = throughput * albedo;
-
-            // Off the triangle along the geometric normal; the light's direction around the smooth shading normal.
-            ray.Origin = OffsetRay(surface.position, surface.geometricNormal);
-            ray.Direction = CosineSampleHemisphere(surface.shadingNormal, rng);
+            // Bounce (6b): pick ωi with the BSDF's own shape (SampleBsdf), weight f·cos/pdf with pdf = PdfBsdf; a pick
+            // below the surface (pdf or cos 0) ends the path. bsdfPdf keeps the pdf for the next hit's MIS weight.
+        	float3 wo = -ray.Direction;
+            const InstanceInfo instanceInfo = InstanceData[info.instanceID];
+        	// Off the triangle along the geometric normal; the light's direction around the smooth shading normal.
+            
+        	ray.Origin = OffsetRay(surface.position, surface.geometricNormal);
+            ray.Direction = SampleBsdf(albedo, instanceInfo.metallic, instanceInfo.roughness, surface.shadingNormal, wo, rng);
             ray.TMin = 0.0;
             ray.TMax = 1e30;
             
-            // Remembered for the next hit: if this ray finds a lamp, its MIS weight needs this pdf.
+            float3 f = EvalBsdf(albedo, instanceInfo.metallic, instanceInfo.roughness, surface.shadingNormal, wo, ray.Direction);
+            float pdf = PdfBsdf(albedo, instanceInfo.metallic, instanceInfo.roughness, surface.shadingNormal, wo, ray.Direction);
+        	
+        	// Remembered for the next hit: if this ray finds a lamp, its MIS weight needs this pdf.
             float cosNewSurface = dot(surface.shadingNormal, ray.Direction);
-            bsdfPdf = cosNewSurface / Pi;
+            if (pdf <= 0 || cosNewSurface <= 0)
+            {
+                break;
+            }
+            bsdfPdf = pdf;
+            throughput = throughput * f * cosNewSurface / bsdfPdf;
         }
         
 
