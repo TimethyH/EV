@@ -59,7 +59,12 @@ CommandList::CommandList(D3D12_COMMAND_LIST_TYPE type)
 
 	for (int i = 0; i < D3D12_DESCRIPTOR_HEAP_TYPE_NUM_TYPES; ++i)
 	{
-		m_dynamicDescriptorHeap[i] = std::make_unique<DynamicDescriptorHeap>(static_cast<D3D12_DESCRIPTOR_HEAP_TYPE>(i));
+		// CBV/SRV/UAV pages hold 4096: the path tracer's per-instance tables (256 × (2 + texture slots)) are copied
+		// whole per dispatch, and a full page forces a new heap + re-copy of every table. Samplers stay at 1024
+		// (a shader-visible sampler heap holds at most 2048).
+		const auto type = static_cast<D3D12_DESCRIPTOR_HEAP_TYPE>(i);
+		m_dynamicDescriptorHeap[i] = std::make_unique<DynamicDescriptorHeap>(type,
+			type == D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV ? 4096u : 1024u);
 		m_descriptorHeaps[i] = nullptr;
 	}
 }

@@ -163,8 +163,9 @@ namespace
     };
 
     // Per instance (index = InstanceID), for fetching a hit's vertices: a fixed-size SRV table until the bindless heap
-    // (M8a). Must match MaxRtInstances in pt_debug.hlsl.
-    constexpr uint32_t g_maxRtInstances = 128;
+    // (M8a). Must match MaxRtInstances in pt_common.hlsli. 256 (was 128, 2026-12-11): the atrium showcase is 213
+    // meshes. Every slot is copied every frame, so its cost follows this number, not the scene.
+    constexpr uint32_t g_maxRtInstances = 256;
 
     // StructuredBuffer<InstanceData> in pt_common.hlsli, one per instance.
     struct PtInstanceData
@@ -1523,6 +1524,14 @@ void Ocean::OnRender()
         for (const auto& scene : m_editor->GetSpawnedScenes())
         {
             scene->Accept(rtVisitor);
+        }
+        // The PT's per-instance tables hold g_maxRtInstances slots; an InstanceID past them would read outside the
+        // tables. Meshes over the limit are left out of the TLAS (the Path Tracing panel shows the count in red).
+        m_rtInstancesFound = static_cast<uint32_t>(m_rtInstances.size());
+        if (m_rtInstances.size() > g_maxRtInstances)
+        {
+            m_rtInstances.resize(g_maxRtInstances);
+            m_rtInstanceTable.resize(g_maxRtInstances);
         }
 
         m_blasBuilds = m_blasCache.TakePendingBuilds();
@@ -3058,6 +3067,15 @@ void Ocean::DrawPathTracingPanel()
         ImGui::TextDisabled("Off: tick \"Enable Path Tracing\" above");
     }
     ImGui::Text("Samples per pixel: %u", m_ptSampleCount);
+    if (m_rtInstancesFound > g_maxRtInstances)
+    {
+        ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "Instances: %u / %u (%u left out of the TLAS)",
+            m_rtInstancesFound, g_maxRtInstances, m_rtInstancesFound - g_maxRtInstances);
+    }
+    else
+    {
+        ImGui::Text("Instances: %u / %u", m_rtInstancesFound, g_maxRtInstances);
+    }
     ImGui::Text("Emissive lights: %u (%u triangles)", m_ptEmissiveLightCount, m_ptEmissiveTriangleCount);
     ImGui::Text("Env importance map: %u x %u, built %u x", g_envImportanceSize, g_envImportanceSize,
         m_envImportanceBuilds);

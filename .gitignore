@@ -425,4 +425,9 @@ EV-Engine/EV-Engine/lib/assimp-vc145-mt.lib
 # Model Assets
 EV-Engine/assets/
 
+# Small props that belong to a scene file live next to it and are tracked (the *.obj rule above is for compiler
+# object files); EV's import cache (.assbin, written next to every model) is not.
+!EV-Engine/scenes/**/*.obj
+*.assbin
+
 

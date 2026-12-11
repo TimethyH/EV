@@ -107,9 +107,11 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   6b issued"); M3-ref folded into Claude's post-review checks. **M3 step 6b done** (2026-12-11, uncommitted):
   the developer's A–D passed review, Python pdf checks + UseNee A/B + white furnace in EV passed (build log "M3 step
   6b DONE"). Check scenes started: `EV-Engine/scenes/checks/` (gold + plastic, README with the unsaved settings);
-  plan.md "Check + showcase scenes" (remind the developer at each trigger). Committed + pushed with 6a. **Next: the
-  atrium showcase scene** (developer 2026-12-11: "lets do it now"; Claude composes it, plan.md tier 2 row 1), then 6c
-  (textures + normal maps). **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
+  plan.md "Check + showcase scenes" (remind the developer at each trigger). Committed + pushed with 6a. **Atrium
+  showcase scene, first version** (2026-12-11, Claude, uncommitted): `scenes/showcase/atrium.evscene` + README +
+  `plinth.obj`; `.gitignore` now keeps `scenes/**/*.obj` and ignores `.assbin` (build log "Showcase: the atrium
+  scene"). With it: PT instance limit 256 (`g_maxRtInstances` / `MaxRtInstances`, a TLAS cap + panel line) and
+  CBV/SRV/UAV dynamic descriptor pages of 4096 (`command_list.cpp`). **Next: 6c** (textures + normal maps). **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
   a brute-force MC of EV's air (build log "SKY-6b"; Mitsuba venv deleted); GPU spot check passed (panorama texels =
   the port within 0.3 %). **SKY-6 done = SKY done.** FOG skipped again (ask when M3 ends). Next: back to M3, S0
   task 1.

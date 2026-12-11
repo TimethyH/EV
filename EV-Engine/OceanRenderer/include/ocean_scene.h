@@ -196,6 +196,7 @@ private:
 	EV::BlasCache m_blasCache;              // M1 task 3: one BLAS per mesh
 	std::vector<D3D12_RAYTRACING_INSTANCE_DESC> m_rtInstances;     // per frame, input of the TLAS
 	std::vector<EV::RaytracingInstanceInfo>     m_rtInstanceTable; // InstanceID gives the mesh + material
+	uint32_t m_rtInstancesFound = 0; // meshes in the scene this frame, before the cap at g_maxRtInstances
 	EV::Tlas m_tlas;                                               // rebuilt every frame
 	EV::TlasBuild m_tlasBuild;                                     // recorded by the "Build TLAS" pass
 	std::vector<EV::BlasBuild> m_blasBuilds;                       // this frame's new BLASes, "Build BLASes" pass

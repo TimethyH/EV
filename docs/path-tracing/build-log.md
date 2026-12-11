@@ -3167,3 +3167,49 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
 - Uncommitted (6a + 6b together). **Next: 6c** (material textures: base color, metal-rough, normal maps), first round
   with profile v1.18; then the glass step, then step 7 (RR). Reminder due now: the composed atrium scene's first
   version (plan.md trigger "after the 6b checks").
+
+### Showcase: the atrium scene, first version (2026-12-11 night, laptop, Claude)
+- **What:** `EV-Engine/scenes/showcase/atrium.evscene` + `README.md` (settings `.evscene` does not save, object
+  placements, known gaps) + `plinth.obj/.mtl` (a 12-triangle 2.4 × 0.9 × 1.2 m stone block made for the scene).
+  Scene work only, no path tracer code. The developer's idea from plan.md tier 2 row 1.
+- **How:** each model placed once in EV (Assets panel), saved, then the transforms set in the file by a scratch
+  script: Sponza scale 0.01 (the OBJ is in cm), courtyard centre at the origin (measured from the `floor` and
+  `column_a` groups: floor y −3 cm, columns 20 m × 5.7 m), turned 90° so the courtyard runs north-south (a noon sun from
+  the south then shines down its length instead of hitting a wall). Mesh entries have no `"material"` index, so every
+  mesh keeps its imported material.
+- **Swapped `sponza.obj` for `sponza_nobanner.obj`:** `sponza.obj` still holds McGuire's "long untextured banner
+  floating in the middle of the atrium" (copyright.txt); it hung right across the camera.
+- **Walter Globe:** only two of its six meshes: the overhead area emitter (strength 25, moved to 1.8 m above the
+  plinth) and the etched globe (radius 0.14 m, on the plinth); the scene file can pick single meshes of a model.
+- **Instance budget:** 79 meshes (Sponza 25, chess 49 = one per piece, plinth, helmet, 2 Walter). The
+  Cook-Torrance watch is left out: 134 meshes on its own, and the PT's per-instance tables hold 128
+  (`g_maxRtInstances`). Nothing guards that limit today: instance 128+ would index past the vertex/index/texture
+  tables. Raising it is not free: the dynamic descriptor heap holds 1024 descriptors per draw and the PT tables
+  take 128 × (2 + texture slots), which 6c's extra slots grow. Asked the developer.
+- **Lighting:** day 172 (21 June), Follow PC clock off. 12:40 = sun due south, 61° up, flat light from behind the
+  camera. **19:45 = the keeper**: the sun is behind the west wing, the Walter emitter becomes the key light (pool of
+  light on the plinth, soft contact shadows, the courtyard fading into the dark), skylight through the open roof.
+  ~78 ms per frame in the PT at 1810 × 1013 on the 3070.
+- **Pictures:** `Resources/Screenshots/PathTracing/Showcase/atrium_v1_evening_lamp.png` (~100 s),
+  `atrium_v1_noon_sun_30s.png`.
+- **Known gaps (README):** grey everywhere (no base color textures until 6c), plants and chains solid (S0 task 2),
+  globe + glass chess pieces opaque (glass step), no normal maps (6c), the watch (instance limit).
+- **Found on the way (not fixed):** File > Save Scene As changes EV's working directory to the dialog's folder (the
+  Assets panel then says "'assets' not found"; the common dialog lacks `OFN_NOCHANGEDIR` in
+  `editor_scene_file.cpp`). `.gitignore`: VS's `*.obj` rule also caught the plinth, so scene props under `scenes/` are
+  excepted now, and EV's `.assbin` import caches are ignored.
+- **Instance limit 128 to 256 + the watch and a mirror sphere (developer's go, same night; developer built
+  EV-Engine + OceanRenderer):** `g_maxRtInstances` (`ocean_scene.cpp`) and `MaxRtInstances` (`pt_common.hlsli`) = 256
+  (the C++ comment named the wrong shader file, fixed). Guard: meshes past the limit are dropped from the TLAS
+  (`m_rtInstances` + `m_rtInstanceTable` resized after the visitor) and the Path Tracing panel shows "Instances: N /
+  256", red when some are dropped (before, only `HitWorldNormal` + `TriangleUV` checked the limit; material and texture
+  reads did not). Engine: `command_list.cpp` gives the CBV/SRV/UAV dynamic descriptor heap pages of 4096 (was 1024;
+  the PT tables are copied whole per dispatch, 256 × (2 + texture slots) = 768 now, 1536 with 6c's ~4 slots, and a
+  full page forces a new heap + a re-copy of every table); sampler pages stay 1024 (a shader-visible sampler heap holds
+  at most 2048). `cl /Zs` clean. Side effects told to the developer: the copy cost follows the limit, not the scene;
+  all of it goes away with M8a's bindless heap except a (much larger) instance cap.
+- **Added:** the Cook-Torrance watch (134 meshes, scale ×3 = 21 cm, front centre, display towards the camera) and
+  Whitted's "Reflective sphere" (mesh 2 of its merged node, radius 0.12 m, front right). In EV: Instances 213 / 256,
+  Emissive lights 3 (the watch's LED joined), 703 spp after 40 s, no errors. The watch is the first color in the
+  scene: its materials are factors, not textures, so the gold and the red display already work before 6c.
+  Picture: `Showcase/atrium_v1b_evening_watch_mirror.png`.

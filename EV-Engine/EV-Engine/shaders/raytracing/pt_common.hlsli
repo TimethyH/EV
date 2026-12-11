@@ -12,7 +12,7 @@ RaytracingAccelerationStructure Scene : register(t0); // the TLAS from M1 (root 
 
 // Per instance (index = InstanceID): its mesh's vertex and index buffer as raw bytes (fixed-size table until M8a's
 // bindless heap; unused slots are null views). Must match g_maxRtInstances in ocean_scene.cpp.
-static const uint MaxRtInstances = 128;
+static const uint MaxRtInstances = 256;
 ByteAddressBuffer InstanceVertices[MaxRtInstances] : register(t0, space1);
 ByteAddressBuffer InstanceIndices[MaxRtInstances]  : register(t0, space2);
 
