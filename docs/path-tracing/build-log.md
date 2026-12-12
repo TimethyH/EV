@@ -3213,3 +3213,78 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   Emissive lights 3 (the watch's LED joined), 703 spp after 40 s, no errors. The watch is the first color in the
   scene: its materials are factors, not textures, so the gold and the red display already work before 6c.
   Picture: `Showcase/atrium_v1b_evening_watch_mirror.png`.
+
+### M3 step 6c issued: material textures + normal maps (2026-12-11 night, laptop)
+
+- **Board:** a new topic board **S11 · Material textures + normal maps** under the M3 course hub (not more columns
+  on S10: S10's color key already uses all 7 colors, and every 6c symbol needs its own). Course format v1.18:
+  ① what + why, 🎨 key (red T, green B, blue N, purple n_s, orange n_g, pink ωo, the same rule as the texel's r/g/b),
+  big-picture flow, ② 4 readings (LearnOpenGL sRGB + normal mapping, glTF §3.9.2/§3.9.3, MTL map_Kd), ③ 📖 Words +
+  cards 1–4 (formulas as text, sRGB decode graph, side-view TBN graph, two-normals graph with the leak wedge) + a
+  symbol-to-variable bridge, ④ task / ticks / What I added / code shape / 📋 per-blank steps with item links / f-vs-pdf
+  note / blank notes + 🔒 nodes / checkpoints / mistakes, ⑤ S11.Q1–Q4 + S11.1–4 with a key board, ⑥ 3 I-cans.
+- **Claude's plumbing (C++ needs a VS build of OceanRenderer; the old exe crashes with the new shaders, the table
+  sizes no longer match the root signature):** `g_ptTextureSlots` / `PtTextureSlots` 1 to 4 (0 emissive, 1 base
+  color, 2 metal-rough, 3 normal); `PtInstanceData` / `InstanceInfo` + `hasBaseColorTexture`,
+  `hasMetallicRoughnessTexture`, `hasNormalTexture` (112 to 128 B); `bindMaterialTexture` in the instance loop;
+  `PtMaterialKey` gets the 3 texture flags (padding replaced, still 64 B), so adding/removing a texture resets the
+  accumulation. `GetSurfaceHit` now keeps `smoothNormal` and flips it together with the mapped `shadingNormal`;
+  `NormalMappedNormal(info, normal)` is a stub returning `normal`. Descriptors per PT dispatch: 256 × (2 + 4) = 1536
+  of the 4096 page. `cl /Zs` clean, path_tracer.hlsl compiles with DXC (cs_6_6).
+- **Blanks (one marker each):** A base color = factor × texture (path_tracer.hlsl, not in the furnace), B metallic +
+  roughness = factors × texel.g / .b AND every BSDF call switched to the locals (path_tracer.hlsl still read
+  `InstanceData[...].metallic/.roughness` and `instanceInfo.*` in 7 calls), C `NormalMappedNormal` (tangent at byte
+  24, bitangent at 36, blended + to world, `v = texel × 2 − 1`, `normalize(v.x T + v.y B + v.z N)`; port of the
+  developer's raster pixel.hlsl TBN, v1.14), D1 eye below the mapped normal = use the smooth one (GetSurfaceHit), D2
+  bounce direction below the geometric normal = end the path. NEE needs no D2: its shadow ray hits its own triangle.
+- **Decisions:** factor × texture as glTF §3.9.2 and the MTL spec say (the raster replaces); Sponza's Kd = 0.588 makes
+  its walls darker than the raster, which is the spec, not a bug (on the board + ⑤ S11.Q2). glTF normal `scale` is not
+  imported (1 for our models).
+- **New check scene:** `scenes/checks/check_helmet.evscene` (Damaged Helmet alone, scale 1, turned 25°, camera at
+  (0, 0, −4.2), sky4k.hdr); README row. Not opened in EV yet (needs the build).
+
+### M3 step 6c DONE: material textures + normal maps (2026-12-12, laptop)
+- **Board first:** S11 reworked on the developer's feedback before they started (part colors, term() pills,
+  interactive figures); developer: "this looks a lot more like what i'd expect ... good intuitive and information
+  rich". Patroni's 7 text colors are the limit for more symbol colors (a prompt for a Patroni session went out: more
+  text colors + a term hue per family).
+- **A + B** (`path_tracer.hlsl`): one `triangleUv` per hit (also used by the emissive read), base color texel ×
+  factor (white when missing), metal-rough texel `.gb` × factors into `metallic` / `roughness` locals.
+  **Review points, one per message, fixed by the developer:** (1) 7 BSDF calls still read the instance factors, plus
+  the bounce's SampleBsdf; (2) `NonUniformResourceIndex` missing on both texture reads (the index differs per lane);
+  (3) uv computed 3× and a float3 fallback for a float2.
+- **Checkpoint 1** (developer): the colors match the raster closely, the raster helmet is bluer. Answer: the raster's
+  irradiance map (`pixel.hlsl`) lets the whole sky reach every point (only baked AO), the PT traces the helmet
+  blocking its own sky; the split-sum's grazing sheen adds to it.
+- **C** (`NormalMappedNormal`, `pt_common.hlsli`): review points: an `asfloat` parenthesis wrapped the whole sum
+  (Claude moved it on the developer's request); the bitangent lacked the b2 weight on `indices.x` (developer fixed).
+  NaN risk (a degenerate tangent) = measured, not changed: 0 NaN pixels in every run below.
+- **D1** (GetSurfaceHit): first `dot(ray.Direction, n_s)` (the sign flipped, the eye is −ray.Direction), developer
+  fixed. **D2** (bounce): `dot(ray.Direction, n_g) <= 0` ends the path; passed first time.
+- **Checkpoint 2** (developer) passed. **Own-words why** (two normals): "our incoming direction is below the smoothed
+  normal which would give a black pixel or the outgoing ray goes into geometry which would cause leaking" = right;
+  refined: D1 is about the *mapped shading* normal (not the smooth one), and the core reason is that n_s is fake
+  (shading only) while n_g is the real surface rays must respect.
+- **Claude's checks** (Release, viewport 1810 × 1013, 3070 Ti; Follow PC clock OFF, it resets the accumulation every
+  minute; TEMP switches added and removed, `TempUseD2`, a NaN marker): DXC cs_6_6 clean.
+  - `check_helmet`, HDR sky (Physical sky off), 90 s: 36,012 spp, 0 NaN. UseNee off 90 s (34,487 spp): every patch
+    within 0.1 of 255 of NEE on: PASS. D2 on vs off: patches within 0.6 of 255.
+  - White furnace on the helmet, 40 s: sky 180, helmet patches 172.7 to 179.9; 4,714 pixels above the sky (0.25 %,
+    max 205), only on panel seams. With the normal map switched off: ~4,545 above, max 203, so the cause is the smooth
+    vertex normals at sharp edges (shading-normal energy gain, Veach ch. 5), there before 6c. PASS with that note.
+  - Atrium (Sponza showcase, night 00:30, physical sky on = only the overhead emitter): 0 NaN in 5 views; D2 on vs
+    off ~1,800 spp: the same image within 0.1 of 255.
+  - **D2 speed** (developer asked: "i think i had less FPS before"): D2 on is 2 to 4 % faster in every view:
+    helmet ~360 vs ~345 spp/s (2.75–2.84 vs 2.94–2.97 ms), atrium wide 18.7 vs 18.3 spp/s, atrium side (grazing)
+    18.3 vs 17.9. Why: a leaking path would keep bouncing inside the object; D2 ends it. A small effect, so a bigger
+    FPS jump the developer saw likely had another cause (asked what they compared).
+  - Atrium frames ~50–60 ms with periodic ~110 ms plateaus in the frame graph (cause not looked at yet).
+- **Screenshots:** `Resources/Screenshots/PathTracing/S11/` `s11_6c_helmet_hdr_pt_36000spp.png`,
+  `s11_6c_helmet_hdr_raster.png`, `s11_6c_helmet_white_furnace_40s.png`, `s11_6c_helmet_furnace_above_sky_mask.png`
+  (red > 182, blue < 170), `s11_6c_atrium_{wide_night_90s,side_night_160s,chess_closeup_160s,helmet_front_160s,
+  watch_helmet_mirror_160s}.png`. The developer's own: `Resources/Screenshots/{textures,convergedMaterials,
+  chessMaterials,materials}.png`. 🖼 Gallery: a new band "M3 step 6c" (7 cards) + the 📷 section's second row.
+- Committed + pushed with the 6c plumbing. **Next:** the glass step (dielectric BSDF), then step 7 (Russian roulette).
+- **Check-in:** S11 had everything needed ("especially the 3d visualizations"); 5 blanks fine because normal mapping
+  was known from the raster; one review point per message keeps it readable ("a big wall of text makes me want to
+  skim"). No format change (teaching profile v1.20).

@@ -27,10 +27,11 @@ save them in `Resources/Screenshots/PathTracing/<step>/`.
 |---|---|---|
 | `check_ggx_gold.evscene` | `CornellBox-Sphere.obj`; gold metal (1, 0.77, 0.34), roughness 0.2 (left) and 0.7 (right) | GGX evaluation + sampling (M3 6a/6b), white furnace, UseNee A/B |
 | `check_ggx_plastic.evscene` | the same box; red plastic (0.8, 0.1, 0.1), roughness 0.5 (left) and 1.0 (right) | the dielectric mix: highlight on top of the diffuse color |
+| `check_helmet.evscene` | Damaged Helmet alone (its own glTF materials: base color, metal-rough, normal + emissive textures), scale 1, turned 25°, camera 4.2 m in front; `sky4k.hdr` | emissive texture (S0 1b), material textures + normal maps (M3 6c). Daylight: untick Follow PC clock, Clock time 12:40 |
 
 Mesh order of `CornellBox-Sphere.obj` after EV's import: 0 left sphere, 1 right sphere, 2 white walls, 3 lamp (emissive
 10), 4 red wall, 5 blue wall.
 
-Next, made at the step that first needs them: `check_helmet` (6c textures + normal maps), `check_emitters` (Walter
+Next, made at the step that first needs them: `check_emitters` (Walter
 Globe), `check_sky_chess` (A Beautiful Game under the physical sky), `check_glass` (Whitted Spheres), and the Cornell
 Box 2026 hero scene.

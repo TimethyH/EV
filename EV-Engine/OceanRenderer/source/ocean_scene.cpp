@@ -52,10 +52,13 @@ namespace
     }
 
     // S0 1b: texture slots per instance in the MaterialTextures table (t0 space3): slot s of instance i sits at index
-    // i * g_ptTextureSlots + s. The root signature has no DWORD left for another table, so step 6 adds its slots here
-    // (base color, metal-rough, normal) instead of new tables. Must match pt_common.hlsli.
-    constexpr uint32_t g_ptTextureSlots = 1;
+    // i * g_ptTextureSlots + s. The root signature has no DWORD left for another table, so M3 6c added its slots here
+    // instead of new tables. 256 instances × 4 slots = 1024 views, copied whole every dispatch. Must match pt_common.hlsli.
+    constexpr uint32_t g_ptTextureSlots = 4;
     constexpr uint32_t g_ptTextureSlotEmissive = 0;
+    constexpr uint32_t g_ptTextureSlotBaseColor = 1;         // M3 6c: sRGB view, reads as linear
+    constexpr uint32_t g_ptTextureSlotMetallicRoughness = 2; // M3 6c: linear; glTF G = roughness, B = metallic
+    constexpr uint32_t g_ptTextureSlotNormal = 3;            // M3 6c: linear; tangent-space normal, xyz in 0…1
 
     // The "Env Importance" pass (env_importance.hlsl + env_importance_mips.hlsl share it).
     namespace EnvImportanceRoot
@@ -180,9 +183,12 @@ namespace
         uint32_t hasEmissiveTexture; // S0 1b: 1 = slot g_ptTextureSlotEmissive holds its emissive texture, 0 = a null view
         float metallic;        // M3 6a: glTF metallicFactor (0 = dielectric, 1 = metal)
         float roughness;       // M3 6a: glTF roughnessFactor (the slider; the shader squares it into GGX's alpha)
-        uint32_t padding;
+        uint32_t hasBaseColorTexture;         // M3 6c: 1 = slot g_ptTextureSlotBaseColor holds a texture
+        uint32_t hasMetallicRoughnessTexture; // M3 6c: 1 = slot g_ptTextureSlotMetallicRoughness holds a texture
+        uint32_t hasNormalTexture;            // M3 6c: 1 = slot g_ptTextureSlotNormal holds a texture
+        uint32_t padding[2];
     };
-    static_assert(sizeof(PtInstanceData) == 112, "must match pt_common.hlsli's InstanceInfo");
+    static_assert(sizeof(PtInstanceData) == 128, "must match pt_common.hlsli's InstanceInfo");
 
     // M3 4a: StructuredBuffer<EmissiveLight> in pt_common.hlsli: one entry per instance that gives off light, so NEE
     // can pick a light without searching every instance.
@@ -1104,8 +1110,9 @@ bool Ocean::LoadContent()
     // t7: SKY-1's transmittance LUT (SKY-4b: the sun's light through the air), read with the same linear clamp s0.
     CD3DX12_DESCRIPTOR_RANGE1 ptTransmittanceRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 7);
     ptDebugRootParameters[PtDebugRoot::TransmittanceLut].InitAsDescriptorTable(1, &ptTransmittanceRange);
-    // S0 1b: t0 space3 = per instance g_ptTextureSlots material textures (slot 0 = emissive). Volatile: slots without a
-    // texture hold a null Texture2D view (reads return 0; InstanceInfo.hasEmissiveTexture says whether to read).
+    // S0 1b: t0 space3 = per instance g_ptTextureSlots material textures (emissive, M3 6c: base color, metal-rough,
+    // normal). Volatile: slots without a texture hold a null Texture2D view (reads return 0; InstanceInfo's has*Texture
+    // flags say whether to read).
     CD3DX12_DESCRIPTOR_RANGE1 ptMaterialTextureRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, g_maxRtInstances * g_ptTextureSlots,
         0, 3, D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE);
     ptDebugRootParameters[PtDebugRoot::MaterialTextures].InitAsDescriptorTable(1, &ptMaterialTextureRange);
@@ -1578,6 +1585,10 @@ bool Ocean::PathTracerSceneChanged()
             current.materials[i].hasEmissiveTexture = properties.hasEmissiveTexture;
             current.materials[i].metallic = properties.metallic;
             current.materials[i].roughness = properties.roughness;
+            // M3 6c: a texture added or removed in the Material panel resets the accumulation too.
+            current.materials[i].hasDiffuseTexture = properties.hasDiffuseTexture;
+            current.materials[i].hasMetallicRoughnessTexture = properties.hasMetallicRoughnessTexture;
+            current.materials[i].hasNormalTexture = properties.hasNormalTexture;
         }
     }
 
@@ -1665,12 +1676,28 @@ void Ocean::BindPathTracingResources(CommandList& commandList, const std::shared
 			commandList.SetShaderResourceView(PtDebugRoot::MaterialTextures, i * g_ptTextureSlots + g_ptTextureSlotEmissive, material->GetTexture(Material::TextureType::Emissive), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
             data.hasEmissiveTexture = 1u;
         }
+        // M3 6c: the same for base color, metal-rough and normal map (each slot keeps the null view without one).
+        const auto bindMaterialTexture = [&](Material::TextureType type, uint32_t slot) -> uint32_t
+        {
+            const auto texture = material ? material->GetTexture(type) : nullptr;
+            if (!texture)
+            {
+                return 0u;
+            }
+            commandList.SetShaderResourceView(PtDebugRoot::MaterialTextures, i * g_ptTextureSlots + slot, texture,
+                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+            return 1u;
+        };
+        data.hasBaseColorTexture = bindMaterialTexture(Material::TextureType::Diffuse, g_ptTextureSlotBaseColor);
+        data.hasMetallicRoughnessTexture = bindMaterialTexture(Material::TextureType::MetallicRoughness,
+            g_ptTextureSlotMetallicRoughness);
+        data.hasNormalTexture = bindMaterialTexture(Material::TextureType::Normal, g_ptTextureSlotNormal);
 		data.baseColor = material ? material->GetDiffuseColor() : XMFLOAT4(0.7f, 0.7f, 0.7f, 1.0f);
 		XMFLOAT4 emission = material ? material->GetEmissiveColor() : XMFLOAT4(0.0f, 0.0f, 0.0f, 1.0f);
 		const float emissionStrength = (material ? material->GetEmissiveStrength() : 1.0f);
 		data.emission =  XMFLOAT4(emission.x * emissionStrength, emission.y * emissionStrength,emission.z * emissionStrength, 1.0f);
 		data.doubleSided = (material ? (material->IsDoubleSided() ? 1u : 0u) : 0u);
-        // M3 6a: the GGX inputs (factors only; the metal-rough TEXTURE comes in 6c). No material = rough dielectric.
+        // M3 6a: the GGX factors (6c: the shader multiplies the metal-rough texture in). No material = rough dielectric.
         data.metallic = material ? material->GetMetallic() : 0.0f;
         data.roughness = material ? material->GetRoughness() : 1.0f;
         // S0 1a: glTF's emitted radiance = emissive color × strength (× the texture in the shader, S0 1b);

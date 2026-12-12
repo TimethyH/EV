@@ -441,7 +441,9 @@ private:
 		uint32_t hasEmissiveTexture = 0;
 		float metallic = 0.0f;  // M3 6a
 		float roughness = 0.0f; // M3 6a
-		uint32_t padding[3] = {};
+		uint32_t hasDiffuseTexture = 0;           // M3 6c
+		uint32_t hasMetallicRoughnessTexture = 0; // M3 6c
+		uint32_t hasNormalTexture = 0;            // M3 6c
 	};
 	static_assert(sizeof(PtMaterialKey) == 64, "PtMaterialKey must have no hidden padding (memcmp)");
 

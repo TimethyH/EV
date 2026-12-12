@@ -169,7 +169,7 @@ furnace and before/after shot, so pictures of different steps compare like with 
 |---|---|---|
 | `check_ggx_gold` / `check_ggx_plastic` (**built 2026-12-11**) | `CornellBox-Sphere.obj`, the two spheres gold metal (r 0.2 / 0.7) / red plastic (r 0.5 / 1.0) | GGX evaluate + sample (6a/6b), furnace, UseNee A/B |
 | `check_emitters` | Walter Globe (`walter_globe/`) | emissive NEE + MIS, double-sided emitters; later rough glass |
-| `check_helmet` | Damaged Helmet | emissive texture, later normal + metal-rough maps (6c) |
+| `check_helmet` (**built 2026-12-11**, with 6c) | Damaged Helmet | emissive texture, normal + metal-rough maps (6c) |
 | `check_sky_chess` | A Beautiful Game under the physical sky | sun + sky NEE/MIS, metals; later the glass pieces (`KHR_materials_transmission` + `volume`) |
 | `check_glass` | Whitted Spheres | delta lobes, glass (the glass step) |
 | hero | Cornell Box 2026 | everything at once, Bokšanský reference renders |

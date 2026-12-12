@@ -150,12 +150,17 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
 
             break;
         }
-        float3 albedo = WhiteFurnace ? float3(1.0, 1.0, 1.0) : InstanceData[info.instanceID].baseColor.xyz;
+        float2 triangleUv = TriangleUV(info.instanceID, info.primitiveIndex, info.barycentrics);
+        float3 texColor = InstanceData[info.instanceID].hasBaseColorTexture ? MaterialTextures[NonUniformResourceIndex(info.instanceID * PtTextureSlots + TextureSlotBaseColor)].SampleLevel(LinearWrapSampler, triangleUv, 0).rgb : float3(1.0, 1.0, 1.0);
+        float2 metallicRough = InstanceData[info.instanceID].hasMetallicRoughnessTexture ? MaterialTextures[NonUniformResourceIndex(info.instanceID * PtTextureSlots + TextureSlotMetallicRoughness)].SampleLevel(LinearWrapSampler, triangleUv, 0).gb:float2(1.0, 1.0);
+        float3 albedo = WhiteFurnace ? float3(1.0, 1.0, 1.0) : InstanceData[info.instanceID].baseColor.xyz * texColor;
+        // 6c: glTF base color = factor × texture (sRGB view, so already linear); a missing texture counts as 1.
         float3 emission = WhiteFurnace ? float3(0.0, 0.0, 0.0) : InstanceData[info.instanceID].emission.xyz;
-        float metallic = InstanceData[info.instanceID].metallic;
-        float roughness = InstanceData[info.instanceID].roughness;
+        float metallic = InstanceData[info.instanceID].metallic * metallicRough.y;
+        float roughness = InstanceData[info.instanceID].roughness * metallicRough.x;
+        // 6c: glTF metal-rough texture: g = roughness, b = metallic; every BSDF call below uses these two locals.
         // S0 1b: glTF emission = factor × strength × texture(uv); only with a texture (the null view reads 0).
-        emission = InstanceData[info.instanceID].hasEmissiveTexture ? emission * MaterialTextures[NonUniformResourceIndex(info.instanceID * PtTextureSlots + TextureSlotEmissive)].SampleLevel(LinearWrapSampler, TriangleUV(info.instanceID, info.primitiveIndex, info.barycentrics), 0).xyz : emission;
+        emission = InstanceData[info.instanceID].hasEmissiveTexture ? emission * MaterialTextures[NonUniformResourceIndex(info.instanceID * PtTextureSlots + TextureSlotEmissive)].SampleLevel(LinearWrapSampler, triangleUv, 0).xyz : emission;
         if (info.hit == true)
         {
             SurfaceHit surface = GetSurfaceHit(ray, info);
@@ -203,7 +208,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                 float cosSurface = dot(surface.shadingNormal, direction);
                 if (cosSurface > 0 && cosLight > 0 && IsVisible(OffsetRay(surface.position, surface.geometricNormal), lightSample.position))
                 {
-                    float3 f = EvalBsdf(albedo, InstanceData[info.instanceID].metallic, InstanceData[info.instanceID].roughness, surface.shadingNormal, -ray.Direction, direction);
+                    float3 f = EvalBsdf(albedo, metallic, roughness, surface.shadingNormal, -ray.Direction, direction);
                     float neeBsdfPdf = PdfBsdf(albedo, metallic, roughness, surface.shadingNormal, -ray.Direction, direction);
                     float lightPdf = (sqLength * lightSample.pdfArea) / cosLight;
                     float powerHeuristicWeight = PowerHeuristic(lightPdf, neeBsdfPdf);
@@ -220,7 +225,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                 float cosSurface = dot(surface.shadingNormal, envSample.direction);
                 if (validPdf && cosSurface > 0 && IsVisibleDirection(OffsetRay(surface.position, surface.geometricNormal), envSample.direction))
                 {
-                    float3 f = EvalBsdf(albedo, InstanceData[info.instanceID].metallic, InstanceData[info.instanceID].roughness, surface.shadingNormal, -ray.Direction, envSample.direction);
+                    float3 f = EvalBsdf(albedo, metallic, roughness, surface.shadingNormal, -ray.Direction, envSample.direction);
                     float3 L = EnvironmentRadiance(envSample.direction);
                     float3 skyEstimate = f * L * cosSurface / envSample.pdf;
                     float neeBsdfPdf = PdfBsdf(albedo, metallic, roughness, surface.shadingNormal, -ray.Direction, envSample.direction);
@@ -237,7 +242,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                 float cosSurface = dot(surface.shadingNormal, sunSample.direction);
                 if (validPdf && cosSurface > 0 && IsVisibleDirection(OffsetRay(surface.position, surface.geometricNormal), sunSample.direction))
                 {
-                    float3 f = EvalBsdf(albedo, InstanceData[info.instanceID].metallic, InstanceData[info.instanceID].roughness, surface.shadingNormal, -ray.Direction, sunSample.direction);
+                    float3 f = EvalBsdf(albedo, metallic, roughness, surface.shadingNormal, -ray.Direction, sunSample.direction);
                     float3 L = transmittedSun;
                     float3 sunEstimate = f * L * cosSurface / sunSample.pdf;
                     float neeBsdfPdf = PdfBsdf(albedo, metallic, roughness, surface.shadingNormal, -ray.Direction, sunSample.direction);
@@ -262,7 +267,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                     if (cosLight > 0.0 && IsVisible(OffsetRay(surface.position, surface.geometricNormal), pointLight.position))
                     {
                         float3 lightRadiance = pointLight.intensity * cosLight / dSq;
-                        float3 f = EvalBsdf(albedo, InstanceData[info.instanceID].metallic, InstanceData[info.instanceID].roughness, surface.shadingNormal, -ray.Direction, dirToLight);
+                        float3 f = EvalBsdf(albedo, metallic, roughness, surface.shadingNormal, -ray.Direction, dirToLight);
                         radiance += throughput * f * lightRadiance;
                     }
                 }
@@ -274,16 +279,22 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
         	// Off the triangle along the geometric normal; the light's direction around the smooth shading normal.
             
         	ray.Origin = OffsetRay(surface.position, surface.geometricNormal);
-            ray.Direction = SampleBsdf(albedo, instanceInfo.metallic, instanceInfo.roughness, surface.shadingNormal, wo, rng);
+            ray.Direction = SampleBsdf(albedo, metallic, roughness, surface.shadingNormal, wo, rng);
             ray.TMin = 0.0;
             ray.TMax = 1e30;
             
-            float3 f = EvalBsdf(albedo, instanceInfo.metallic, instanceInfo.roughness, surface.shadingNormal, wo, ray.Direction);
-            float pdf = PdfBsdf(albedo, instanceInfo.metallic, instanceInfo.roughness, surface.shadingNormal, wo, ray.Direction);
+            float3 f = EvalBsdf(albedo, metallic, roughness, surface.shadingNormal, wo, ray.Direction);
+            float pdf = PdfBsdf(albedo, metallic, roughness, surface.shadingNormal, wo, ray.Direction);
         	
         	// Remembered for the next hit: if this ray finds a lamp, its MIS weight needs this pdf.
             float cosNewSurface = dot(surface.shadingNormal, ray.Direction);
             if (pdf <= 0 || cosNewSurface <= 0)
+            {
+                break;
+            }
+            // 6c D2: above the shading normal but below the real triangle = a leak into the object: end the path.
+            // (NEE needs no such check: its shadow ray would hit this triangle itself.)
+            if (dot(ray.Direction, surface.geometricNormal) <= 0.0)
             {
                 break;
             }

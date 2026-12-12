@@ -28,14 +28,20 @@ struct InstanceInfo
     uint hasEmissiveTexture; // S0 1b: 1 = MaterialTextures holds its emissive texture (slot TextureSlotEmissive)
     float metallic;          // M3 6a: glTF metallicFactor (0 = dielectric, 1 = metal)
     float roughness;         // M3 6a: glTF roughnessFactor (the slider, NOT yet GGX's alpha = roughness²)
-    uint padding;
+    uint hasBaseColorTexture;         // M3 6c: 1 = slot TextureSlotBaseColor holds its base color texture
+    uint hasMetallicRoughnessTexture; // M3 6c: 1 = slot TextureSlotMetallicRoughness holds its metal-rough texture
+    uint hasNormalTexture;            // M3 6c: 1 = slot TextureSlotNormal holds its normal map
+    uint2 padding;
 };
 StructuredBuffer<InstanceInfo> InstanceData : register(t2);
 
 // S0 1b: slot s of instance i = MaterialTextures[i * PtTextureSlots + s] (NonUniformResourceIndex; null view = 0).
-// sRGB textures read as linear. Same layout as g_ptTextureSlots in ocean_scene.cpp; step 6 adds slots here.
-static const uint PtTextureSlots = 1;
+// sRGB textures read as linear. Same layout as g_ptTextureSlots in ocean_scene.cpp.
+static const uint PtTextureSlots = 4;
 static const uint TextureSlotEmissive = 0;
+static const uint TextureSlotBaseColor = 1;         // M3 6c: rgb = base color (sRGB file, the view decodes it to linear)
+static const uint TextureSlotMetallicRoughness = 2; // M3 6c: linear; g = roughness, b = metallic (glTF)
+static const uint TextureSlotNormal = 3;            // M3 6c: linear; rgb = tangent-space normal stored as 0…1
 Texture2D<float4> MaterialTextures[MaxRtInstances * PtTextureSlots] : register(t0, space3);
 SamplerState LinearWrapSampler : register(s1); // glTF's default: uvs outside 0…1 repeat
 
@@ -203,6 +209,25 @@ float2 TriangleUV(uint instanceID, uint primitiveIndex, float2 barycentrics)
     return coords;
 }
 
+// M3 6c: the smooth world normal (HitWorldNormal, unflipped) tilted by the normal map; unit, world space.
+// Vertex layout: tangent at byte 24, bitangent at byte 36.
+float3 NormalMappedNormal(HitInfo info, float3 normal)
+{
+    uint3 indices = LoadTriangleIndices(info.instanceID, info.primitiveIndex);
+    uint stride = InstanceData[info.instanceID].vertexStride;
+    float b0 = info.barycentrics.x;
+    float b1 = info.barycentrics.y;
+    float b2 = 1.0 - b0 - b1;
+    ByteAddressBuffer vertices = InstanceVertices[NonUniformResourceIndex(info.instanceID)];
+    float3 tangent = b2 * asfloat(vertices.Load3(indices.x * stride + 24)) + b0 * asfloat(vertices.Load3(indices.y * stride + 24)) + b1 * asfloat(vertices.Load3(indices.z * stride + 24));
+    float3 bitangent = b2 * asfloat(vertices.Load3(indices.x * stride + 36)) + b0 * asfloat(vertices.Load3(indices.y * stride + 36)) + b1 * asfloat(vertices.Load3(indices.z * stride + 36));
+    tangent = normalize(mul((float3x3) info.objectToWorld, tangent));
+    bitangent = normalize(mul((float3x3) info.objectToWorld, bitangent));
+    const float2 uv = TriangleUV(info.instanceID, info.primitiveIndex, info.barycentrics);
+    const float3 n = MaterialTextures[NonUniformResourceIndex(info.instanceID * PtTextureSlots + TextureSlotNormal)].SampleLevel(LinearWrapSampler, uv, 0).xyz * 2.0 - 1.0;
+    return normalize(n.x * tangent + n.y * bitangent + n.z * normal);
+}
+
 // What a ray that leaves the scene sees = the light arriving from the sky in that direction.
 // Mip 0 via SampleLevel: Sample() would pick a mip from neighbouring pixels, which mean nothing to a path tracer's
 // rays (it averages over directions itself).
@@ -294,12 +319,21 @@ SurfaceHit GetSurfaceHit(RayDesc ray, HitInfo info)
         geometricNormal = -geometricNormal; // we hit the back side: face the ray
     }
 
-    float3 shadingNormal = HitWorldNormal(info);
-    if (dot(shadingNormal, geometricNormal) < 0.0)
+    // M3 6c: the map tilts the smooth normal; both flip together (the smooth one decides the side), so the tilt stays
+    // the same seen from either side.
+    float3 smoothNormal = HitWorldNormal(info);
+    float3 shadingNormal = InstanceData[info.instanceID].hasNormalTexture != 0 ? NormalMappedNormal(info, smoothNormal) : smoothNormal;
+    if (dot(smoothNormal, geometricNormal) < 0.0)
     {
+        smoothNormal = -smoothNormal;
         shadingNormal = -shadingNormal;
     }
 
+    // 6c D1: the eye (wo = -ray.Direction) on or below the mapped normal would make the BSDF return 0: use the smooth one.
+    if (dot(-ray.Direction, shadingNormal) <= 0.0)
+    {
+        shadingNormal = smoothNormal;
+    }
     surface.geometricNormal = geometricNormal;
     surface.shadingNormal = shadingNormal;
     return surface;

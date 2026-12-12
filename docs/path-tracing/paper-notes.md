@@ -161,6 +161,18 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
   0.0005 in 5 cases (plastic / gold, r 0.1–1.0, θo 0–70°); a sharp lobe needs a fine integration grid (a coarse one
   read 0.857 for r 0.1). This is M3-ref (a) done in Python. (same entry)
 
+### M3 step 6c (material textures + normal maps)
+- Raster vs PT on the Damaged Helmet under one HDR sky: the raster looks bluer and flatter. Its irradiance map lets
+  the whole sky reach every point (only baked AO); the PT traces the helmet blocking its own sky. A figure pair for
+  "what a path tracer adds over IBL". (2026-12-12, build log "M3 step 6c DONE")
+- Shading-normal energy gain: in the white furnace 0.25 % of the helmet's pixels are brighter than the sky (max 205
+  vs 180 of 255), only on panel seams, and almost as many with the normal map off (4,545 vs 4,714). So smooth vertex
+  normals at sharp edges cause it, not normal mapping (Veach 1997 ch. 5 on shading normals). Candidate fix later.
+- The leak guard (D2: end a bounce below the geometric normal) is 2–4 % faster and changes nothing visible: helmet
+  ~360 vs ~345 spp/s, Sponza atrium 18.7 vs 18.3 (wide) and 18.3 vs 17.9 (grazing view), images within 0.1–0.6 of 255.
+- Decision: base color = factor × texture (glTF §3.9.2, MTL), where EV's raster replaces the factor; Sponza's
+  Kd 0.588 then darkens its walls in the PT, by spec.
+
 ### GI track research
 - Surfel radiance cascades: no paper exists; only SRC-DGI (BUAS student project 2025, Vulkan/Slang) → candidate C3.
   (2026-12-01, "GI track: surfel radiance cascades researched")
@@ -284,6 +296,7 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
 | `Resources/Screenshots/PathTracing/S10/s10_6a_gold_metal_r02_r07_nee_{on,off}_90s`, `s10_6a_red_plastic_r05_r10`, `s10_6a_white_furnace_box` (laptop) | First GGX surfaces: gold metal at roughness 0.2 / 0.7, red plastic at 0.5 / 1.0, cosine-sampled (sparkly glossy lobe before 6b); NEE on vs off within ~1.5 % (build log 2026-12-11 "M3 step 6a DONE") | M3 6a |
 | `Resources/Screenshots/PathTracing/S10/s10_6b_gold_metal_r02_r07_nee_{on,off}_90s`, `s10_6b_white_furnace_box`, `s10_6b_red_plastic_r05_r10` (laptop; scene `scenes/checks/check_ggx_gold.evscene`) | The same scenes with VNDF + lobe sampling: the sparkle gone at equal time, furnace smooth; pairs with the 6a files as before/after (build log 2026-12-11 "M3 step 6b DONE") | M3 6b |
 | `Resources/Screenshots/PathTracing/Showcase/atrium_v1_evening_lamp` (~100 s), `atrium_v1_noon_sun_30s`, `atrium_v1b_evening_watch_mirror` (+ watch + mirror sphere, 213 instances) (laptop; scene `scenes/showcase/atrium.evscene`, settings in its README) | First showcase: Sponza + plinth with chess, globe, helmet; evening = the Walter area emitter as key light + skylight, noon = sun down the courtyard; all grey before 6c (build log 2026-12-11 "Showcase: the atrium scene") | after M3 6b |
+| `Resources/Screenshots/PathTracing/S11/s11_6c_helmet_hdr_pt_36000spp` / `s11_6c_helmet_hdr_raster`, `s11_6c_helmet_white_furnace_40s` + `_furnace_above_sky_mask`, `s11_6c_atrium_{wide_night_90s,side_night_160s,chess_closeup_160s,helmet_front_160s,watch_helmet_mirror_160s}` (laptop; scenes `check_helmet`, `atrium`, night 00:30) | Textures + normal maps: raster vs PT helmet, the furnace with the shading-normal pixels marked, the atrium in color for the first time (build log 2026-12-12 "M3 step 6c DONE") | M3 6c |
 | `Resources/Screenshots/PathTracing/PointLights/cornell_point_I0.05_d0.25`, `_I0.2_d0.5` | Inverse square: same I/d² → same spot centre (136 vs 140 /255), the far light spreads wider (build log 2026-12-06 5d-3) | M3 5d-3 |
 
 Tip for later figures: save the `.evscene` + seed next to each screenshot (or the EXR dump from M7 on), so the

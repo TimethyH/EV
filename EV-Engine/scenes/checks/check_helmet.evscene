@@ -1,0 +1,57 @@
+{
+  "applicationScenes": [],
+  "builtInObjects": [],
+  "camera": {
+    "fov": 45.0,
+    "position": [
+      0.0,
+      0.0,
+      -4.2
+    ],
+    "rotation": [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  },
+  "environment": "assets/sky4k.hdr",
+  "format": "EV Scene",
+  "materials": [],
+  "models": [
+    "assets/damaged_helmet/DamagedHelmet.gltf"
+  ],
+  "objects": [
+    {
+      "name": "Damaged Helmet",
+      "root": {
+        "meshes": [
+          {
+            "mesh": 0,
+            "model": 0
+          }
+        ],
+        "name": "node_damagedHelmet_-6514",
+        "transform": [
+          0.9063078,
+          0.0,
+          -0.4226183,
+          0.0,
+          -0.4226183,
+          0.0,
+          -0.9063078,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    }
+  ],
+  "version": 1
+}

@@ -111,7 +111,12 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   showcase scene, first version** (2026-12-11, Claude, uncommitted): `scenes/showcase/atrium.evscene` + README +
   `plinth.obj`; `.gitignore` now keeps `scenes/**/*.obj` and ignores `.assbin` (build log "Showcase: the atrium
   scene"). With it: PT instance limit 256 (`g_maxRtInstances` / `MaxRtInstances`, a TLAS cap + panel line) and
-  CBV/SRV/UAV dynamic descriptor pages of 4096 (`command_list.cpp`). **Next: 6c** (textures + normal maps). **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
+  CBV/SRV/UAV dynamic descriptor pages of 4096 (`command_list.cpp`). Pushed 29c33c5. **M3 step 6c issued**
+  (2026-12-11 night, uncommitted, needs a VS build of OceanRenderer): 4 PT texture slots + has*Texture flags (C++),
+  blanks A/B in `path_tracer.hlsl`, C `NormalMappedNormal` + D1 in `pt_common.hlsli`, D2 in the bounce; board S11
+  under the M3 hub; `scenes/checks/check_helmet.evscene` (build log "M3 step 6c issued"). **M3 step 6c done**
+  (2026-12-12, pushed with the 6c plumbing): A–D passed review; UseNee A/B, white furnace (note: smooth-normal edges), 0 NaN, D2
+  2–4 % faster (build log "M3 step 6c DONE"). Next: the glass step. **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
   a brute-force MC of EV's air (build log "SKY-6b"; Mitsuba venv deleted); GPU spot check passed (panorama texels =
   the port within 0.3 %). **SKY-6 done = SKY done.** FOG skipped again (ask when M3 ends). Next: back to M3, S0
   task 1.
