@@ -1,6 +1,7 @@
 // M3 step 6: the surface BSDF of the path tracer = glTF's metal-roughness model: a GGX microfacet specular lobe on
 // top of a Lambert diffuse lobe (glTF 2.0 spec, Appendix B "BRDF Implementation").
 // 6a: EvalBsdf = f(ωo, ωi). 6b: SampleBsdf picks ωi (a lobe, then VNDF for the specular one), PdfBsdf = its pdf.
+// 6d: smooth glass (KHR_materials_transmission + _ior), a separate delta BSDF at the end of this file.
 // Conventions in this file: n = the shading normal, ωo = towards where the light goes (the camera side, = −ray
 // direction), ωi = towards where the light comes from; all unit vectors, all pointing AWAY from the surface.
 // α (alpha) = roughness², glTF's convention (pbrt-v4 uses its own mapping; EV's raster pixel.hlsl squares it too).
@@ -164,6 +165,88 @@ float3 SampleBsdf(float3 baseColor, float metallic, float roughness, float3 n, f
 	{
 		return CosineSampleHemisphere(n, rng);
 	}
+}
+
+// ---- 6d: smooth glass (a delta BSDF) ------------------------------------------------------------------------------
+// Reflect a share F, refract the rest (Snell); a delta lobe, so it is only sampled (no pdf, no NEE).
+// eta = η_t / η_i = far side ÷ ωo's side (entering glass 1.5, leaving ≈ 0.667). The cos into FresnelDielectric is
+// clamped (the smooth n can dip below ωo at a silhouette); RefractDirection needs no clamp (its split is exact).
+// Source: pbrt-v4 src/pbrt/util/scattering.h (FrDielectric, Refract), src/pbrt/bxdfs.cpp (DielectricBxDF::Sample_f).
+
+struct GlassSample
+{
+    float3 direction; // ωi, unit, world
+    float3 weight;    // f · |cos| / pdf of this choice: multiply the throughput with it
+    bool refracted;   // true = transmitted (far side), false = reflected (ωo's side)
+};
+
+// The exact unpolarized Fresnel reflectance: mean of r∥² and r⊥²; total internal reflection = 1.
+float FresnelDielectric(float cosThetaI, float eta)
+{
+	// squared values
+    float sinThetaI2 = 1.0 - cosThetaI * cosThetaI;
+	float sinThetaT2 = sinThetaI2 / (eta * eta);
+    if (sinThetaT2 >= 1.0)
+    {
+        return 1.0;
+    }
+    float cosThetaT = sqrt(1.0 - sinThetaT2);
+    float rParallel = (eta * cosThetaI - cosThetaT) / (eta * cosThetaI + cosThetaT);
+    float rPerpendicular = (cosThetaI - eta * cosThetaT) / (cosThetaI + eta * cosThetaT);
+
+    float F = (rParallel * rParallel + rPerpendicular * rPerpendicular) * 0.5;
+    return F;
+}
+
+// Snell's law as a vector: the surface part of ωo flips and scales by 1/eta, the normal part becomes −cosθt n.
+// false on total internal reflection. Same as HLSL refract(-wo, n, 1.0 / eta).
+bool RefractDirection(float3 wo, float3 n, float eta, out float3 wi)
+{
+    float cosThetaI = dot(wo, n);
+    float3 up = cosThetaI * n;
+    float3 xLength = wo - up; // sin ThetaI scaled
+    float3 xTLength = -xLength / eta; // sin ThetaT
+    if (dot(xTLength, xTLength) >= 1.0)
+    {
+        wi = float3(0.0, 0.0, 0.0);
+        return false;
+    }
+    float3 nT = -sqrt(1.0 - dot(xTLength, xTLength)) * n;
+
+
+    wi = xTLength + nT;
+    return true;
+}
+
+// One choice per hit: reflect with chance F (weight 1) or refract (weight 1/eta², radiance mode); a refraction that
+// fails by rounding falls back to the mirror.
+GlassSample SampleSmoothGlass(float3 n, float3 wo, bool entering, float ior, inout uint rng)
+{
+    GlassSample result;
+
+    float eta = entering ? ior : 1.0 / ior;
+    float F = FresnelDielectric(clamp(dot(wo, n), 0.0, 1.0), eta);
+    float3 wi = float3(0.0, 0.0, 0.0);
+	if (RandomFloat(rng) < F)
+    {
+	    // reflect
+    }
+	else
+	{
+        if (RefractDirection(wo, n, eta, wi))
+        {
+            float w = 1.0 / (eta * eta);
+            result.direction = wi;
+            result.weight = float3(w, w, w);
+            result.refracted = true;
+            return result;
+        }
+    }
+    result.
+        direction = reflect(-wo, n);
+    result.weight = float3(1.0, 1.0, 1.0);
+    result.refracted = false;
+    return result;
 }
 
 #endif

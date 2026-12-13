@@ -152,6 +152,16 @@ void Material::SetIndexOfRefraction(float indexOfRefraction)
     m_materialProperties->indexOfRefraction = indexOfRefraction;
 }
 
+float Material::GetTransmission() const
+{
+    return m_materialProperties->transmission;
+}
+
+void Material::SetTransmission(float transmission)
+{
+    m_materialProperties->transmission = transmission;
+}
+
 float Material::GetBumpIntensity() const
 {
     return m_materialProperties->bumpIntensity;

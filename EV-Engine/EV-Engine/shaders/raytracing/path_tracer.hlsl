@@ -10,7 +10,7 @@
 // Every surface is glTF metal-roughness (GGX + Lambert, pt_bsdf.hlsli) with its instance's base color + emission;
 // lights = the sky, the sun disk, emissive surfaces and point lights.
 // Hot reload: edit and save.
-static const uint MaxBounces = 8; // path length cap (Russian roulette comes in step 7)
+static const uint MaxBounces = 16; // path length cap (16 since 6d: glass paths are long; Russian roulette in step 7)
 
 // Step 3c: the white furnace test. On = every surface reflects ALL light (albedo 1) and the sky is the same in every
 // direction (FurnaceSky). Then every pixel must converge to exactly FurnaceSky: the helmet disappears. Anything still
@@ -107,7 +107,8 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
     float3 radiance = float3(0.0, 0.0, 0.0); // light gathered along the path so far
     float3 throughput = float3(1.0, 1.0, 1.0); // how much of light found further along still reaches the camera
     float bsdfPdf = 1.0; // PdfBsdf of the direction the ray left the previous surface with (MIS at a lamp hit)
-    // Follow the path backwards from the camera. A miss = the sky lights it (weighted by what the bounces let through);
+    bool fromGlass = false; // the last bounce was a delta glass lobe (no NEE ran there: MIS weight 1 at the next light)
+	// Follow the path backwards from the camera. A miss = the sky lights it (weighted by what the bounces let through);
     // a hit = the GGX + Lambert BSDF (pt_bsdf.hlsli), sampled by SampleBsdf. Paths that don't escape within
     // MaxBounces add nothing (slightly too dark; Russian roulette in step 7).
     // SKY-4b: the sun as the scene receives it, for all three places that add sunlight (pdfs unchanged: T dims the
@@ -119,9 +120,9 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
         if (info.hit == false)
         {
             // MIS (5c-2): env NEE at the last hit already added its share of this sky direction, so a bounce ray gets
-            // the other share. Weight 1 when no env NEE ran before it: the camera ray, or env NEE off (= NOT the env
-            // NEE block's condition, De Morgan: !(UseEnvNee && !SkyOff) = !UseEnvNee || SkyOff).
-            if (bounce == 0 || !UseEnvNee || SkyOff)
+            // the other share. Weight 1 when no env NEE ran before it: the camera ray, env NEE off (= NOT the env
+            // NEE block's condition, De Morgan: !(UseEnvNee && !SkyOff) = !UseEnvNee || SkyOff), or after glass (6d).
+            if (bounce == 0 || !UseEnvNee || SkyOff || fromGlass)
             {
                 radiance += throughput * EnvironmentRadiance(ray.Direction);
             }
@@ -136,7 +137,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
             float cosSun = dot(ray.Direction, SunDirection);
             if (cosSun >= SunCosThetaMax && !SkyOff && !WhiteFurnace)
             {
-                if (bounce == 0 || !UseSunNee)
+                if (bounce == 0 || !UseSunNee || fromGlass)
                 {
                     radiance += throughput * transmittedSun;
                 }
@@ -152,7 +153,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
         }
         float2 triangleUv = TriangleUV(info.instanceID, info.primitiveIndex, info.barycentrics);
         float3 texColor = InstanceData[info.instanceID].hasBaseColorTexture ? MaterialTextures[NonUniformResourceIndex(info.instanceID * PtTextureSlots + TextureSlotBaseColor)].SampleLevel(LinearWrapSampler, triangleUv, 0).rgb : float3(1.0, 1.0, 1.0);
-        float2 metallicRough = InstanceData[info.instanceID].hasMetallicRoughnessTexture ? MaterialTextures[NonUniformResourceIndex(info.instanceID * PtTextureSlots + TextureSlotMetallicRoughness)].SampleLevel(LinearWrapSampler, triangleUv, 0).gb:float2(1.0, 1.0);
+        float2 metallicRough = InstanceData[info.instanceID].hasMetallicRoughnessTexture ? MaterialTextures[NonUniformResourceIndex(info.instanceID * PtTextureSlots + TextureSlotMetallicRoughness)].SampleLevel(LinearWrapSampler, triangleUv, 0).gb : float2(1.0, 1.0);
         float3 albedo = WhiteFurnace ? float3(1.0, 1.0, 1.0) : InstanceData[info.instanceID].baseColor.xyz * texColor;
         // 6c: glTF base color = factor × texture (sRGB view, so already linear); a missing texture counts as 1.
         float3 emission = WhiteFurnace ? float3(0.0, 0.0, 0.0) : InstanceData[info.instanceID].emission.xyz;
@@ -175,7 +176,7 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                 if (UseNee)
                 {
                     float weight = 1;
-                    if (bounce > 0)
+                    if (bounce > 0 && !fromGlass)
                     {
                         // light pdf = how likely NEE would have picked THIS point, per solid angle (t = distance)
                         float pdfArea = EmissivePdfArea(info.instanceID, info.primitiveIndex);
@@ -191,6 +192,28 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                 }
             }
             
+            // 6d: glTF transmission t = a coin per hit: glass with chance t, else the opaque BSDF below (unbiased mix).
+            const bool glassLobe = RandomFloat(rng) < InstanceData[info.instanceID].transmission;
+
+            // 6d: the glass bounce (a delta lobe: no NEE, no pdf, throughput × the sample's weight only). side = +1
+            // reflect / −1 refract: the new direction must be on that side of the real triangle, the next ray starts there.
+            if (glassLobe)
+            {
+                GlassSample glassSample = SampleSmoothGlass(surface.shadingNormal, -ray.Direction, surface.frontFace, InstanceData[info.instanceID].ior, rng);
+                float side = glassSample.refracted ? -1.0 : 1.0;
+                if (side * dot(glassSample.direction, surface.geometricNormal) <= 0.0)
+                {
+                    break;
+                }
+                ray.Origin = OffsetRay(surface.position, side * surface.geometricNormal);
+                ray.Direction = glassSample.direction;
+                ray.TMin = 0.0;
+                ray.TMax = 1e30;
+                throughput *= glassSample.weight;
+                fromGlass = true;
+                continue;
+            }
+
             // NEE: one light point per hit. f = albedo/π of THIS surface, so it uses the throughput before the albedo
             // multiply below; cosLight / d² turns the area pdf into a solid-angle one. cosLight ≤ 0 = behind the light.
             // × the MIS weight: NEE's share of this path (neeBsdfPdf = PdfBsdf of the direction to the light).
@@ -272,13 +295,14 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                     }
                 }
             }
+            
             // Bounce (6b): pick ωi with the BSDF's own shape (SampleBsdf), weight f·cos/pdf with pdf = PdfBsdf; a pick
             // below the surface (pdf or cos 0) ends the path. bsdfPdf keeps the pdf for the next hit's MIS weight.
-        	float3 wo = -ray.Direction;
+            float3 wo = -ray.Direction;
             const InstanceInfo instanceInfo = InstanceData[info.instanceID];
         	// Off the triangle along the geometric normal; the light's direction around the smooth shading normal.
             
-        	ray.Origin = OffsetRay(surface.position, surface.geometricNormal);
+            ray.Origin = OffsetRay(surface.position, surface.geometricNormal);
             ray.Direction = SampleBsdf(albedo, metallic, roughness, surface.shadingNormal, wo, rng);
             ray.TMin = 0.0;
             ray.TMax = 1e30;
@@ -300,9 +324,8 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
             }
             bsdfPdf = pdf;
             throughput = throughput * f * cosNewSurface / bsdfPdf;
+            fromGlass = false;
         }
-        
-
     }
     
     

@@ -112,6 +112,9 @@ namespace EV
         // constant buffer may be bigger than what the shader declares, so the raster shaders keep working unchanged.
         float    emissiveStrength = 1.0f; // glTF KHR_materials_emissive_strength: emitted light = emissive × this
         uint32_t doubleSided = 0;         // glTF material.doubleSided: 1 = an emitter shines from both sides
+        // M3 6d: glTF KHR_materials_transmission (0 = opaque, 1 = all light that isn't reflected goes through). Also at
+        // the end, for the same reason. The IOR (KHR_materials_ior) uses indexOfRefraction above.
+        float    transmission = 0.0f;
     };
     // clang-format on
 
@@ -168,6 +171,10 @@ namespace EV
 
         float GetIndexOfRefraction() const;
         void  SetIndexOfRefraction(float indexOfRefraction);
+
+        // M3 6d: glTF transmission factor (0 … 1), read by the path tracer's glass.
+        float GetTransmission() const;
+        void  SetTransmission(float transmission);
 
         const void SetMetallic(float metallic);
         const void SetRoughness(float roughness);

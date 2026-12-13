@@ -173,6 +173,17 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
 - Decision: base color = factor × texture (glTF §3.9.2, MTL), where EV's raster replaces the factor; Sponza's
   Kd 0.588 then darkens its walls in the PT, by spec.
 
+### M3 glass step, round 6d (smooth glass + delta lobes)
+- The developer's Fresnel/refract/sampler match independent formulas to ~1e-14 (Python port, 100k random cases);
+  a closed glass ball returns exactly 1 in a CPU furnace (the 1/η² and η² weights cancel per enter/exit pair).
+- GPU furnace: the glass balls are ~2/255 darker than their surroundings at MaxBounces 16 and vanish at 64. Glass
+  makes paths longer, so a fixed bounce cap loses energy first through glass: a measured argument for Russian roulette
+  (step 7). UseNee on = off within 0.1/255 incl. the caustics, so the delta-lobe MIS rule (weight 1 after a specular
+  bounce, flag reset at the next opaque bounce) is unbiased.
+- Limitation: caustics behind glass come only from bounce rays (NEE is blocked; point lights never cast them), so
+  they converge slowly under small lights. MNEE (Hanika et al. 2015) planned as an optional milestone; the biased
+  "transparent shadows" shortcut was considered and rejected (it breaks the UseNee A/B equality). (2026-12-13)
+
 ### GI track research
 - Surfel radiance cascades: no paper exists; only SRC-DGI (BUAS student project 2025, Vulkan/Slang) → candidate C3.
   (2026-12-01, "GI track: surfel radiance cascades researched")
@@ -297,6 +308,8 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
 | `Resources/Screenshots/PathTracing/S10/s10_6b_gold_metal_r02_r07_nee_{on,off}_90s`, `s10_6b_white_furnace_box`, `s10_6b_red_plastic_r05_r10` (laptop; scene `scenes/checks/check_ggx_gold.evscene`) | The same scenes with VNDF + lobe sampling: the sparkle gone at equal time, furnace smooth; pairs with the 6a files as before/after (build log 2026-12-11 "M3 step 6b DONE") | M3 6b |
 | `Resources/Screenshots/PathTracing/Showcase/atrium_v1_evening_lamp` (~100 s), `atrium_v1_noon_sun_30s`, `atrium_v1b_evening_watch_mirror` (+ watch + mirror sphere, 213 instances) (laptop; scene `scenes/showcase/atrium.evscene`, settings in its README) | First showcase: Sponza + plinth with chess, globe, helmet; evening = the Walter area emitter as key light + skylight, noon = sun down the courtyard; all grey before 6c (build log 2026-12-11 "Showcase: the atrium scene") | after M3 6b |
 | `Resources/Screenshots/PathTracing/S11/s11_6c_helmet_hdr_pt_36000spp` / `s11_6c_helmet_hdr_raster`, `s11_6c_helmet_white_furnace_40s` + `_furnace_above_sky_mask`, `s11_6c_atrium_{wide_night_90s,side_night_160s,chess_closeup_160s,helmet_front_160s,watch_helmet_mirror_160s}` (laptop; scenes `check_helmet`, `atrium`, night 00:30) | Textures + normal maps: raster vs PT helmet, the furnace with the shading-normal pixels marked, the atrium in color for the first time (build log 2026-12-12 "M3 step 6c DONE") | M3 6c |
+| `Resources/Screenshots/PathTracing/S12/s12_6d_before_opaque_spheres_10k`, `s12_6d_glass_cornell_nee_on_14k` / `_nee_off_17k`, `s12_6d_furnace_16_bounces` / `_64_bounces` (laptop; scene `scenes/checks/check_glass_cornell.evscene`, night, Follow PC clock off) | Smooth glass: opaque vs glass spheres with caustics; UseNee A/B equal within 0.1/255 incl. the caustics; the furnace ball vanishes only once MaxBounces is high enough (glass paths are long: an argument for RR) (build log 2026-12-13 "6d verified by Claude") | M3 6d |
+| `Resources/Screenshots/PathTracing/S12/s12_6d_chess_pawn_row_sunset_2015`, `_closeup_sunset_2015`, `_closeup_golden_1915` (laptop; scene `scenes/checks/check_sky_chess.evscene`, settings in the checks README) | Showcase: glass pawn heads under a golden-hour physical sky, the sunset refracted upside down, sun caustics on the board (still noisy: a figure for the MNEE limitation) | M3 6d |
 | `Resources/Screenshots/PathTracing/PointLights/cornell_point_I0.05_d0.25`, `_I0.2_d0.5` | Inverse square: same I/d² → same spot centre (136 vs 140 /255), the far light spreads wider (build log 2026-12-06 5d-3) | M3 5d-3 |
 
 Tip for later figures: save the `.evscene` + seed next to each screenshot (or the EXR dump from M7 on), so the

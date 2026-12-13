@@ -3288,3 +3288,90 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
 - **Check-in:** S11 had everything needed ("especially the 3d visualizations"); 5 blanks fine because normal mapping
   was known from the raster; one review point per message keeps it readable ("a big wall of text makes me want to
   skim"). No format change (teaching profile v1.20).
+
+### M3 glass step, round 6d issued: smooth glass + delta lobes (2026-12-12, laptop)
+- **Decisions (developer):** the glass step in 3 rounds: 6d smooth glass + delta lobes, 6e tint (Beer–Lambert),
+  6f rough glass (Walter 2007). M3-ref skipped again: Claude ports the sampler to Python after the review (as in 6b).
+  Optional material extras (anisotropic GGX, sheen, `KHR_materials_specular`, iridescence): ask again at M3's end.
+- **Claude's plumbing** (uncommitted; the developer VS-builds EV-Engine + OceanRenderer): `scene.cpp` `ImportMaterial`
+  IOR read fixed (S0 task 7: `if (material.Get(AI_MATKEY_REFRACTI, …))` lacked `== aiReturn_SUCCESS`, so it stored an
+  uninitialised float when the read FAILED) + `AI_MATKEY_TRANSMISSION_FACTOR`; `MaterialProperties.transmission` at the
+  end (raster cbuffer unchanged) + Get/SetTransmission, `.evscene` key, Material panel sliders Transmission + IOR;
+  `PtInstanceData` / `InstanceInfo` padding became `transmission` + `ior` (still 128 B; IOR outside 1–3 or unset = 1.5,
+  glTF's default); `PtMaterialKey` 72 B. `path_tracer.hlsl`: `MaxBounces` 8 to 16 (until step 7's RR), `glassLobe`
+  coin on transmission before NEE. `pt_bsdf.hlsli`: `struct GlassSample` + empty `FresnelDielectric`,
+  `RefractDirection`, `SampleSmoothGlass`. DXC cs_6_6 + `cl /Zs` clean.
+- **Blanks (one TODO(human) each):** 6d · A `FresnelDielectric` (exact, unpolarized, TIR = 1), B `RefractDirection`
+  (Snell as a vector, false on TIR), C `SampleSmoothGlass` (η from `frontFace`, coin with chance F, weight 1 / 1/η²),
+  D1 the glass bounce (no NEE, offset to the side the ray goes, n_g side check, flag), D2 MIS weight 1 after a delta
+  bounce (sky, sun, lamp hit). References: pbrt-v4 `FrDielectric`, `Refract` (util/scattering.h),
+  `DielectricBxDF::Sample_f` smooth branch (`ft /= Sqr(etap)` in Radiance mode).
+- **Expected numbers** (scratchpad `glass/ref6d.py`): F(1, 1.5) = 0.0400, F(cos 45°, 1.5) = 0.0502, F(cos 45°, 0.667)
+  = 1 (TIR from 41.81°), Brewster 56.31°; refract (0.7071, 0, 0.7071) about +z with η 1.5 = (−0.4714, 0, −0.8819);
+  refract weight 0.444 in, 2.25 out (a closed object: product 1, so a glass ball vanishes in the white furnace).
+- **Board:** S12 topic board 01a26b21-acef-725f-8a59-4a9f5dddc69f (node on the M3 hub at 834,1880; S11 renamed ✓,
+  study route rows S10–S12 added, hub current-step text). Two interactive SVG cards (interface: θ_i / IOR / inside,
+  with the ω split; sphere cross-section: entering / leaving / TIR + offset side, hollow Whitted shell).
+- **Checkpoints:** 1 (after D1) WhittedSpheres.gltf + a `check_ggx_plastic` sphere at Transmission 1 look like glass
+  (solid ball = upside-down lens image, bright rim); 2 (after D2) UseNee on = off with glass. `check_glass.evscene`
+  (Whitted) is made by Claude in EV at the verification (Assimp's OptimizeGraph merges its nodes, so not by hand).
+- **Expected review traps:** η upside down when leaving; TIR missing (NaN from sqrt); the refracted ray's origin on
+  the near side; 1/η² put into a pdf or MIS weight; the flag never reset after an opaque bounce; 6c's D2 check
+  (dot(dir, n_g) ≤ 0 = break) still applied to a refraction.
+
+- **Board catch-up (2026-12-12, laptop):** SKY-6 board got "④ 6b · Mitsuba check (Claude) ✓ PASS" (⑤ ⑥ moved right) + an updated Resume note. New retro topic board **S0-1 · Glowing materials** under the M3 hub (node between S9 and S10; ③/④ 1a + 1b, two interactive cards: lamp sides + barycentric uv with the 1b bugs, S01.1–S01.4 + answer key). Hub: study-route task + journey card up to S12; Roadmap "YOU ARE HERE" = M3 glass step. EV CLAUDE.md "Pending Patroni updates" is empty.
+- **Progress (2026-12-13, laptop): A, B, C and D1 passed review** (walked through step by step; markers are now
+  final comments). Review points, for the ④ mistakes card at the round's end: A missed the TIR check; B squared a
+  float3 per component, left out the sqrt, then put the sqrt bracket around `* n`, used threshold `>= 0.0` and returned a
+  float3, flipped the surface part's sign, mixed the card's formula with its own variables (the line `wi = xTLength +
+  nT;` was given on request); C used `ior / entering` (bool to 0 gives inf), clamped A's output instead of its input,
+  dropped B's bool; D1 needed a concrete breakdown at the side check. Corrections Claude made: the clamp goes only
+  where cos θ_i enters A (in C, `saturate`). B needs none: its split is an exact projection, and a clamp there makes ωi
+  non-unit (checked against pbrt over 100k samples, max diff 3e-14). The 6d header no longer claims dot(n, ωo) ≥ 0.
+  Unused `bool refract` in `SampleSmoothGlass` goes before a push. `.editorconfig` (CRLF) added at the repo root
+  and the sky shaders + `pt_bsdf.hlsli` converted to CRLF (uncommitted, line endings only).
+  **Next: checkpoint 1** (the developer VS-builds, WhittedSpheres: upside-down room in the solid ball; sky/lamps
+  through glass may look dark until D2), **then D2** (the only open marker).
+- **Progress (2026-12-13, later, laptop): checkpoint 1 passed, D2 passed first try on all four spots** (walked
+  through one spot per message): `|| fromGlass` on the sky and the sun weight-1 conditions, `bounce > 0 && !fromGlass`
+  on the lamp-hit MIS (the inverted condition, De Morgan), `fromGlass = false;` next to `bsdfPdf = pdf;` in the opaque
+  bounce. Marker replaced by the final comment; no `TODO(human)` left for 6d. **Checkpoint 2 passed** (developer:
+  UseNee on and off look the same with glass in WhittedSpheres). Own-words why ("only 1 way" = right; added why
+  NEE fails), check-in (context 4/5 after the card fixes, one spot per message good), S12 ④ ticks + mistakes card
+  done.
+- **6d verified by Claude (2026-12-13, laptop), ALL PASS:**
+  - *Python port* of A/B/C (scratchpad `glass6d/check6d.py`): F vs the angle form of the Fresnel equations (Hecht
+    §4.6.2) max 4.6e-14 over 6 IORs × 900 angles; F(0°, 1.5) = 0.0400, F(45°, 1.5) = 0.0502, TIR at 41.81° for 1/1.5;
+    refract over 100k random cases: |ωi| − 1 ≤ 1.1e-15, Snell ≤ 3.4e-14, in-plane, right side, TIR flags all match;
+    reciprocity F(θi, η) = F(θt, 1/η) ≤ 1.7e-10; furnace glass ball (IOR 1.33 / 1.5 / 2.42, 200k paths): exactly 1.0000.
+  - *New check scene* `scenes/checks/check_glass_cornell.evscene` (Cornell box, both spheres glass IOR 1.5; made from
+    check_ggx_plastic; the Whitted `check_glass` stays open). "Follow PC clock" must be OFF for long accumulations:
+    the clock moves the sun and resets the accumulation (seen: 2383 then 1448 spp).
+  - *UseNee A/B* (14,522 vs 17,702 spp, 9 regions incl. both caustics, through-glass, the shadow beside the ball):
+    max difference 0.1/255.
+  - *White furnace*: at MaxBounces 16 the balls are ~2/255 darker than the wall behind (glass paths are longer, so
+    they hit the cap first); at 64 they match it (171.4–171.7 vs 171.4) = the ball vanishes. The box interior stays
+    below the open sky (171 vs 180 at 64, 166 at 16) = the cap on a closed white box; step 7's RR removes it. Left:
+    a 1 px dark ring on the silhouettes (likely the n_g side checks ending paths where smooth normals bend the ray
+    across the real triangle, the same class as 6c's furnace note) and the lamp quad as a thin dark line. Not 6d bugs.
+  - Screenshots `Resources/Screenshots/PathTracing/S12/s12_6d_*` (before = opaque spheres, NEE on/off, furnace 16/64);
+    🖼 Gallery new band "M3 glass step" at y 5480 (text 01a2703d-8fdb, pictures y 5690).
+  Still open: paper-notes; before a push: remove unused `bool refract` in SampleSmoothGlass, comments minimum.
+- **Check scenes + chess pictures (2026-12-13, Claude, developer's request):** `scenes/checks/check_glass.evscene`
+  (Whitted Spheres, the glTF's own camera "Figure7") and `check_sky_chess.evscene` (A Beautiful Game, low camera along
+  the black pawn row), made by dragging the model into an empty scene + Save Scene, then root to the origin and the
+  camera set in the file; README has the settings. Only the 16 pawn heads are glass in that model. Golden-hour
+  pictures (22 June, 20:15 = sun 4.9°, 19:15 = 13.2°): `S12/s12_6d_chess_pawn_row_sunset_2015`,
+  `_closeup_sunset_2015`, `_closeup_golden_1915`, `s12_6d_check_glass_whitted`; Gallery text 01a2704e-b48b next to
+  the 6d row. Seen: the sun caustics through the heads speckle the board (bounce-only; MNEE row), the physical sky is
+  black below the horizon (no ground in the sky model).
+- **Noisy glass shadows (2026-12-13, developer noticed):** the light in a shadow behind glass is a caustic, found
+  only by bounce rays that pass through the glass and land on a small light (NEE's straight shadow ray is blocked;
+  point lights never make caustics), so it converges slowly. Expected for a unidirectional path tracer. Options
+  discussed: transparent shadows (straight shadow ray × (1 − F) per interface; 1/η² cancels for a closed object)
+  = **rejected by the developer, biased** (no bending, breaks UseNee on = off); **MNEE (Hanika et al. 2015) added to
+  plan.md as an optional roadmap row**, asked again at M3's end; for now: continue (6e, 6f, step 7 RR).
+  Later the same day (developer saw the sun-caustic fireflies on the chess board grow while accumulating = rare,
+  huge L S D E samples, unbiased): **path guiding (Müller et al. 2017), path regularization (Kaplanyan & Dachsbacher
+  2013, biased toggle after 6f) and BDPT / light tracing (Veach & Guibas 1994) added as optional rows next to MNEE**,
+  all four asked together at M3's end.

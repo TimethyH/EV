@@ -1,0 +1,353 @@
+{
+  "applicationScenes": [],
+  "builtInObjects": [],
+  "camera": {
+    "fov": 30.0,
+    "position": [
+      0.0,
+      2.8,
+      -8.55
+    ],
+    "rotation": [
+      0.051962363971141935,
+      0.0,
+      0.0,
+      0.9986490438239705
+    ]
+  },
+  "environment": "assets/sky4k.hdr",
+  "format": "EV Scene",
+  "materials": [
+    {
+      "ambient": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "doubleSided": false,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "indexOfRefraction": 1.5,
+      "metallic": 0.0,
+      "opacity": 1.0,
+      "reflectance": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "roughness": 0.0,
+      "specular": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specularPower": 1000.0,
+      "textures": {
+        "Ambient": null,
+        "Bump": null,
+        "Diffuse": null,
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": null,
+        "Normal": null,
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      },
+      "transmission": 1.0
+    },
+    {
+      "ambient": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "doubleSided": false,
+      "emissive": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "emissiveStrength": 120.0,
+      "indexOfRefraction": 0.0,
+      "metallic": 0.0,
+      "opacity": 1.0,
+      "reflectance": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "roughness": 1.0,
+      "specular": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specularPower": 0.0,
+      "textures": {
+        "Ambient": null,
+        "Bump": null,
+        "Diffuse": null,
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": null,
+        "Normal": null,
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      },
+      "transmission": 0.0
+    },
+    {
+      "ambient": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        0.9200000166893005,
+        0.9200000166893005,
+        0.9200000166893005,
+        1.0
+      ],
+      "doubleSided": false,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "indexOfRefraction": 0.0,
+      "metallic": 0.44999998807907104,
+      "opacity": 1.0,
+      "reflectance": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "roughness": 0.0,
+      "specular": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specularPower": 1000.0,
+      "textures": {
+        "Ambient": null,
+        "Bump": null,
+        "Diffuse": null,
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": null,
+        "Normal": null,
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      },
+      "transmission": 0.0
+    },
+    {
+      "ambient": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "doubleSided": false,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "indexOfRefraction": 0.0,
+      "metallic": 0.0,
+      "opacity": 1.0,
+      "reflectance": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "roughness": 1.0,
+      "specular": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specularPower": 0.0,
+      "textures": {
+        "Ambient": null,
+        "Bump": null,
+        "Diffuse": "assets/whitted_spheres/WhittedSpheres_image0.png",
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": null,
+        "Normal": null,
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      },
+      "transmission": 0.0
+    }
+  ],
+  "models": [
+    "assets/whitted_spheres/WhittedSpheres.gltf"
+  ],
+  "objects": [
+    {
+      "name": "WhittedSpheres",
+      "root": {
+        "children": [
+          {
+            "meshes": [
+              {
+                "material": 0,
+                "mesh": 0,
+                "model": 0
+              },
+              {
+                "material": 1,
+                "mesh": 1,
+                "model": 0
+              },
+              {
+                "material": 2,
+                "mesh": 2,
+                "model": 0
+              },
+              {
+                "material": 3,
+                "mesh": 3,
+                "model": 0
+              }
+            ],
+            "name": "$MergedNode_0",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              0.10000000149011612,
+              2.049999952316284,
+              -0.5,
+              1.0
+            ]
+          },
+          {
+            "children": [
+              {
+                "name": "Figure7",
+                "transform": [
+                  1.0,
+                  0.0,
+                  -0.0,
+                  0.0,
+                  0.0,
+                  0.9945998191833496,
+                  0.10378433018922806,
+                  0.0,
+                  -0.0,
+                  -0.10378433018922806,
+                  0.9945998191833496,
+                  -0.0,
+                  0.0,
+                  2.799999952316284,
+                  -8.550000190734863,
+                  1.0
+                ]
+              }
+            ],
+            "name": "ROOT",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              0.0,
+              0.0,
+              -0.0,
+              1.0
+            ]
+          }
+        ],
+        "name": "ROOT",
+        "transform": [
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    }
+  ],
+  "version": 1
+}

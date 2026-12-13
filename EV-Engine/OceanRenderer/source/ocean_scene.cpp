@@ -186,7 +186,8 @@ namespace
         uint32_t hasBaseColorTexture;         // M3 6c: 1 = slot g_ptTextureSlotBaseColor holds a texture
         uint32_t hasMetallicRoughnessTexture; // M3 6c: 1 = slot g_ptTextureSlotMetallicRoughness holds a texture
         uint32_t hasNormalTexture;            // M3 6c: 1 = slot g_ptTextureSlotNormal holds a texture
-        uint32_t padding[2];
+        float transmission;    // M3 6d: glTF transmission factor (0 = opaque, 1 = glass)
+        float ior;             // M3 6d: glTF IOR of the material (glass 1.5); the outside is air, 1.0
     };
     static_assert(sizeof(PtInstanceData) == 128, "must match pt_common.hlsli's InstanceInfo");
 
@@ -1589,6 +1590,8 @@ bool Ocean::PathTracerSceneChanged()
             current.materials[i].hasDiffuseTexture = properties.hasDiffuseTexture;
             current.materials[i].hasMetallicRoughnessTexture = properties.hasMetallicRoughnessTexture;
             current.materials[i].hasNormalTexture = properties.hasNormalTexture;
+            current.materials[i].transmission = properties.transmission;           // M3 6d
+            current.materials[i].indexOfRefraction = properties.indexOfRefraction; // M3 6d
         }
     }
 
@@ -1700,6 +1703,11 @@ void Ocean::BindPathTracingResources(CommandList& commandList, const std::shared
         // M3 6a: the GGX factors (6c: the shader multiplies the metal-rough texture in). No material = rough dielectric.
         data.metallic = material ? material->GetMetallic() : 0.0f;
         data.roughness = material ? material->GetRoughness() : 1.0f;
+        // M3 6d: glass. glTF's IOR default is 1.5 (KHR_materials_ior); 0 = not set (OBJ, no extension, or a .evscene
+        // saved before the loader fix), and anything outside 1 … 3 is treated the same way.
+        data.transmission = material ? material->GetTransmission() : 0.0f;
+        const float ior = material ? material->GetIndexOfRefraction() : 0.0f;
+        data.ior = (ior >= 1.0f && ior <= 3.0f) ? ior : 1.5f;
         // S0 1a: glTF's emitted radiance = emissive color × strength (× the texture in the shader, S0 1b);
         // doubleSided = the emitter shines from both sides.
         // NEE samples points on lights without a ray hit, so the shader needs the transform itself (a hit gets it from

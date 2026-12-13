@@ -444,8 +444,10 @@ private:
 		uint32_t hasDiffuseTexture = 0;           // M3 6c
 		uint32_t hasMetallicRoughnessTexture = 0; // M3 6c
 		uint32_t hasNormalTexture = 0;            // M3 6c
+		float transmission = 0.0f;                // M3 6d
+		float indexOfRefraction = 0.0f;           // M3 6d
 	};
-	static_assert(sizeof(PtMaterialKey) == 64, "PtMaterialKey must have no hidden padding (memcmp)");
+	static_assert(sizeof(PtMaterialKey) == 72, "PtMaterialKey must have no hidden padding (memcmp)");
 
 	struct PtSceneSnapshot
 	{

@@ -147,6 +147,7 @@ namespace
         result["bumpIntensity"] = properties.bumpIntensity;
         result["emissiveStrength"] = properties.emissiveStrength; // S0 1a
         result["doubleSided"] = properties.doubleSided != 0;      // S0 1a
+        result["transmission"] = properties.transmission;         // M3 6d
 
         // Textures loaded from a file are stored by path, empty slots as null. Other textures (created in code)
         // are left out, the model's own texture is kept for those.
@@ -192,6 +193,7 @@ namespace
         {
             properties.doubleSided = doubleSided->get<bool>() ? 1u : 0u;
         }
+        ReadFloat(values, "transmission", properties.transmission); // M3 6d (older files: the imported value stays)
         material.SetMaterialProperties(properties);
 
         const auto textures = values.find("textures");

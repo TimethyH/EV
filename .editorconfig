@@ -1,0 +1,7 @@
+# Editor settings for every file in EV, read by Visual Studio, VS Code and Rider (https://editorconfig.org).
+# Line endings: CRLF in the working copy, the Windows convention. Git still stores LF (core.autocrlf = true converts
+# on checkout and commit), so this only stops editors from writing mixed files and asking to normalize them.
+root = true
+
+[*]
+end_of_line = crlf

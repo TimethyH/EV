@@ -1272,6 +1272,9 @@ void Editor::DrawMaterial(const std::shared_ptr<Material>& materialPtr, int inde
         changed |= ImGui::ColorEdit4("Ambient", &properties.ambient.x, ImGuiColorEditFlags_Float);
         changed |= ImGui::SliderFloat("Metallic", &properties.metallic, 0.0f, 1.0f);
         changed |= ImGui::SliderFloat("Roughness", &properties.roughness, 0.0f, 1.0f);
+        // M3 6d: glass in the path tracer (glTF transmission + IOR; IOR 0 = not set, the path tracer uses 1.5).
+        changed |= ImGui::SliderFloat("Transmission", &properties.transmission, 0.0f, 1.0f);
+        changed |= ImGui::DragFloat("IOR", &properties.indexOfRefraction, 0.01f, 0.0f, 3.0f);
         changed |= ImGui::SliderFloat("Opacity", &properties.opacity, 0.0f, 1.0f);
         changed |= ImGui::DragFloat("Specular Power", &properties.specularPower, 1.0f, 0.0f, 1024.0f);
         if (changed)

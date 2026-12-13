@@ -222,9 +222,16 @@ void Scene::ImportMaterial(CommandList& commandList, const aiMaterial& material,
     {
         pMaterial->SetOpacity(opacity);
     }
-    if (material.Get(AI_MATKEY_REFRACTI, indexOfRefraction))
+    // glTF KHR_materials_ior (Get returns aiReturn_SUCCESS = 0 on success; missing = 1.5, applied by the path tracer).
+    if (material.Get(AI_MATKEY_REFRACTI, indexOfRefraction) == aiReturn_SUCCESS)
     {
         pMaterial->SetIndexOfRefraction(indexOfRefraction);
+    }
+    // M3 6d: glTF KHR_materials_transmission (missing = 0, opaque).
+    float transmission = 0.0f;
+    if (material.Get(AI_MATKEY_TRANSMISSION_FACTOR, transmission) == aiReturn_SUCCESS)
+    {
+        pMaterial->SetTransmission(transmission);
     }
     if (material.Get(AI_MATKEY_REFLECTIVITY, reflectivity) == aiReturn_SUCCESS)
     {

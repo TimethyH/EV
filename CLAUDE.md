@@ -116,7 +116,13 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   blanks A/B in `path_tracer.hlsl`, C `NormalMappedNormal` + D1 in `pt_common.hlsli`, D2 in the bounce; board S11
   under the M3 hub; `scenes/checks/check_helmet.evscene` (build log "M3 step 6c issued"). **M3 step 6c done**
   (2026-12-12, pushed with the 6c plumbing): A–D passed review; UseNee A/B, white furnace (note: smooth-normal edges), 0 NaN, D2
-  2–4 % faster (build log "M3 step 6c DONE"). Next: the glass step. **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
+  2–4 % faster (build log "M3 step 6c DONE"). Next: the glass step. **Glass round 6d issued** (2026-12-12,
+  uncommitted, needs a VS build of EV-Engine + OceanRenderer): loader IOR fix + transmission, Material panel sliders,
+  `InstanceInfo.transmission/ior`, the glass coin, MaxBounces 16; blanks A–C in `pt_bsdf.hlsli`, D1/D2 in
+  `path_tracer.hlsl`; board S12 under the M3 hub (build log "M3 glass step, round 6d issued"). **6d done** (2026-12-13,
+  uncommitted): A–D2 passed review, checkpoints 1 + 2 passed; Claude's Python port, UseNee A/B and white furnace
+  passed on the new `scenes/checks/check_glass_cornell.evscene` (build log "6d verified by Claude"). MNEE added to
+  plan.md as an optional row. Next: 6e tint, 6f rough. **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
   a brute-force MC of EV's air (build log "SKY-6b"; Mitsuba venv deleted); GPU spot check passed (panorama texels =
   the port within 0.3 %). **SKY-6 done = SKY done.** FOG skipped again (ask when M3 ends). Next: back to M3, S0
   task 1.
@@ -124,15 +130,7 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   (under the practice board).
 
 ## Pending Patroni updates (do these first; remove each item once it's done)
-- 2026-12-10 (Patroni MCP failed to connect on the laptop: SELF_SIGNED_CERT_IN_CHAIN): SKY-6 board
-  `01a2580b-0244-71d2-8d29-651a56d1beff`: add a "6b · Mitsuba check" result note (verdict PASS, the 4 figures and the
-  link to the claude.ai artifact "EV sky vs Mitsuba" https://claude.ai/artifact/SdagDMjjjFys8FT4ZhfsxM, see build log "SKY-6b") beside ④ 6a, and update the Resume note.
-- 2026-12-10 (Patroni down, round issued in chat): S0 task 1 board (under the M3 course hub): topic board in the
-  course format for S0-1 with ③ 1a / ④ 1a (emissive strength, double-sided emitters: blanks A–D, checkpoints, ticks
-  all done, mistakes card = B's null dereference twice + C's no-op abs) and later ③ 1b / ④ 1b (emissive texture);
-  content in build log "S0 task 1a issued" + "S0 task 1a DONE". ③ 1b / ④ 1b done too (blanks A–D; mistakes card = D's
-  unguarded `material->GetTexture`, A's dropped b2 · t2 term in a rename, C's (weight1, weight2); build log "S0 task 1b
-  issued" + "DONE"). Also the M3 Roadmap "YOU ARE HERE" = M3 step 6.
+- (none; the SKY-6 6b note and the S0-1 board were added 2026-12-12)
 
 ## Queued Claude tasks (run only when the developer says they're NOT developing)
 - **Persistent render-graph textures ("option C")**: `docs/tasks/persistent-render-graph-textures.md` – the graph

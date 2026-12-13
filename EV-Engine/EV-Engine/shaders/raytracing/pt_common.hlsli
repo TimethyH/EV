@@ -31,7 +31,8 @@ struct InstanceInfo
     uint hasBaseColorTexture;         // M3 6c: 1 = slot TextureSlotBaseColor holds its base color texture
     uint hasMetallicRoughnessTexture; // M3 6c: 1 = slot TextureSlotMetallicRoughness holds its metal-rough texture
     uint hasNormalTexture;            // M3 6c: 1 = slot TextureSlotNormal holds its normal map
-    uint2 padding;
+    float transmission;      // M3 6d: glTF transmission factor (0 = opaque, 1 = glass: what isn't reflected goes through)
+    float ior;               // M3 6d: the material's index of refraction (glass 1.5, glTF's default); outside = air 1.0
 };
 StructuredBuffer<InstanceInfo> InstanceData : register(t2);
 

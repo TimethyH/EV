@@ -1,0 +1,2129 @@
+{
+  "applicationScenes": [],
+  "builtInObjects": [],
+  "camera": {
+    "fov": 32.0,
+    "position": [
+      0.45,
+      0.1,
+      -0.09
+    ],
+    "rotation": [
+      0.02848518330302765,
+      -0.758780176469219,
+      0.03325878738433102,
+      0.6498731346895774
+    ]
+  },
+  "environment": "assets/sky4k.hdr",
+  "format": "EV Scene",
+  "materials": [
+    {
+      "ambient": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "doubleSided": false,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "indexOfRefraction": 0.0,
+      "metallic": 1.0,
+      "opacity": 1.0,
+      "reflectance": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "roughness": 1.0,
+      "specular": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specularPower": 0.0,
+      "textures": {
+        "Ambient": "assets/chess/King_black_ORM.jpg",
+        "Bump": null,
+        "Diffuse": "assets/chess/King_black_base_color.jpg",
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": "assets/chess/King_black_ORM.jpg",
+        "Normal": "assets/chess/King_black_normal.jpg",
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      },
+      "transmission": 0.0
+    },
+    {
+      "ambient": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "doubleSided": false,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "indexOfRefraction": 0.0,
+      "metallic": 1.0,
+      "opacity": 1.0,
+      "reflectance": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "roughness": 1.0,
+      "specular": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specularPower": 0.0,
+      "textures": {
+        "Ambient": "assets/chess/King_white_ORM.jpg",
+        "Bump": null,
+        "Diffuse": "assets/chess/King_white_base_color.jpg",
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": "assets/chess/King_white_ORM.jpg",
+        "Normal": "assets/chess/King_white_normal.jpg",
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      },
+      "transmission": 0.0
+    },
+    {
+      "ambient": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "doubleSided": false,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "indexOfRefraction": 0.0,
+      "metallic": 1.0,
+      "opacity": 1.0,
+      "reflectance": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "roughness": 1.0,
+      "specular": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specularPower": 0.0,
+      "textures": {
+        "Ambient": "assets/chess/Queen_black_ORM.jpg",
+        "Bump": null,
+        "Diffuse": "assets/chess/Queen_black_base_color.jpg",
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": "assets/chess/Queen_black_ORM.jpg",
+        "Normal": "assets/chess/Queen_black_normal.jpg",
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      },
+      "transmission": 0.0
+    },
+    {
+      "ambient": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "doubleSided": false,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "indexOfRefraction": 0.0,
+      "metallic": 1.0,
+      "opacity": 1.0,
+      "reflectance": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "roughness": 1.0,
+      "specular": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specularPower": 0.0,
+      "textures": {
+        "Ambient": "assets/chess/Queen_white_ORM.jpg",
+        "Bump": null,
+        "Diffuse": "assets/chess/Queen_white_base_color.jpg",
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": "assets/chess/Queen_white_ORM.jpg",
+        "Normal": "assets/chess/Queen_white_normal.jpg",
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      },
+      "transmission": 0.0
+    },
+    {
+      "ambient": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "doubleSided": false,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "indexOfRefraction": 0.0,
+      "metallic": 1.0,
+      "opacity": 1.0,
+      "reflectance": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "roughness": 1.0,
+      "specular": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specularPower": 0.0,
+      "textures": {
+        "Ambient": "assets/chess/Chessboard_ORM.jpg",
+        "Bump": null,
+        "Diffuse": "assets/chess/Chessboard_base_color.jpg",
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": "assets/chess/Chessboard_ORM.jpg",
+        "Normal": "assets/chess/Chessboard_normal.jpg",
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      },
+      "transmission": 0.0
+    },
+    {
+      "ambient": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        1.0,
+        1.0,
+        0.828000009059906,
+        1.0
+      ],
+      "doubleSided": false,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "indexOfRefraction": 0.0,
+      "metallic": 1.0,
+      "opacity": 1.0,
+      "reflectance": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "roughness": 1.0,
+      "specular": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specularPower": 0.0,
+      "textures": {
+        "Ambient": null,
+        "Bump": null,
+        "Diffuse": null,
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": "assets/chess/Pawn_ORM.jpg",
+        "Normal": "assets/chess/Pawn_normal.jpg",
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      },
+      "transmission": 1.0
+    },
+    {
+      "ambient": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "doubleSided": false,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "indexOfRefraction": 0.0,
+      "metallic": 1.0,
+      "opacity": 1.0,
+      "reflectance": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "roughness": 1.0,
+      "specular": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specularPower": 0.0,
+      "textures": {
+        "Ambient": "assets/chess/Pawn_ORM.jpg",
+        "Bump": null,
+        "Diffuse": "assets/chess/Pawn_white_base_color.jpg",
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": "assets/chess/Pawn_ORM.jpg",
+        "Normal": "assets/chess/Pawn_normal.jpg",
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      },
+      "transmission": 0.0
+    },
+    {
+      "ambient": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        0.2994999885559082,
+        0.5,
+        0.44999998807907104,
+        1.0
+      ],
+      "doubleSided": false,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "indexOfRefraction": 0.0,
+      "metallic": 1.0,
+      "opacity": 1.0,
+      "reflectance": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "roughness": 1.0,
+      "specular": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specularPower": 0.0,
+      "textures": {
+        "Ambient": null,
+        "Bump": null,
+        "Diffuse": null,
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": "assets/chess/Pawn_ORM.jpg",
+        "Normal": "assets/chess/Pawn_normal.jpg",
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      },
+      "transmission": 1.0
+    },
+    {
+      "ambient": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "doubleSided": false,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "indexOfRefraction": 0.0,
+      "metallic": 1.0,
+      "opacity": 1.0,
+      "reflectance": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "roughness": 1.0,
+      "specular": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specularPower": 0.0,
+      "textures": {
+        "Ambient": "assets/chess/Pawn_ORM.jpg",
+        "Bump": null,
+        "Diffuse": "assets/chess/Pawn_black_base_color.jpg",
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": "assets/chess/Pawn_ORM.jpg",
+        "Normal": "assets/chess/Pawn_normal.jpg",
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      },
+      "transmission": 0.0
+    },
+    {
+      "ambient": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "doubleSided": false,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "indexOfRefraction": 0.0,
+      "metallic": 1.0,
+      "opacity": 1.0,
+      "reflectance": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "roughness": 1.0,
+      "specular": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specularPower": 0.0,
+      "textures": {
+        "Ambient": "assets/chess/Castle_ORM.jpg",
+        "Bump": null,
+        "Diffuse": "assets/chess/Castle_black_base_color.jpg",
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": "assets/chess/Castle_ORM.jpg",
+        "Normal": "assets/chess/Castle_normal.jpg",
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      },
+      "transmission": 0.0
+    },
+    {
+      "ambient": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "doubleSided": false,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "indexOfRefraction": 0.0,
+      "metallic": 1.0,
+      "opacity": 1.0,
+      "reflectance": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "roughness": 1.0,
+      "specular": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specularPower": 0.0,
+      "textures": {
+        "Ambient": "assets/chess/Castle_ORM.jpg",
+        "Bump": null,
+        "Diffuse": "assets/chess/Castle_white_base_color.jpg",
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": "assets/chess/Castle_ORM.jpg",
+        "Normal": "assets/chess/Castle_normal.jpg",
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      },
+      "transmission": 0.0
+    },
+    {
+      "ambient": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "doubleSided": false,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "indexOfRefraction": 0.0,
+      "metallic": 1.0,
+      "opacity": 1.0,
+      "reflectance": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "roughness": 1.0,
+      "specular": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specularPower": 0.0,
+      "textures": {
+        "Ambient": "assets/chess/Knight_ORM.jpg",
+        "Bump": null,
+        "Diffuse": "assets/chess/Knight_black_base_color.jpg",
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": "assets/chess/Knight_ORM.jpg",
+        "Normal": "assets/chess/Knight_normal.jpg",
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      },
+      "transmission": 0.0
+    },
+    {
+      "ambient": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "doubleSided": false,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "indexOfRefraction": 0.0,
+      "metallic": 1.0,
+      "opacity": 1.0,
+      "reflectance": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "roughness": 1.0,
+      "specular": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specularPower": 0.0,
+      "textures": {
+        "Ambient": "assets/chess/Knight_ORM.jpg",
+        "Bump": null,
+        "Diffuse": "assets/chess/Knight_white_base_color.jpg",
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": "assets/chess/Knight_ORM.jpg",
+        "Normal": "assets/chess/Knight_normal.jpg",
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      },
+      "transmission": 0.0
+    },
+    {
+      "ambient": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "doubleSided": false,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "indexOfRefraction": 0.0,
+      "metallic": 1.0,
+      "opacity": 1.0,
+      "reflectance": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "roughness": 1.0,
+      "specular": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specularPower": 0.0,
+      "textures": {
+        "Ambient": "assets/chess/Bishop_black_ORM.jpg",
+        "Bump": null,
+        "Diffuse": "assets/chess/Bishop_black_base_color.jpg",
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": "assets/chess/Bishop_black_ORM.jpg",
+        "Normal": "assets/chess/Bishop_black_normal.jpg",
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      },
+      "transmission": 0.0
+    },
+    {
+      "ambient": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "bumpIntensity": 1.0,
+      "diffuse": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "doubleSided": false,
+      "emissive": [
+        0.0,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "emissiveStrength": 1.0,
+      "indexOfRefraction": 0.0,
+      "metallic": 1.0,
+      "opacity": 1.0,
+      "reflectance": [
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "roughness": 1.0,
+      "specular": [
+        1.0,
+        1.0,
+        1.0,
+        1.0
+      ],
+      "specularPower": 0.0,
+      "textures": {
+        "Ambient": "assets/chess/Bishop_white_ORM.jpg",
+        "Bump": null,
+        "Diffuse": "assets/chess/Bishop_white_base_color.jpg",
+        "Emissive": null,
+        "H0": null,
+        "MetallicRoughness": "assets/chess/Bishop_white_ORM.jpg",
+        "Normal": "assets/chess/Bishop_white_normal.jpg",
+        "Opacity": null,
+        "Specular": null,
+        "SpecularPower": null
+      },
+      "transmission": 0.0
+    }
+  ],
+  "models": [
+    "assets/chess/ABeautifulGame.gltf"
+  ],
+  "objects": [
+    {
+      "name": "ABeautifulGame",
+      "root": {
+        "children": [
+          {
+            "meshes": [
+              {
+                "material": 0,
+                "mesh": 10,
+                "model": 0
+              },
+              {
+                "material": 1,
+                "mesh": 11,
+                "model": 0
+              },
+              {
+                "material": 2,
+                "mesh": 12,
+                "model": 0
+              },
+              {
+                "material": 3,
+                "mesh": 13,
+                "model": 0
+              },
+              {
+                "material": 4,
+                "mesh": 14,
+                "model": 0
+              }
+            ],
+            "name": "$MergedNode_0",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              -0.03142297640442848,
+              0.0174538753926754,
+              -0.22009074687957764,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 5,
+                "mesh": 0,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Top_W1",
+            "transform": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              0.18720926344394684,
+              0.0,
+              0.12474016845226288,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 6,
+                "mesh": 1,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Body_W1",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              0.21845926344394684,
+              0.014926999807357788,
+              0.15599016845226288,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 5,
+                "mesh": 0,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Top_W2",
+            "transform": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              0.12508293986320496,
+              0.0,
+              0.12483981251716614,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 6,
+                "mesh": 1,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Body_W2",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              0.15633293986320496,
+              0.014926999807357788,
+              0.15608981251716614,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 5,
+                "mesh": 0,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Top_W3",
+            "transform": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              0.06233328580856323,
+              0.0,
+              0.06289908289909363,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 6,
+                "mesh": 1,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Body_W3",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              0.09358328580856323,
+              0.014926999807357788,
+              0.09414908289909363,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 5,
+                "mesh": 0,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Top_W4",
+            "transform": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 6,
+                "mesh": 1,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Body_W4",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              0.03124999813735485,
+              0.014926999807357788,
+              0.03124999813735485,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 5,
+                "mesh": 0,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Top_W5",
+            "transform": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              -0.062419697642326355,
+              0.0,
+              0.1251761019229889,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 6,
+                "mesh": 1,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Body_W5",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              -0.031169699504971504,
+              0.014926999807357788,
+              0.1564261019229889,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 5,
+                "mesh": 0,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Top_W6",
+            "transform": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              -0.12504050135612488,
+              0.0,
+              0.12499342858791351,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 6,
+                "mesh": 1,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Body_W6",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              -0.09379050135612488,
+              0.014926999807357788,
+              0.1562434285879135,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 5,
+                "mesh": 0,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Top_W7",
+            "transform": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              -0.1876729130744934,
+              3.725290298461914e-09,
+              0.1251716911792755,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 6,
+                "mesh": 1,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Body_W7",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              -0.1564229130744934,
+              0.014927003532648087,
+              0.1564216911792755,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 5,
+                "mesh": 0,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Top_W8",
+            "transform": [
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              -0.2504820227622986,
+              7.450580596923828e-09,
+              0.12504565715789795,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 6,
+                "mesh": 1,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Body_W8",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              -0.21923202276229858,
+              0.014927007257938385,
+              0.15629565715789795,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 7,
+                "mesh": 2,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Top_B1",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              -0.2504820227622986,
+              7.450580596923828e-09,
+              -0.18763446807861328,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 8,
+                "mesh": 3,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Body_B1",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              -0.21923202276229858,
+              0.014927007257938385,
+              -0.15638446807861328,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 7,
+                "mesh": 2,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Top_B2",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              -0.18798714876174927,
+              7.450580596923828e-09,
+              -0.18742261826992035,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 8,
+                "mesh": 3,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Body_B2",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              -0.15673714876174927,
+              0.014927007257938385,
+              -0.15617261826992035,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 7,
+                "mesh": 2,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Top_B3",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              -0.1250685751438141,
+              7.450580596923828e-09,
+              -0.1875285506248474,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 8,
+                "mesh": 3,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Body_B3",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              -0.09381857514381409,
+              0.014927007257938385,
+              -0.1562785506248474,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 7,
+                "mesh": 2,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Top_B4",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              -0.06257370114326477,
+              7.450580596923828e-09,
+              -0.12482181191444397,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 8,
+                "mesh": 3,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Body_B4",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              -0.03132370114326477,
+              0.014927007257938385,
+              -0.09357181191444397,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 7,
+                "mesh": 2,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Top_B5",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              -4.677101969718933e-06,
+              7.450580596923828e-09,
+              -0.18759210407733917,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 8,
+                "mesh": 3,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Body_B5",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              0.031245321035385132,
+              0.014927007257938385,
+              -0.15634210407733917,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 7,
+                "mesh": 2,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Top_B6",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              0.06256434321403503,
+              7.450580596923828e-09,
+              -0.18734847009181976,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 8,
+                "mesh": 3,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Body_B6",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              0.09381434321403503,
+              0.014927007257938385,
+              -0.15609847009181976,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 7,
+                "mesh": 2,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Top_B7",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              0.12486860156059265,
+              7.450580596923828e-09,
+              -0.18750736117362976,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 8,
+                "mesh": 3,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Body_B7",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              0.15611860156059265,
+              0.014927007257938385,
+              -0.15625736117362976,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 7,
+                "mesh": 2,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Top_B8",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              0.18751174211502075,
+              7.450580596923828e-09,
+              -0.18753913044929504,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 8,
+                "mesh": 3,
+                "model": 0
+              }
+            ],
+            "name": "Pawn_Body_B8",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              0.21876174211502075,
+              0.014927007257938385,
+              -0.15628913044929504,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 9,
+                "mesh": 4,
+                "model": 0
+              }
+            ],
+            "name": "Castle_B1",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              -0.21881157159805298,
+              0.01800301857292652,
+              -0.21959251165390015,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 9,
+                "mesh": 4,
+                "model": 0
+              }
+            ],
+            "name": "Castle_B2",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              0.22001203894615173,
+              0.01800301857292652,
+              -0.2196142077445984,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 10,
+                "mesh": 5,
+                "model": 0
+              }
+            ],
+            "name": "Castle_W1",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              0.21969175338745117,
+              0.016820574179291725,
+              0.21970760822296143,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 10,
+                "mesh": 5,
+                "model": 0
+              }
+            ],
+            "name": "Castle_W2",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              -0.21860846877098083,
+              0.01710103079676628,
+              0.22002007067203522,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 11,
+                "mesh": 6,
+                "model": 0
+              }
+            ],
+            "name": "Knight_B1",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              -0.15675804018974304,
+              0.01697981357574463,
+              -0.22001084685325623,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 11,
+                "mesh": 6,
+                "model": 0
+              }
+            ],
+            "name": "Knight_B2",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              0.1584867238998413,
+              0.01697981357574463,
+              -0.2197423279285431,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 12,
+                "mesh": 7,
+                "model": 0
+              }
+            ],
+            "name": "Knight_W1",
+            "transform": [
+              -1.0,
+              0.0,
+              -8.742277657347586e-08,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              8.742277657347586e-08,
+              0.0,
+              -1.0,
+              0.0,
+              0.15809699892997742,
+              0.016979999840259552,
+              0.22098299860954285,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 12,
+                "mesh": 7,
+                "model": 0
+              }
+            ],
+            "name": "Knight_W2",
+            "transform": [
+              -1.0,
+              0.0,
+              -8.742277657347586e-08,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              8.742277657347586e-08,
+              0.0,
+              -1.0,
+              0.0,
+              -0.15665100514888763,
+              0.016979999840259552,
+              0.22008299827575684,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 13,
+                "mesh": 8,
+                "model": 0
+              }
+            ],
+            "name": "Bishop_B1",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              -0.09403245151042938,
+              0.01697981357574463,
+              -0.21908524632453918,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 13,
+                "mesh": 8,
+                "model": 0
+              }
+            ],
+            "name": "Bishop_B2",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              0.08951026201248169,
+              0.01697981357574463,
+              -0.21954728662967682,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 14,
+                "mesh": 9,
+                "model": 0
+              }
+            ],
+            "name": "Bishop_W1",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              0.090296670794487,
+              0.01697981357574463,
+              0.2176361083984375,
+              1.0
+            ]
+          },
+          {
+            "meshes": [
+              {
+                "material": 14,
+                "mesh": 9,
+                "model": 0
+              }
+            ],
+            "name": "Bishop_W2",
+            "transform": [
+              1.0,
+              0.0,
+              -0.0,
+              0.0,
+              0.0,
+              1.0,
+              -0.0,
+              0.0,
+              -0.0,
+              -0.0,
+              1.0,
+              -0.0,
+              -0.09416553378105164,
+              0.01697981357574463,
+              0.22063007950782776,
+              1.0
+            ]
+          }
+        ],
+        "name": "ROOT",
+        "transform": [
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ]
+      }
+    }
+  ],
+  "version": 1
+}
