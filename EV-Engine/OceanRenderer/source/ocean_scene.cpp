@@ -188,8 +188,10 @@ namespace
         uint32_t hasNormalTexture;            // M3 6c: 1 = slot g_ptTextureSlotNormal holds a texture
         float transmission;    // M3 6d: glTF transmission factor (0 = opaque, 1 = glass)
         float ior;             // M3 6d: glTF IOR of the material (glass 1.5); the outside is air, 1.0
+        XMFLOAT3 attenuationColor; // M3 6e: glTF volume: white light becomes this color after attenuationDistance
+        float attenuationDistance; // M3 6e: scene units inside the glass; 0 = no absorption (glTF's infinity)
     };
-    static_assert(sizeof(PtInstanceData) == 128, "must match pt_common.hlsli's InstanceInfo");
+    static_assert(sizeof(PtInstanceData) == 144, "must match pt_common.hlsli's InstanceInfo");
 
     // M3 4a: StructuredBuffer<EmissiveLight> in pt_common.hlsli: one entry per instance that gives off light, so NEE
     // can pick a light without searching every instance.
@@ -1592,6 +1594,8 @@ bool Ocean::PathTracerSceneChanged()
             current.materials[i].hasNormalTexture = properties.hasNormalTexture;
             current.materials[i].transmission = properties.transmission;           // M3 6d
             current.materials[i].indexOfRefraction = properties.indexOfRefraction; // M3 6d
+            current.materials[i].attenuationColor = properties.attenuationColor;       // M3 6e
+            current.materials[i].attenuationDistance = properties.attenuationDistance; // M3 6e
         }
     }
 
@@ -1708,6 +1712,9 @@ void Ocean::BindPathTracingResources(CommandList& commandList, const std::shared
         data.transmission = material ? material->GetTransmission() : 0.0f;
         const float ior = material ? material->GetIndexOfRefraction() : 0.0f;
         data.ior = (ior >= 1.0f && ior <= 3.0f) ? ior : 1.5f;
+        // M3 6e: the tint inside the glass (0 = no absorption, also without a material).
+        data.attenuationColor = material ? material->GetAttenuationColor() : XMFLOAT3(1.0f, 1.0f, 1.0f);
+        data.attenuationDistance = material ? material->GetAttenuationDistance() : 0.0f;
         // S0 1a: glTF's emitted radiance = emissive color × strength (× the texture in the shader, S0 1b);
         // doubleSided = the emitter shines from both sides.
         // NEE samples points on lights without a ray hit, so the shader needs the transform itself (a hit gets it from

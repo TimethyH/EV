@@ -184,6 +184,20 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
   they converge slowly under small lights. MNEE (Hanika et al. 2015) planned as an optional milestone; the biased
   "transparent shadows" shortcut was considered and rejected (it breaks the UseNee A/B equality). (2026-12-13)
 
+### M3 glass step, round 6e (tinted glass, Beer–Lambert)
+- Decision: the medium of a run is found from the surface side, not a medium stack: glass lies behind every front
+  normal, so a back-face hit ends a run inside it and absorbs over `info.t` with that instance's tint. Enough for
+  closed, non-nested glass (EV's scenes); pbrt's per-ray `MediumInterface` would be needed for glass in glass.
+- Decision: glTF's default attenuationDistance (infinity) is stored as 0 = no absorption, so scene files (JSON) and
+  the editor never carry an infinity; `thicknessFactor` (a raster hint) is ignored because the tracer measures the
+  real path. Build log "round 6e issued". (2026-12-13)
+- Decision (the developer's own catch at review): absorb only on instances with transmission > 0, as glTF's volume
+  extension requires; otherwise an opaque single-sided back face with a stray distance would tint a run through air.
+- Verified: A matches T = c^(t/d) to 7e-18 and runs multiply (T(a)·T(b) = T(a+b), so one factor per back-face hit is
+  exact); UseNee on = off within 0.1/255 incl. the tinted caustics; the white furnace is unchanged from 6d. Lesson:
+  both minus signs of Beer–Lambert were missed once (σa = −ln c / d, T = e^(−σa t)); an end-point check (t = d must
+  give c) catches either. Build log "Round 6e DONE". (2026-12-13)
+
 ### GI track research
 - Surfel radiance cascades: no paper exists; only SRC-DGI (BUAS student project 2025, Vulkan/Slang) → candidate C3.
   (2026-12-01, "GI track: surfel radiance cascades researched")
@@ -310,6 +324,7 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
 | `Resources/Screenshots/PathTracing/S11/s11_6c_helmet_hdr_pt_36000spp` / `s11_6c_helmet_hdr_raster`, `s11_6c_helmet_white_furnace_40s` + `_furnace_above_sky_mask`, `s11_6c_atrium_{wide_night_90s,side_night_160s,chess_closeup_160s,helmet_front_160s,watch_helmet_mirror_160s}` (laptop; scenes `check_helmet`, `atrium`, night 00:30) | Textures + normal maps: raster vs PT helmet, the furnace with the shading-normal pixels marked, the atrium in color for the first time (build log 2026-12-12 "M3 step 6c DONE") | M3 6c |
 | `Resources/Screenshots/PathTracing/S12/s12_6d_before_opaque_spheres_10k`, `s12_6d_glass_cornell_nee_on_14k` / `_nee_off_17k`, `s12_6d_furnace_16_bounces` / `_64_bounces` (laptop; scene `scenes/checks/check_glass_cornell.evscene`, night, Follow PC clock off) | Smooth glass: opaque vs glass spheres with caustics; UseNee A/B equal within 0.1/255 incl. the caustics; the furnace ball vanishes only once MaxBounces is high enough (glass paths are long: an argument for RR) (build log 2026-12-13 "6d verified by Claude") | M3 6d |
 | `Resources/Screenshots/PathTracing/S12/s12_6d_chess_pawn_row_sunset_2015`, `_closeup_sunset_2015`, `_closeup_golden_1915` (laptop; scene `scenes/checks/check_sky_chess.evscene`, settings in the checks README) | Showcase: glass pawn heads under a golden-hour physical sky, the sunset refracted upside down, sun caustics on the board (still noisy: a figure for the MNEE limitation) | M3 6d |
+| `Resources/Screenshots/PathTracing/S12/s12_6e_tint_nee_on` / `_nee_off` / `_furnace` (laptop; scene `scenes/checks/check_glass_tint.evscene`, night, Follow PC clock off) | Tinted glass (Beer–Lambert): amber + teal balls, darkest through the middle, tinted caustics; compare with `s12_6d_glass_cornell_nee_on_14k` (same camera, clear) (build log 2026-12-13 "Round 6e DONE") | M3 6e |
 | `Resources/Screenshots/PathTracing/PointLights/cornell_point_I0.05_d0.25`, `_I0.2_d0.5` | Inverse square: same I/d² → same spot centre (136 vs 140 /255), the far light spreads wider (build log 2026-12-06 5d-3) | M3 5d-3 |
 
 Tip for later figures: save the `.evscene` + seed next to each screenshot (or the EXR dump from M7 on), so the

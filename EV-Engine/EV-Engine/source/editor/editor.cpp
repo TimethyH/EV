@@ -1275,6 +1275,10 @@ void Editor::DrawMaterial(const std::shared_ptr<Material>& materialPtr, int inde
         // M3 6d: glass in the path tracer (glTF transmission + IOR; IOR 0 = not set, the path tracer uses 1.5).
         changed |= ImGui::SliderFloat("Transmission", &properties.transmission, 0.0f, 1.0f);
         changed |= ImGui::DragFloat("IOR", &properties.indexOfRefraction, 0.01f, 0.0f, 3.0f);
+        // M3 6e: the glass's tint (glTF KHR_materials_volume): after "Attenuation distance" inside, white light
+        // has become this color. Distance 0 = no absorption.
+        changed |= ImGui::ColorEdit3("Attenuation color", &properties.attenuationColor.x, ImGuiColorEditFlags_Float);
+        changed |= ImGui::DragFloat("Attenuation distance", &properties.attenuationDistance, 0.01f, 0.0f, 1000.0f);
         changed |= ImGui::SliderFloat("Opacity", &properties.opacity, 0.0f, 1.0f);
         changed |= ImGui::DragFloat("Specular Power", &properties.specularPower, 1.0f, 0.0f, 1024.0f);
         if (changed)

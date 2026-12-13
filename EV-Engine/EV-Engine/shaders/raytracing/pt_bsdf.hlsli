@@ -249,4 +249,19 @@ GlassSample SampleSmoothGlass(float3 n, float3 wo, bool entering, float ior, ino
     return result;
 }
 
+// ---- 6e: tinted glass (Beer–Lambert, KHR_materials_volume) --------------------------------------------------------
+// The share of light (rgb) that survives `distance` metres inside the glass. glTF: white light becomes
+// attenuationColor after attenuationDistance; distance 0 = not set (infinite) = no absorption.
+float3 BeerLambertTransmittance(float3 attenuationColor, float attenuationDistance, float distance)
+{
+    // T = e^(−σa·t), σa from glTF's T(d) = c; c clamped so log(0) can't make a NaN.
+    if (attenuationDistance <= 1e-6)
+    {
+        return float3(1.0, 1.0, 1.0);
+    }
+    float3 absorb = -log(max(attenuationColor, 1e-6)) / attenuationDistance;
+
+    return exp(-absorb * distance);
+}
+
 #endif

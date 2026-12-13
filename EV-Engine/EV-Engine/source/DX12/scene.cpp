@@ -12,6 +12,8 @@
 
 #include "resources/material.h"
 
+#include <cmath> // std::isfinite (M3 6e)
+
 
 using namespace EV;
 
@@ -232,6 +234,19 @@ void Scene::ImportMaterial(CommandList& commandList, const aiMaterial& material,
     if (material.Get(AI_MATKEY_TRANSMISSION_FACTOR, transmission) == aiReturn_SUCCESS)
     {
         pMaterial->SetTransmission(transmission);
+    }
+    // M3 6e: glTF KHR_materials_volume (assimp stores the color as rgba). A missing or infinite distance stays 0 =
+    // no absorption; thicknessFactor is a raster hint and is not read (the path tracer measures the real path).
+    aiColor3D attenuationColor(1.0f, 1.0f, 1.0f);
+    if (material.Get(AI_MATKEY_VOLUME_ATTENUATION_COLOR, attenuationColor) == aiReturn_SUCCESS)
+    {
+        pMaterial->SetAttenuationColor(XMFLOAT3(attenuationColor.r, attenuationColor.g, attenuationColor.b));
+    }
+    float attenuationDistance = 0.0f;
+    if (material.Get(AI_MATKEY_VOLUME_ATTENUATION_DISTANCE, attenuationDistance) == aiReturn_SUCCESS &&
+        std::isfinite(attenuationDistance) && attenuationDistance > 0.0f)
+    {
+        pMaterial->SetAttenuationDistance(attenuationDistance);
     }
     if (material.Get(AI_MATKEY_REFLECTIVITY, reflectivity) == aiReturn_SUCCESS)
     {

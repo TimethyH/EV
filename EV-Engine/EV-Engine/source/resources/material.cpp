@@ -162,6 +162,26 @@ void Material::SetTransmission(float transmission)
     m_materialProperties->transmission = transmission;
 }
 
+const DirectX::XMFLOAT3& Material::GetAttenuationColor() const
+{
+    return m_materialProperties->attenuationColor;
+}
+
+void Material::SetAttenuationColor(const DirectX::XMFLOAT3& color)
+{
+    m_materialProperties->attenuationColor = color;
+}
+
+float Material::GetAttenuationDistance() const
+{
+    return m_materialProperties->attenuationDistance;
+}
+
+void Material::SetAttenuationDistance(float distance)
+{
+    m_materialProperties->attenuationDistance = distance;
+}
+
 float Material::GetBumpIntensity() const
 {
     return m_materialProperties->bumpIntensity;

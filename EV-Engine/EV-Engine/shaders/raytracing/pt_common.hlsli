@@ -33,6 +33,8 @@ struct InstanceInfo
     uint hasNormalTexture;            // M3 6c: 1 = slot TextureSlotNormal holds its normal map
     float transmission;      // M3 6d: glTF transmission factor (0 = opaque, 1 = glass: what isn't reflected goes through)
     float ior;               // M3 6d: the material's index of refraction (glass 1.5, glTF's default); outside = air 1.0
+    float3 attenuationColor;   // M3 6e: glTF volume: white light that travels attenuationDistance inside becomes this
+    float attenuationDistance; // M3 6e: in world units (metres); 0 = no absorption (glTF's default, infinity)
 };
 StructuredBuffer<InstanceInfo> InstanceData : register(t2);
 

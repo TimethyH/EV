@@ -446,8 +446,10 @@ private:
 		uint32_t hasNormalTexture = 0;            // M3 6c
 		float transmission = 0.0f;                // M3 6d
 		float indexOfRefraction = 0.0f;           // M3 6d
+		DirectX::XMFLOAT3 attenuationColor = {};  // M3 6e
+		float attenuationDistance = 0.0f;         // M3 6e
 	};
-	static_assert(sizeof(PtMaterialKey) == 72, "PtMaterialKey must have no hidden padding (memcmp)");
+	static_assert(sizeof(PtMaterialKey) == 88, "PtMaterialKey must have no hidden padding (memcmp)");
 
 	struct PtSceneSnapshot
 	{

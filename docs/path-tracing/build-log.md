@@ -3375,3 +3375,62 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   huge L S D E samples, unbiased): **path guiding (Müller et al. 2017), path regularization (Kaplanyan & Dachsbacher
   2013, biased toggle after 6f) and BDPT / light tracing (Veach & Guibas 1994) added as optional rows next to MNEE**,
   all four asked together at M3's end.
+- **Committed + pushed ebef8b4 (2026-12-13, developer's request):** 6d + the 3 check scenes + docs; comments trimmed,
+  unused `bool refract` removed; imgui.ini left out.
+
+## 2026-12-13 – M3 glass step, round 6e issued: tinted glass (Beer–Lambert)
+
+- **What:** glass that eats light on the way through (glTF `KHR_materials_volume`): a run of t metres inside keeps
+  T = e^(−σa·t) per channel, with σa from glTF's definition T(d) = c (attenuationColor c after attenuationDistance d).
+- **Claude's plumbing (uncommitted, needs a VS build of EV-Engine + OceanRenderer):**
+  - `MaterialProperties.attenuationColor` (XMFLOAT3) + `attenuationDistance` at the end (raster cbuffer unchanged);
+    EV stores glTF's default infinity as **0 = no absorption**, so .evscene files and the panel never hold an infinity.
+  - `scene.cpp` reads `AI_MATKEY_VOLUME_ATTENUATION_COLOR` / `_DISTANCE` (assimp stores the color as rgba; a missing
+    or non-finite distance stays 0); `thicknessFactor` is not read (a raster hint).
+  - Material panel *Attenuation color* + *Attenuation distance*; .evscene keys `attenuationColor` (3 floats) +
+    `attenuationDistance`; `PtMaterialKey` 88 B (edits reset the accumulation).
+  - `PtInstanceData` / `InstanceInfo` 144 B: `attenuationColor` + `attenuationDistance` after `ior`.
+  - Skeleton: `BeerLambertTransmittance(attenuationColor, attenuationDistance, distance)` at the end of
+    `pt_bsdf.hlsli`, returning 1 (= 6d) until A is written.
+  - New `scenes/checks/check_glass_tint.evscene` = check_glass_cornell with sphere materials 0 amber (0.95, 0.55,
+    0.15) and 1 teal (0.25, 0.75, 0.85), d = 0.3 m (balls 0.65 m across, measured from the OBJ).
+  - cl /Zs of the 5 changed C++ files + DXC cs_6_6 of path_tracer.hlsl: clean.
+- **Blanks (2):** `TODO(human) 6e · A` Beer–Lambert transmittance (pt_bsdf.hlsli; d = 0 means 1, σa = −ln(c)/d, guard
+  log(0)); `TODO(human) 6e · B` in path_tracer.hlsl right after GetSurfaceHit: on a BACK-face hit (the glass lies
+  behind every front normal, so the run that ended here was inside) throughput ×= T(that instance's c, d, info.t);
+  before the emission; not in the white furnace.
+- **Assets with a volume:** Cornell 2026 `Optical_Glass` c (0.86, 0.98, 0.93), d 1.5 m (slightly green); Whitted
+  hollow glass c 1 (clear); Walter Globe no distance (clear); A Beautiful Game pawn heads c 0.8 but no distance =
+  clear per the spec.
+- **Board:** S12 ③ 6e section 01a2706f-b669 (Words, cards 1–5, interactive T(t) + swatch figure, sphere figures)
+  at x 2625, ④ 6e section 01a2706f-b66e at x 3685 (ticks 01a27072-81b1…81ca, checkpoint 01a27072-d6ae, 🔒 A
+  01a27072-d6b3, 🔒 B 01a27072-d6bf, mistakes 01a27072-d6cc); ⑤ moved to x 4545 (S12.Q4–Q5, S12.5, S12.6; key
+  note 01a27073-6c6a), ⑥ to x 5605; color key got a 6e block (colors reused: red σa, blue t, green d, yellow c,
+  pink T); ② got an optional-extras note.
+- **Expected numbers (Claude's check):** amber, d 0.3, t 0.65 (through the middle): T = (0.895, 0.274, 0.016).
+- **After the review:** Python port of A (end points, the k^(t/d) form), white furnace (glass ball still vanishes:
+  absorption off there), UseNee A/B on check_glass_tint, Gallery row (clear vs tinted).
+- **Progress (2026-12-13, later, laptop):** A + B written by the developer, walked through in small steps (developer
+  tired, asked for more guidance), both passed review (one point per message); markers replaced by final comments;
+  DXC cs_6_6 clean. Review points: A exited early on `length(c <= 1e-6)` (bool3: a zero channel made the glass
+  clear, should be `log(max(c, 1e-6))`), σa stored in a `float` (only red kept), σa's minus missing, the law's own
+  minus missing in `exp` (T ≈ 60); B missed `!WhiteFurnace` and first computed T without `throughput *=`. Back face,
+  `info.t` and the place before the emission were right first try. Next: VS build + checkpoint on check_glass_tint,
+  own-words why, check-in, then Claude's checks.
+- **Round 6e DONE (2026-12-13, laptop):** checkpoint passed (developer: "it looks good"). The developer then asked
+  "shouldn't it be only for glass?" and added `InstanceData[...].transmission > 0.0` to B's condition: glTF's
+  `KHR_materials_volume` only counts together with transmission, so an opaque back face (open lamp shade, single-sided
+  plane) with a stray attenuation distance can no longer tint a run through air. Before the guard only opaque d = 0
+  protected it. Known limit: nested media (an ice cube in a drink) need a medium stack, not the front/back test.
+  Own-words why (back face = the run was inside) right; the front-face half added (there `info.t` is air).
+  **Verified by Claude, ALL PASS:**
+  - *Python port of A* (scratchpad `check6e.py`): T(0) = 1, T(d) = c exactly, amber middle (t 0.65) =
+    (0.8948, 0.2738, 0.0164), d = 0 clear, a c = 0 channel stays finite, T(0.2)·T(0.45) = T(0.65) and = c^(t/d)
+    to 7e-18.
+  - *UseNee A/B* on `check_glass_tint.evscene` (20,059 vs 30,595 spp, the 6d regions incl. both tinted caustics and
+    the views through both balls): max difference 0.1/255.
+  - *White furnace*: identical to the 6d glass furnace in every region (balls grey, ~2/255 under the wall = the
+    MaxBounces 16 cap from 6d), so absorption is off there as intended.
+  - Screenshots `Resources/Screenshots/PathTracing/S12/s12_6e_tint_nee_on|nee_off|furnace.png`; 🖼 Gallery row at
+    y 6250 (text 01a27190-7512, 6d clear vs 6e tinted).
+  Next: 6f rough glass (Walter 2007).

@@ -115,6 +115,11 @@ namespace EV
         // M3 6d: glTF KHR_materials_transmission (0 = opaque, 1 = all light that isn't reflected goes through). Also at
         // the end, for the same reason. The IOR (KHR_materials_ior) uses indexOfRefraction above.
         float    transmission = 0.0f;
+        // M3 6e: glTF KHR_materials_volume, the glass's tint: white light that travels attenuationDistance (scene units)
+        // inside comes out as attenuationColor. glTF's default distance is infinite (no absorption); EV stores that as
+        // 0, so scene files and the panel never hold an infinity. Also at the end (raster cbuffer unchanged).
+        DirectX::XMFLOAT3 attenuationColor = { 1.0f, 1.0f, 1.0f };
+        float             attenuationDistance = 0.0f; // 0 = not set = no absorption
     };
     // clang-format on
 
@@ -175,6 +180,12 @@ namespace EV
         // M3 6d: glTF transmission factor (0 … 1), read by the path tracer's glass.
         float GetTransmission() const;
         void  SetTransmission(float transmission);
+
+        // M3 6e: glTF volume attenuation (see MaterialProperties; distance 0 = no absorption).
+        const DirectX::XMFLOAT3& GetAttenuationColor() const;
+        void                     SetAttenuationColor(const DirectX::XMFLOAT3& color);
+        float                    GetAttenuationDistance() const;
+        void                     SetAttenuationDistance(float distance);
 
         const void SetMetallic(float metallic);
         const void SetRoughness(float roughness);

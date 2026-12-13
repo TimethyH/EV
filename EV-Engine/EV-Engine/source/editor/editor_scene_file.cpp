@@ -148,6 +148,10 @@ namespace
         result["emissiveStrength"] = properties.emissiveStrength; // S0 1a
         result["doubleSided"] = properties.doubleSided != 0;      // S0 1a
         result["transmission"] = properties.transmission;         // M3 6d
+        // M3 6e: the glass's tint (distance 0 = no absorption)
+        result["attenuationColor"] = json::array(
+            { properties.attenuationColor.x, properties.attenuationColor.y, properties.attenuationColor.z });
+        result["attenuationDistance"] = properties.attenuationDistance;
 
         // Textures loaded from a file are stored by path, empty slots as null. Other textures (created in code)
         // are left out, the model's own texture is kept for those.
@@ -194,6 +198,14 @@ namespace
             properties.doubleSided = doubleSided->get<bool>() ? 1u : 0u;
         }
         ReadFloat(values, "transmission", properties.transmission); // M3 6d (older files: the imported value stays)
+        // M3 6e (older files: the imported values stay)
+        const auto attenuationColor = values.find("attenuationColor");
+        if (attenuationColor != values.end() && attenuationColor->is_array() && attenuationColor->size() == 3)
+        {
+            properties.attenuationColor = XMFLOAT3((*attenuationColor)[0].get<float>(),
+                (*attenuationColor)[1].get<float>(), (*attenuationColor)[2].get<float>());
+        }
+        ReadFloat(values, "attenuationDistance", properties.attenuationDistance);
         material.SetMaterialProperties(properties);
 
         const auto textures = values.find("textures");

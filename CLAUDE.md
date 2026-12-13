@@ -122,7 +122,13 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   `path_tracer.hlsl`; board S12 under the M3 hub (build log "M3 glass step, round 6d issued"). **6d done** (2026-12-13,
   uncommitted): A–D2 passed review, checkpoints 1 + 2 passed; Claude's Python port, UseNee A/B and white furnace
   passed on the new `scenes/checks/check_glass_cornell.evscene` (build log "6d verified by Claude"). MNEE added to
-  plan.md as an optional row. Next: 6e tint, 6f rough. **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
+  plan.md as an optional row. Pushed ebef8b4. **Round 6e issued** (2026-12-13, uncommitted, needs a VS build
+  of EV-Engine + OceanRenderer): tinted glass, glTF volume attenuation in MaterialProperties / loader / panel /
+  .evscene / `InstanceInfo` (144 B; distance 0 = no absorption); blanks A `BeerLambertTransmittance` in
+  `pt_bsdf.hlsli`, B the back-face absorption in `path_tracer.hlsl`; check scene `scenes/checks/check_glass_tint.evscene`;
+  board S12 ③/④ 6e (build log "round 6e issued"). **6e done** (2026-12-13, uncommitted): the developer's A + B
+  (+ their own `transmission > 0` guard) passed review; checkpoint, Python port, UseNee A/B and furnace passed
+  (build log "Round 6e DONE"). Next: 6f rough. **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
   a brute-force MC of EV's air (build log "SKY-6b"; Mitsuba venv deleted); GPU spot check passed (panorama texels =
   the port within 0.3 %). **SKY-6 done = SKY done.** FOG skipped again (ask when M3 ends). Next: back to M3, S0
   task 1.

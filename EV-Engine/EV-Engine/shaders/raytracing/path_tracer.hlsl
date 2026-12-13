@@ -165,6 +165,17 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
         if (info.hit == true)
         {
             SurfaceHit surface = GetSurfaceHit(ray, info);
+
+            // 6e: a back-face hit ends a run inside the glass (info.t long): Beer–Lambert, before any light found from here.
+            if (!surface.frontFace && !WhiteFurnace && InstanceData[info.instanceID].transmission > 0.0)
+            {
+                float3 attenuationColor = InstanceData[info.instanceID].attenuationColor;
+                float attenuationDistance = InstanceData[info.instanceID].attenuationDistance;
+                float travelledDistance = info.t;
+            	
+            	float3 beerLambert = BeerLambertTransmittance(attenuationColor, attenuationDistance, travelledDistance);
+                throughput *= beerLambert;
+            }
             // Emitters are one-sided (4c+): light only leaves their front, unless the material is double-sided (S0 1a);
             // the same rule here and in NEE below, or UseNee on/off converge to different images.
             // MIS (4d): a light found by a bounce ray could also have been found by NEE at the previous surface, so it
