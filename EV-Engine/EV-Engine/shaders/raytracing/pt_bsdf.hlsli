@@ -176,7 +176,7 @@ float3 SampleBsdf(float3 baseColor, float metallic, float roughness, float3 n, f
 struct GlassSample
 {
     float3 direction; // ωi, unit, world
-    float3 weight;    // f · |cos| / pdf of this choice: multiply the throughput with it
+    float3 weight;    // f · |cos| / pdf of this choice: multiply the throughput with it (6f: 0 = a lost sample)
     bool refracted;   // true = transmitted (far side), false = reflected (ωo's side)
 };
 
@@ -262,6 +262,59 @@ float3 BeerLambertTransmittance(float3 attenuationColor, float attenuationDistan
     float3 absorb = -log(max(attenuationColor, 1e-6)) / attenuationDistance;
 
     return exp(-absorb * distance);
+}
+
+// ---- 6f: rough glass (Walter et al. 2007, the GGX BTDF) -----------------------------------------------------------
+// Smooth glass on one visible GGX facet m per sample; f·|cos|/pdf of the full rough BSDF reduces to 6d's weight × G2/G1.
+// Source: pbrt-v4 src/pbrt/bxdfs.cpp DielectricBxDF::Sample_f (rough branch); Walter et al. 2007, EGSR, §4–5.
+
+// A visible microfacet normal m (unit, world) for ωo on the surface around n: 6b's SampleGgxVndf in the frame of n.
+float3 SampleVisibleNormal(float3 n, float3 wo, float alpha, inout uint rng)
+{
+    float3 tangent;
+    float3 bitangent;
+    BuildOrthonormalBasis(n, tangent, bitangent);
+    const float3 woLocal = float3(dot(wo, tangent), dot(wo, bitangent), dot(wo, n));
+    const float3 mLocal = SampleGgxVndf(float2(RandomFloat(rng), RandomFloat(rng)), woLocal, alpha);
+    return normalize(mLocal.x * tangent + mLocal.y * bitangent + mLocal.z * n);
+}
+
+// One choice per hit on rough glass. n = the shading normal on ωo's side (as in 6d), alpha = roughness².
+// A lost sample comes back with weight 0: the caller ends the path.
+GlassSample SampleRoughGlass(float3 n, float3 wo, bool entering, float ior, float alpha, inout uint rng)
+{
+    GlassSample result;
+    result.direction = float3(0.0, 0.0, 0.0);
+    result.weight = float3(0.0, 0.0, 0.0);
+    result.refracted = false;
+
+    // ωo below the smooth normal (a silhouette dip, 6c): VNDF needs ωo above n, so this sample is lost.
+    if (dot(wo, n) <= 0.0)
+    {
+        return result;
+    }
+
+    const float3 m = SampleVisibleNormal(n, wo, alpha, rng); // the facet this sample lands on
+
+    // A: the facet is smooth glass: 6d's step around m (Fresnel at ωo·m, coin, mirror/Snell, weight 1 or 1/η²).
+    result = SampleSmoothGlass(m, wo, entering, ior, rng);
+    // B: the renderer's surface is n: a reflection must stay above it, a refraction must cross it; else lost.
+    if (dot(result.direction, n) > 0.0 && !result.refracted)
+    {
+
+    }
+	else if (dot(result.direction,n) < 0.0 && result.refracted)
+	{
+
+    }
+	else
+	{
+        result.weight = 0.0;
+        return result;
+    }
+    // C: f·|cos|/pdf = 6d's weight × G2/G1 (G2 from f, G1 from the VNDF pdf); cos to n, the sign drops out (cos²).
+    result.weight *=SmithG2(dot(n, wo), dot(result.direction, n), alpha) / SmithG1(dot(n, wo), alpha);
+    return result;
 }
 
 #endif

@@ -210,7 +210,21 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
             // reflect / −1 refract: the new direction must be on that side of the real triangle, the next ray starts there.
             if (glassLobe)
             {
-                GlassSample glassSample = SampleSmoothGlass(surface.shadingNormal, -ray.Direction, surface.frontFace, InstanceData[info.instanceID].ior, rng);
+                // 6f D: α = roughness²; effectively smooth (α ≤ 0.001, pbrt-v4) keeps 6d's exact glass, else rough glass.
+                GlassSample glassSample = (GlassSample) 0;
+            	if (roughness * roughness <= 0.001)
+				{
+            		glassSample = SampleSmoothGlass(surface.shadingNormal, -ray.Direction, surface.frontFace, InstanceData[info.instanceID].ior, rng);
+                }
+                else
+                {
+                    glassSample = SampleRoughGlass(surface.shadingNormal, -ray.Direction, surface.frontFace, InstanceData[info.instanceID].ior, roughness * roughness, rng);
+                }
+                // 6f: a lost rough-glass sample (weight 0: ωi on the wrong side of n) ends the path.
+                if (all(glassSample.weight <= 0.0))
+                {
+                    break;
+                }
                 float side = glassSample.refracted ? -1.0 : 1.0;
                 if (side * dot(glassSample.direction, surface.geometricNormal) <= 0.0)
                 {

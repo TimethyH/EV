@@ -32,11 +32,16 @@ save them in `Resources/Screenshots/PathTracing/<step>/`.
 | `check_glass.evscene` | Bokšanský's Whitted Spheres (glass sphere, hollow glass shell, sphere lamp, checkerboard) at the origin; camera = the glTF's own camera "Figure7" (0, 2.8, −8.55), 5.96° down, fov 30 | glass (M3 6d–6f), next to the reference images |
 | `check_sky_chess.evscene` | A Beautiful Game at the origin (only the 16 pawn heads are glass: transmission 1, tint 0.8 from 6e on), camera low at the board edge along the black pawn row | glass + GGX dielectrics under the physical sky. Golden hour: untick Follow PC clock, Day of year 172, Clock time 20:15 (sun 4.9° at az 302.6°) or 19:15 (13.2°). Close-up camera used for the 6d pictures: position (0.36, 0.085, −0.115), looking at (0.22, 0.075, −0.157), fov 22 |
 | `check_glass_cornell.evscene` | the same box; both spheres smooth glass (white, transmission 1, IOR 1.5) | glass (M3 6d–6f): caustics, UseNee A/B, white furnace (raise `MaxBounces` to 64 there: glass paths are long) |
+| `check_glass_tint.evscene` | `check_glass_cornell` with tinted glass: left amber attenuation color (0.95, 0.55, 0.15), right teal (0.25, 0.75, 0.85), attenuation distance 0.3 m | Beer–Lambert absorption (M3 6e) |
+| `check_glass_rough.evscene` | `check_glass_cornell` with rough glass: left roughness 0.15, right 0.5 (clear, IOR 1.5) | rough glass (M3 6f): frosted look, blurred caustics, UseNee A/B, white furnace (rough glass loses a little energy by design: single-scattering microfacets) |
 
 Mesh order of `CornellBox-Sphere.obj` after EV's import: 0 left sphere, 1 right sphere, 2 white walls, 3 lamp (emissive
 10), 4 red wall, 5 blue wall.
 
-Next, made at the step that first needs them: `check_emitters` (Walter Globe) and the Cornell Box 2026 hero scene.
+| `check_emitters.evscene` | Bokšanský's Walter Globe (rough glass globe, roughness 0.3 × its land/sea roughness texture, area lamp, striped wall) at the origin; camera = the glTF's "ZoomOut" (0.031, 0.954, −6.087), 3° up, fov 30 | rough glass (M3 6f), emissive NEE + MIS, double-sided emitters |
+| `check_cornell_2026.evscene` | Bokšanský's Cornell Box 2026 (slatted pendant lamp, carved block, mirror ribbon, glass block) at the origin; camera = the glTF's "Concept_Camera" (0, 1.6, −4.55), 7° down, fov 46 | the hero scene: everything at once; lit only through the pendant's slats, so very noisy (light through glass and the mirror: Russian roulette in step 7, caustic options later) |
+
+How a glTF camera becomes EV's: EV mirrors glTF's z, so position (x, y, −z) and rotation quaternion (−x, −y, z, w).
 
 How the glTF check scenes were made (Assimp's OptimizeGraph merges nodes, so they are not written by hand): open an
 empty `.evscene`, drag the model in from the Assets panel, File > Save Scene, then move the root to the origin and set

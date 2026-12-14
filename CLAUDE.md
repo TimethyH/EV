@@ -128,7 +128,14 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   `pt_bsdf.hlsli`, B the back-face absorption in `path_tracer.hlsl`; check scene `scenes/checks/check_glass_tint.evscene`;
   board S12 ③/④ 6e (build log "round 6e issued"). **6e done** (2026-12-13, uncommitted): the developer's A + B
   (+ their own `transmission > 0` guard) passed review; checkpoint, Python port, UseNee A/B and furnace passed
-  (build log "Round 6e DONE"). Next: 6f rough. **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
+  (build log "Round 6e DONE"). Pushed 1937481. **Round 6f issued** (2026-12-14, uncommitted, shader only: no VS
+  build): rough glass (Walter 2007) = smooth glass on one VNDF facet, weight × G2/G1; Claude's `SampleVisibleNormal`
+  + the frame of `SampleRoughGlass` in `pt_bsdf.hlsli` (blanks A–C), lost-sample `break` + blank D (smooth or rough)
+  in `path_tracer.hlsl`; check scene `scenes/checks/check_glass_rough.evscene`; board S12 ③/④ 6f (build log
+  "round 6f issued"). **6f done** (2026-12-14, uncommitted): the developer's A–D passed review (walked through step
+  by step), checkpoint passed; Claude's Python port (unbiased vs a sphere integral), UseNee A/B and white furnace
+  passed; new check scenes `check_emitters` (Walter Globe) + `check_cornell_2026` (build log "Round 6f DONE").
+  Then step 7 (Russian roulette). **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
   a brute-force MC of EV's air (build log "SKY-6b"; Mitsuba venv deleted); GPU spot check passed (panorama texels =
   the port within 0.3 %). **SKY-6 done = SKY done.** FOG skipped again (ask when M3 ends). Next: back to M3, S0
   task 1.

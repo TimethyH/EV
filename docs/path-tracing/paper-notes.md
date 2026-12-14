@@ -198,6 +198,24 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
   both minus signs of Beer–Lambert were missed once (σa = −ln c / d, T = e^(−σa t)); an end-point check (t = d must
   give c) catches either. Build log "Round 6e DONE". (2026-12-13)
 
+### M3 glass step, round 6f (rough glass, Walter 2007)
+- Decision: rough glass is sampled only (VNDF facet, then the smooth-glass step on that facet), with no NEE at the
+  glass vertex, so the next light keeps MIS weight 1 as after 6d. NEE + MIS through rough glass (needs f and pdf on
+  their own, with the generalized half vector) stays a possible later improvement; the Walter Globe reference itself
+  renders with NEE and MIS off.
+- Finding: with VNDF sampling the full rough-dielectric f·|cos|/pdf (pbrt-v4 `DielectricBxDF`) reduces to the smooth
+  weight × G2(ωo, ωi)/G1(ωo) for both lobes; checked numerically to 7e-16 over 20,000 random samples (scratchpad
+  `check6f.py`). Single-scattering loss at one hit: < 0.1 % at roughness 0.1, up to ~7 % entering / ~20 % leaving at
+  0.5, 11–59 % at 1.0 (table in build log "round 6f issued"): expect the white furnace to show it.
+- Decision: smooth path when α < 1e-3 (pbrt-v4 `EffectivelySmooth`), so roughness-0 glass stays an exact delta;
+  EvalBsdf's opaque clamp (roughness ≥ 0.04) must not apply to glass. Build log "round 6f issued". (2026-12-14)
+- Verified: the developer's sampler's mean weight equals a brute-force sphere integral of Walter's f·|cos| to the
+  third decimal in 4 cases (unbiased for the model); UseNee on = off within 0.1/255; the white furnace shows the
+  single-scattering loss where predicted (0.5 ball ~8 % dark, ~18 % at the rim; 0.15 ball vanishes). Lesson: the
+  side test must READ the coin's choice and compare it with the side of n (first tries overwrote the choice).
+  Figures: `S12/s12_6f_rough_nee_on_29k.png` next to `s12_6d_glass_cornell_nee_on_14k.png`; Walter Globe + Cornell
+  Box 2026 first looks. Build log "Round 6f DONE". (2026-12-14)
+
 ### GI track research
 - Surfel radiance cascades: no paper exists; only SRC-DGI (BUAS student project 2025, Vulkan/Slang) → candidate C3.
   (2026-12-01, "GI track: surfel radiance cascades researched")

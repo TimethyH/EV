@@ -3434,3 +3434,69 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
   - Screenshots `Resources/Screenshots/PathTracing/S12/s12_6e_tint_nee_on|nee_off|furnace.png`; 🖼 Gallery row at
     y 6250 (text 01a27190-7512, 6d clear vs 6e tinted).
   Next: 6f rough glass (Walter 2007).
+
+## 2026-12-14 – M3 glass step, round 6f issued: rough glass (Walter 2007)
+
+- **What:** rough (frosted) glass = 6d's smooth glass on one GGX microfacet m per sample. Pick a facet ωo can see
+  (6b's VNDF), Fresnel + coin + mirror/Snell around m, drop the sample when ωi lands on the wrong side of the smooth
+  normal n, weight = 6d's weight × G2(ωo, ωi) / G1(ωo). No NEE at rough glass yet (`fromGlass` stays true, so the next
+  light found keeps MIS weight 1, as after 6d).
+- **Why the short weight:** f·|ωi·n| / pdf with pbrt-v4's full rough `DielectricBxDF::f` / `::PDF` (Walter et al.
+  2007 BTDF, VNDF pdf, the reflect/refract half-vector Jacobians): D, F (the coin), the Jacobians and the cosines
+  cancel. Claude's check (scratchpad `check6f.py`, plain Python): equal to G2/G1 (× 1/η² on refraction) to 7e-16
+  over 20,000 random samples (α 0.02–1, η 1.5 and 1/1.5).
+- **Claude's plumbing (shader only, no VS build, uncommitted):** `SampleVisibleNormal(n, wo, alpha, rng)` (6b's
+  `SampleGgxVndf` in the frame of n) and the frame of `SampleRoughGlass(n, wo, entering, ior, alpha, rng)` at the end
+  of `pt_bsdf.hlsli` (result = lost sample, silhouette guard, eta, m); `GlassSample.weight` comment (0 = lost);
+  `path_tracer.hlsl`: `if (all(glassSample.weight <= 0.0)) break;` after the glass sample. New check scene
+  `scenes/checks/check_glass_rough.evscene` (glass Cornell, left roughness 0.15, right 0.5) + README rows for it and
+  for `check_glass_tint` (missing since 6e). DXC cs_6_6 of path_tracer.hlsl clean; files stay CRLF.
+- **Blanks (4):** `TODO(human) 6f · A` smooth glass on the facet (expected: `SampleSmoothGlass(m, wo, entering, ior,
+  rng)`), `6f · B` side test against n (reflect needs ωi·n > 0, refract < 0; lost = weight 0), `6f · C` weight
+  ×= SmithG2(|ωo·n|, |ωi·n|, α) / SmithG1(|ωo·n|, α), `6f · D` in path_tracer.hlsl: α = roughness², smooth when
+  α < 1e-3 (pbrt-v4 `EffectivelySmooth`), else `SampleRoughGlass` (if/else: HLSL `?:` rejects structs, checked with
+  DXC).
+- **Numbers (board worked examples + practice key):** ωo 40°, facet tilted 15° away, η 1.5, α 0.09: cos(ωo, m)
+  0.574, F 0.070, reflect 70° from n, refract 18.1° from −n (smooth: 25.4°), G1 0.9986, weights 0.985 / 0.444.
+  Energy kept per hit (lost + G2/G1, 0–75°, entering | leaving): r 0.1 ≈ 1 | ≥ 0.999; r 0.3 0.97–1.00 | 0.93–0.99;
+  r 0.5 0.92–0.99 | 0.80–0.93; r 1.0 0.70–0.89 | 0.41–0.50 (single-scattering loss: the furnace will show it).
+- **Board:** S12 ⑤ moved to x 6465, ⑥ to x 7525; ③ 6f section 01a2719a-ac87 at x 4545 (Words 01a2719e-c22f,
+  card 1 + 2D sample figure, card 2 + 3D direction-cloud figure (three.js, tested in headless Chrome), card 3, card 4)
+  + continued section 01a271a0-421f (step card for the weight derivation, card 5, card 6 bridge); ④ 6f section
+  01a2719a-ac8c at x 5605 (ticks 01a271a1-9ea0…9ec0, 📋 01a271a1-9ed5, checkpoint 01a271a1-ebc1, 🔒 A ebc8 / B ebd8 /
+  C ebe8 / D ebf6, mistakes 01a271a1-ec02); ⑤ S12.Q6–Q8, S12.7, S12.8 + key text 01a271a2-a458; ⑥ 2 I-cans + "where
+  6f can bite"; color key got a 6f block (yellow = m), Resume, TIME and flow note 3a updated.
+- **Expected review traps:** side test against m (drops every refraction), threshold on roughness vs α or EvalBsdf's
+  0.04 clamp (roughness-0 glass turns rough), 1/η² applied twice, G1/G2 swapped (weights > 1), `?:` on structs.
+- **After the review:** Python port of the developer's A–C, UseNee A/B + white furnace on check_glass_rough (expect
+  the 0.5 ball slightly dark in the furnace), Whitted unchanged, Walter Globe (roughness texture), Gallery row
+  (smooth vs rough).
+- **Progress (2026-12-14, laptop):** A–D written by the developer, walked through step by step in chat (developer's
+  request), one point per message; all markers replaced by final comments; DXC cs_6_6 clean. A: `SampleSmoothGlass(m,
+  wo, entering, ior, rng)` first try. B: first wrote `result.refracted` from the side of n (renamed a dived
+  reflection to "refracted" and kept it), then an else that also dropped good refractions; final = keep reflect &
+  ωi·n > 0 or refract & ωi·n < 0, else weight 0 + return. C: `weight *= SmithG2(n·ωo, ωi·n, α) / SmithG1(n·ωo, α)`
+  first try (no abs: fine, SmithLambda uses cos²). D: condition α ≤ 0.001 right, branches swapped once. Checkpoint
+  passed (developer: left ball soft, right milky, caustics spread; Whitted unchanged). Own-words why (NEE off +
+  weight 1 at non-delta rough glass) right: one strategy ran. Left: Claude's checks. Before a push: the given `eta`
+  in SampleRoughGlass is now unused (A passes ior): remove it.
+- **Round 6f DONE (2026-12-14, laptop). Verified by Claude, ALL PASS:**
+  - *Python port* of the developer's SampleRoughGlass + 6d's SampleSmoothGlass (scratchpad `port6f.py`): per sample
+    weight = pbrt-v4's full rough DielectricBxDF f·|cos|/pdf to 8.6e-16 (45,112 kept of 50,000 random samples);
+    unbiased: mean weight = brute-force ∫ f·|cos| dω over the sphere (1200 × 600 grid): r 0.3/40° in 0.4688 ± 0.0002
+    vs 0.4692, r 0.5/40° in 0.4608 vs 0.4609, r 0.5/60° out 0.9556 vs 0.9556, r 0.8/20° in 0.4319 vs 0.4319.
+  - *UseNee A/B* on `check_glass_rough.evscene` (29,204 vs 41,299 spp, Follow PC clock OFF): max difference 0.1/255
+    over the 9 regions incl. both blurred caustics and both balls.
+  - *White furnace* (MaxBounces 64): the 0.15 ball vanishes (168.7 vs wall 168.0, a hairline at the silhouette);
+    the 0.5 ball stays darker, 162 in the middle and 154 at the rim (linear ≈ 8 % and 18 % lost) = the predicted
+    single-scattering loss (card 3 table), not a bug.
+  - Whitted (roughness 0) unchanged (developer's capture `Resources/Screenshots/whitted.png`).
+  - New check scenes (owner's request): `check_emitters.evscene` (Walter Globe, glTF camera ZoomOut) and
+    `check_cornell_2026.evscene` (Cornell Box 2026, glTF Concept_Camera), made by drag + Save As + a script for the
+    root/camera (glTF to EV: position (x, y, −z), quaternion (−x, −y, z, w)); README rows. Walter Globe renders
+    right (frosted land, clearer sea, blurred caustic). Cornell 2026 at 19k spp still sparkles: light that reaches
+    the lamp only through glass or the mirror ribbon (an argument for step 7 + the optional caustic rows).
+  - Screenshots `Resources/Screenshots/PathTracing/S12/s12_6f_rough_nee_on_29k`, `_nee_off_41k`, `_furnace_64`,
+    `s12_6f_walter_globe_17k`, `s12_6f_cornell_2026_19k`; 🖼 Gallery row x 1460 y 6250 (text 01a271f4-5fd4; 6d smooth
+    vs 6f rough, Whitted, Walter Globe, Cornell 2026).
+  Next: commit when asked, then step 7 (Russian roulette).
