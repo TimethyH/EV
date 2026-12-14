@@ -3555,3 +3555,50 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
 - Screenshots `Resources/Screenshots/PathTracing/S13/s13_rr_off_glass_cornell_15k`, `_on_glass_cornell_28k`,
   `_furnace_64`, `_off_cornell_2026_9k`, `_on_cornell_2026_18k`.
 - Next: own-words why + check-in answers, board ④ ticks + mistakes card, commit when asked, then FOG-r.
+- Own-words why + check-in answered; comments cut; committed + pushed f757a89 (developer's request).
+
+## 2026-12-14 – FOG-r started: course boards + round 1a planned (laptop, no code yet)
+
+- **Developer's choices:** sun shadows from a real **shadow map** (EV's raster had none; a RayQuery per froxel was
+  the other option), and the full scope **core + temporal + ambient**: FOG-1 the volume (1a plumbing + integration,
+  1b exponential slices + height fog + phase), FOG-2 shadow map + god rays, FOG-3 temporal jitter + reprojection,
+  FOG-4 sky light. About 6 rounds (more than the 2–3 told before, because of the shadow map + temporal + ambient).
+- **New way of working (developer's request):** the developer now does the GPU-facing **plumbing** too (shader
+  shells, constants structs, root signatures, PSOs, 3D textures, graph passes), guided step by step in chat (what,
+  why, the pattern to copy, done when). Claude keeps panel lines, check scenes, docs, verification. A 4th check-in
+  question per round tunes the split. Meant to continue in M4/M5 if it works.
+- **Design for 1a:** two persistent 3D textures 160 × 90 × 64 RGBA16F (graph textures are 2D only, FOG-3 needs
+  history): "Fog Scattering" (rgb = S, a = σt) and "Fog Integrated" (rgb = L, a = T up to the FAR side of slice k).
+  Slices measured along each ray (as SKY-5), 1a equal length over a 100 m range. Passes: Fog Scattering (compute,
+  per froxel), Fog Integrate (compute, one thread per column, Hillaire's slice integral S(1 − e^(−σtΔ))/σt), Fog
+  Apply (full screen after Aerial Perspective, blend ONE + SRC_ALPHA = surface × T + L; sky pixels get the whole
+  range; near fade below one slice). Sun = sun color × 5 (`m_ptSunIrradiance`), so thick white fog settles at
+  5/(4π) ≈ 0.40.
+- **Boards:** FOG hub under the practice board, "🔧 P0 · Plumbing a pass in EV" (the anatomy of a pass with SKY-5's
+  aerial perspective as the worked example; reused for M4/M5), FOG-1 topic board (③ 1a math: one ray, froxels,
+  Hillaire's integral, front-to-back, the lookup; ④ 1a: plumbing steps P1–P4, blanks A + B, checkpoints).
+  Worked numbers in scratchpad `fog1.py` / `fog2.py`.
+- Next: developer reads ③ 1a, then plumbing step P1 in chat.
+- **Changed the same day (developer):** grid 240 × 135 × 64 instead of 160 × 90 (8 px froxels at 1080p, as in their
+  earlier fog and TLOU2's default; 16.6 MB per volume, Dispatch 30 × 17 × 64 / × 1, 1 row past the edge). Rule: follow
+  TLOU2 closely unless EV can't or a better way exists; differences listed on the FOG hub ("TLOU2 map": slice range
+  scaled for metre scenes, slices along the ray, HG phase, one sun shadow map instead of a cascade cache, sky ambient
+  instead of baked probes, density + lighting in one pass; PS4 culling/async work skipped). Cards updated; a fresh
+  agent's audit of both boards found 1 wrong link + 5 small inconsistencies, all fixed.
+
+## 2026-12-15 – FOG-1a plumbing P1 DONE: the `VolumetricFog` class + its two volumes (laptop)
+
+- **Developer's choice:** the fog is its own class (`OceanRenderer/include/fog.h`, `source/fog.cpp`) in RcToy's
+  shape (`Initialize` / `AddPasses` / `DrawPanel` / `Release`), not more members on `Ocean`.
+- **Developer's code (guided step by step in chat, the first plumbing round):** the grid constants (240 × 135 × 64,
+  three named `constexpr`), the class declaration, `Initialize` (one Tex3D RGBA16F desc with the UAV flag, two
+  `CreateTexture` calls: "Fog Scattered Texture", "Fog Integrated Texture"), `Release`, and the wiring in `Ocean`
+  (forward declaration, member `m_volumetricFog`, create + Initialize after RcToy, `DrawPanel` in the Path Tracing
+  panel, Release in `UnloadContent`). Review points (one per message): no `public:`, a declared-but-undefined
+  constructor (LNK2019 once `make_shared` uses it), empty `Release`, `AddPasses` placed before HDR Color + depth
+  exist (moved by Claude after the "Aerial Perspective" apply pass, on request).
+- **Claude:** the two files + vcxproj/filters entries, file comment, the Fog panel lines + settings moved from
+  `Ocean` into the class, the null-checked release, markers replaced by short comments.
+- Builds (developer, VS). Nothing is drawn yet: `AddPasses` is empty until P2.
+- **Next:** the `ocean_scene.cpp` split (`docs/tasks/ocean-scene-refactor.md`, on branch `refactor/systems`, one
+  commit per step, performance measured per step), then FOG-1a P2 inside the new structure.

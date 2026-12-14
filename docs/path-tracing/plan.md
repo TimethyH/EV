@@ -230,6 +230,16 @@ medium. Two parts:
   ray towards the sun at the scatter point, MIS with the surface hit), sharing M5's water medium sampling. God rays
   come out by themselves; underwater shafts come with M5.
 - Reference: the developer's own raymarched volumetric fog from Traverse (private; notes outside this repo).
+- **FOG-r rounds (decided 2026-12-14):** EV's raster has no shadow map, so FOG-2 builds one (developer's choice over a
+  RayQuery per froxel). Scope = core + temporal + ambient. Follow TLOU2 (Kovalovs 2020) closely unless EV can't or a
+  better way exists (developer, 2026-12-14); the follow/differ list is on the FOG hub board ("TLOU2 map").
+  | Round | What | Check |
+  |---|---|---|
+  | FOG-1a | Plumbing by the developer (2 persistent 3D volumes 240 × 135 × 64 = TLOU2's default, 8 px froxels at 1080p, passes Fog Scattering / Fog Integrate / Fog Apply) + Hillaire's slice integral + the per-pixel lookup; uniform fog, equal slices | Scene fades into grey; density 0 = old image |
+  | FOG-1b | Exponential slices, height fog density, Henyey–Greenstein phase + the scattering angle, sun transmittance from the sky LUT | Fog pools low, glows towards the sun |
+  | FOG-2a/b | Sun shadow map (depth pass from the sun, ortho fitted to the scene) + sampling it per froxel | God rays behind objects |
+  | FOG-3 | Jitter + reprojection with a history volume (~5 % blend, Hillaire 2015 / TLOU2) | No slice banding |
+  | FOG-4 | Sky light in the fog (EV's diffuse irradiance / sky) | Fog in shadow is blue-grey, not black |
 
 ## GI techniques track (added 2026-11-22)
 

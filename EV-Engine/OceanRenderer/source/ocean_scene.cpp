@@ -18,6 +18,7 @@
 #include "convolution_pso.h"
 #include "ocean_pso.h"
 #include "rc_toy.h"
+#include "fog.h"
 #include "DX12/skybox_pso.h"
 #include "DX12/root_signature.h"
 #include "DX12/sdr_pso.h"
@@ -970,6 +971,10 @@ bool Ocean::LoadContent()
     m_rcToy = std::make_shared<RcToy>();
     m_rcToy->Initialize();
     m_editor->AddPanel("RC-0", [this]() { m_rcToy->DrawPanel(*m_editor); }, Editor::DockSlot::Center, m_showRcToyPanel);
+
+    // Volumetric Fog
+    m_volumetricFog = std::make_shared<VolumetricFog>();
+    m_volumetricFog->Initialize();
 
     // Start the loading task to perform async loading of the scene file.
     // m_loadingTask = std::async(std::launch::async, std::bind(&Ocean::LoadScene, this,
@@ -2449,6 +2454,9 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
             });
     }
 
+    // FOG-1a: the volumetric fog on top of everything drawn (needs HDR Color + depth), before the tonemap.
+    m_volumetricFog->AddPasses(rg);
+
     // M2 path tracer debug view: one camera ray per Scene panel pixel, traced against the TLAS with RayQuery.
     // SideEffects keeps it when the viewport doesn't show it; otherwise look at it in Render Graph, then Texture Viewer.
     RGTexture ptDebug;
@@ -3133,6 +3141,8 @@ void Ocean::DrawPathTracingPanel()
     ImGui::SliderFloat("Distance scale", &m_skyAerialDistanceScale, 1.0f, 32.0f, "%.1f x");
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("1 = real air (EV's ocean ends at ~1 km, so barely visible). 20 = the scene is read as 20 times bigger: distant water hazes blue.");
     ImGui::EndDisabled();
+    // FOG-1a: local fog in front of the camera (raster only), the VolumetricFog's own lines.
+    m_volumetricFog->DrawPanel();
     // M3 5d: the sun disk. Direction + color come from the Directional Light panel. Turn it off for a sky HDR that
     // already contains a sun (sky4k has none), or that sun is counted twice.
     ImGui::Checkbox("Sun disk", &m_ptSunEnabled);
@@ -3217,6 +3227,11 @@ void Ocean::UnloadContent()
     m_editor.reset();
     m_viewportTexture.reset();
 
+    if (m_volumetricFog)
+    {
+        m_volumetricFog->Release();
+        m_volumetricFog.reset();
+    }
     // m_GUI.reset();
     // m_swapChain.reset();
 

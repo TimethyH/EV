@@ -1,0 +1,313 @@
+# Task: split `ocean_scene.cpp` into reusable systems (three layers)
+
+Status: **PLANNED 2026-12-15** (analysis by Claude, laptop; v2 after the developer's review). Not started. Claude
+does the refactor in the next sessions; the developer reviews each step's diff. FOG-1a is paused until this lands,
+so `VolumetricFog` is built in the new shape from the start.
+
+**The developer's three rules for this task (2026-12-15):**
+1. **Reusable:** a new project next to the ocean must be able to use the systems (sky, environment, path tracer,
+   fog, sun, camera) without copying code out of the ocean app.
+2. **Close to the origin:** move code, don't rewrite it. Clean up only what's needed. It must still feel like the
+   developer's own engine afterwards, not a stranger's (see §7).
+3. **A Patroni board at the end** explaining how the systems are structured (step 12, §12).
+
+## 1. Why
+
+`OceanRenderer/source/ocean_scene.cpp` is 3631 lines and `ocean_scene.h` 566. The class `Ocean` is at the same time
+the application (a `Game`: window, swap chain, editor host, frame loop, input), the ocean, the physical sky, the
+environment / image based lighting, the sun and time of day, the ray tracing scene, the path tracer, the presets and
+the camera controller. Every milestone added its part to the same class: nothing can be read on its own, the
+frame's order is buried in a 590-line `RecordRenderGraph`, and no other project can use any of it.
+
+**Rule for every step: behaviour stays identical.** No shader logic changes, same pass names, same pass order in the
+Render Graph window, same panel contents (until step 10's panel split, which the developer approves first).
+
+## 2. What the file does today (map, line numbers of 2026-12-14)
+
+| Lines | What | Goes to |
+|---|---|---|
+| 1–38 | includes, IBL sizes (`g_brdfTextureSize`, `g_skyboxCubemapSize`, `g_specularSampleCount`) | Environment |
+| 45–248 | Root enums + constants structs: `PtDebugRoot`, texture slots, `EnvImportanceRoot`, 6 sky roots + structs, `g_maxRtInstances`, `PtInstanceData`, `PtEmissiveLight`, `RawBufferSrvDesc`, `PtDebugConstants`, `SceneView` names | PathTracer, Environment, PhysicalSky, App |
+| 250–557 | Preset file format, JSON read/write, `ColorFromHex`, 8 built-in presets (~300 lines of data) | OceanPresets (app) |
+| 559–593 | static `m_camera`, `LookAtMatrix` (**unused**), `FloatToHalf` | App / `helpers.h` |
+| 596–673 | constructor (window events), destructor, DPI, resize, `ResizeViewport` | App |
+| 675–870 | `CreateBRDFLUT`, `UpdateImageBasedLighting`, `SetEnvironment`, `UpdatePhysicalSkyEnvironment`, `BuildEnvironment`, `StartEnvironmentBuild`, `ApplyEnvironment` | Environment (+ PhysicalSky's bake hand-off) |
+| 872–938 | `GetModulePath`, `LoadingProgress`, `LoadScene` (**never called**) | dead |
+| 940–1378 | `LoadContent`, 440 lines: swap chain + GUI + editor + panels (945–975); meshes + textures + the built-in "Ocean" object (989–1020); ocean cascades + H0 (1024–1035); ocean root signatures + PSOs (1037–1089); PT root signature + PSOs + null views + samplers (1091–1143); env importance (1145–1158); 4 sky LUT passes (1159–1191); raster sky (1192–1213); aerial perspective (1214–1243); IBL PSOs (1245–1252); BRDF LUT, ocean render params, foam params (1261–1292); 8 textures (1294–1331); environment + editor callbacks (1337–1342); lights, PC clock, presets, `--preset` (1344–1372) | each system's `Initialize`; the rest stays in the App |
+| 1380–1503 | `OnUpdate`: FPS, swap chain wait, sun, IBL reload, physical sky environment, camera move, 3 directional lights (2 unused leftovers), skybox PSO matrices, foam delta time, a hard-coded raster point light, then `OnRender` | App + Sun + CameraController + OceanSimulation |
+| 1505–1567 | `OnRender`: full screen toggle, viewport resize, BLAS/TLAS preparation, `RecordRenderGraph`, GUI, present | App + RaytracingScene |
+| 1569–1820 | `PathTracerSceneChanged`, `BindPathTracingResources`, `GetPtPointLights`, `GetPtSunConstants` | PathTracer (+ Sun) |
+| 1827–1866 | `UpdateSunFromTimeOfDay` | Sun |
+| 1870–1948 | `CreateSkyRasterPipelineState`, `CreateSkyAerialApplyPipelineState` | PhysicalSky |
+| 1950–2540 | `RecordRenderGraph`: BLAS + TLAS builds (1955–2005), ocean simulation (2007–2079), environment imports (2081–2085), env importance (2087–2124), sky transmittance + multiple scattering (2126–2166), sky view + panorama bake + aerial volume (2167–2292), HDR color + depth (2296–2300), raster sky or skybox (2302–2357), ocean surface (2359–2401), objects (2403–2416), aerial apply (2418–2450), PT Debug (2452–2479), path tracer (2481–2514), tonemap (2516–2534), RC-0 (2537) | each system's `Add…Passes`; the App keeps the order (§8) |
+| 2542–2594 | `OnGUI` (loading window = dead with `LoadScene`), `DrawMenu` | App |
+| 2597–2962 | Ocean Parameters panel, presets panel, `RegenerateSpectrum`, preset capture / apply / load / save | OceanSimulation + OceanPresets (app) |
+| 2964–3079 | Light Parameters panel: directional light, time of day, the path tracer's point lights | Sun + PathTracer |
+| 3082–3182 | "Path Tracing" panel: PT toggle + views, **plus** physical sky, aerial perspective, fog, sun disk, BLAS/TLAS stats | PathTracer, PhysicalSky, VolumetricFog, Sun, RaytracingScene |
+| 3184–3237 | `UnloadContent` (resets ~40 members, half of them never created) | each system's `Release` |
+| 3239–3485 | `InitPhillipsSpectrum` (**unused**), JONSWAP + direction spectrum, `GenerateH0` (CPU, uses `FloatToHalf`), `UpdateSpectrumParameters` | OceanSimulation (`ocean_spectrum.cpp`, app) |
+| 3486–3631 | keyboard, mouse move, mouse wheel | App + CameraController |
+
+**Callers:** only `main.cpp:40` creates the class. The engine calls it through `Game` (`Window::RegisterCallbacks`:
+`OnUpdate`, keys, mouse); `OnUpdate` calls `OnRender`. The editor knows nothing about `Ocean`: it calls back through
+`AddPanel`, `AddMenuCallback`, `SetEnvironmentCallback`, `SetCameraChangedCallback`, `RegisterBuiltInObject("Ocean")`.
+
+## 3. Who reads what (the couplings the split must keep)
+
+- **The sun** (`m_directionalLights[0]` + the PT sun settings) is read by the raster lights (`EffectPSO`, `OceanPSO`),
+  the sky view LUT, the panorama bake key, the raster sky disk, the aerial volume, the path tracer
+  (`GetPtSunConstants`, also its reset snapshot) and soon the fog. Written by the Light Parameters panel, time of
+  day and presets.
+- **The environment** (skybox cube + IBL + BRDF LUT + importance map) is read by the skybox pass, the ocean surface,
+  the objects (via `SetIBLTextures` on two PSOs), PT Debug, the path tracer, the env importance pass. Written by an
+  HDR file (start-up, editor drop, preset) or the physical sky's bake (async build on the compute queue, fix B).
+- **The sky's transmittance LUT** is read by multiple scattering, sky view, the raster sky, the aerial volume, the
+  path tracer (t7) and soon the fog. The sky view LUT feeds the raster sky and the panorama bake.
+- **HDR Color + depth** (graph textures made in the frame) are written by sky/skybox, ocean, objects; read by the
+  aerial apply, PT Debug, the path tracer (t1), the tonemap, soon the fog.
+- **The camera** (static `Ocean::m_camera`) is read by nearly everything; `EffectPSO` / `OceanPSO` keep a reference.
+- **The ray tracing scene** is filled from the editor's spawned scenes in `OnRender` and read by the BLAS/TLAS
+  passes, `BindPathTracingResources`, the snapshot and the PT panel.
+- **Presets** write the ocean (spectrum, render params, foam), the environment (skybox path) and the sun, and turn
+  time of day off.
+
+## 4. The three layers
+
+| Layer | Project / folder | What's in it | Depends on |
+|---|---|---|---|
+| **1 · Engine core** | `EV-Engine` (as now: `core/`, `DX12/`, `resources/`, `editor/`, `raytracing/`, `UI/`, `utility/`) | device, queues, render graph, textures, loaders, editor, BLAS cache + TLAS, `EffectPSO`, `SkyboxPSO`, `SDRPSO` | nothing above it |
+| **2 · Rendering systems** | `EV-Engine`, new folders `header/systems/` + `source/systems/`, shaders in `EV-Engine/shaders/` (`sky/`, `raytracing/` already there; new `ibl/`, `raster/`, `post/`, `fog/`) | `CameraController`, `Sun` (+ the time-of-day math), `Environment`, `PhysicalSky`, `RaytracingScene`, `PathTracer`, `VolumetricFog`, `Tonemap`, and the shared pieces: `FrameContext`, `ComputePipeline` (today's `OceanCompute`), `ConvolutionCompute`, small helpers (§10) | layer 1 only |
+| **3 · App** | `OceanRenderer` (or a new project next to it) | `OceanRendererApp` (the `Game`: window, swap chain, editor, its own frame recipe), `OceanSimulation` + `OceanPSO` + the spectrum + `OceanPresets`, `RcToy` | layers 1 + 2 |
+
+**Why layer 2 lives inside the EV-Engine library** and not in a new library: the engine already holds the sky and
+path tracer shaders and the `raytracing/` code; a second static library would add a project, include paths and a
+link step for no gain now. The folder boundary + the contract (§5) keep it separable later.
+
+**What a new project looks like** (the test for rule 1): a new `Game` subclass that owns, say, `CameraController`,
+`Sun`, `Environment`, `PhysicalSky` and `PathTracer`, calls their `Initialize` in `LoadContent`, their `Update` in
+`OnUpdate`, and their `Add…Passes` in its own frame recipe. About 100 lines for a lit, path traced scene with a
+physical sky. No "standard frame" class that wires everything automatically: wait for a second project to show
+what really repeats.
+
+## 5. The contract every system follows (checked at each step)
+
+1. **Includes nothing from OceanRenderer** (grep the system's files for `ocean_` / `OceanRenderer`).
+2. **Never reaches into another system or the editor.** Inputs come through `FrameContext` (camera, viewport, sun,
+   HDR color, depth) and the explicit outputs of the system before it (`SkyFrame`, `EnvironmentFrame`, the TLAS
+   handle). The ray tracing scene gets a list of scenes, not the editor.
+3. **Settings are a plain struct** (`PhysicalSky::Settings`, …) that an app or a preset can set; `DrawPanel` is
+   optional and only edits that struct.
+4. **No hard-coded asset paths:** the app passes them (`Environment::Initialize(defaultSkyPath)`).
+5. **Its shaders live in `EV-Engine/shaders/` and load with `LoadSource`** (runtime DXC, hot reload, no build step
+   in the app). Six shaders move for that: `ibl_convolution`, `ibl_specular`, `brdf_lut` (Environment),
+   `skybox_VS/PS` (Environment's skybox pass), `HDR_to_SDR_VS/PS` (Tonemap), `vertex`/`pixel` (`EffectPSO`, the raster
+   objects). They're SM 6.0 already (DXC), so `cs_6_6` / `ps_6_6` is a small step; checked one by one in step 1.
+6. **Shape:** `Initialize(...)`, `Update(...)` when it has per-frame CPU work, `Add…Passes(rg, frame, …)` returning
+   its handles, `DrawPanel()`, `Release()`. The same shape RcToy already has.
+
+## 6. The systems
+
+| System (files) | Moved from (`Ocean::` functions + members of today) | Per frame | Panel |
+|---|---|---|---|
+| `CameraController` (`systems/camera_controller.*`) | WASD / pitch / yaw / speed members, the camera part of `OnUpdate`, `OnKeyPress/Release`'s movement keys, `OnMouseMove`, `OnMouseWheel` speed, `m_pAlignedCameraData` reset, the editor's camera-changed lambda | `Update(dt)` moves the camera | (the speed tooltip) |
+| `Sun` (`systems/sun.*`; `sun_position.*` moves next to it) | `m_directionalLights[0]`, `m_ptSun*`, all time-of-day members, `UpdateSunFromTimeOfDay`, `GetPtSunConstants` (becomes `SunState`), Light panel's Directional + Time of day + the Sun disk lines | `Update(dt, camera)` → `SunState` | Light |
+| `Environment` (`systems/environment.*`) | `CreateBRDFLUT`, `UpdateImageBasedLighting`, `SetEnvironment`, `BuildEnvironment`, `StartEnvironmentBuild`, `ApplyEnvironment`, `EnvironmentMaps`, the IBL + skybox + importance members, the Env Importance pass, the Skybox pass | `Update()` swaps a finished build; `AddPasses(rg)` → `EnvironmentFrame` | (counter lines) |
+| `PhysicalSky` (`systems/physical_sky.*`) | the 4 sky LUT passes, panorama bake + key, `m_physicalSkyMaps`, `UpdatePhysicalSkyEnvironment`'s bake hand-off, raster sky + aerial PSOs/passes, `m_physicalSky`, aerial settings | `AddLutPasses(rg, frame)` → `SkyFrame`; `AddBackgroundPass`; `AddAerialApplyPass` | Sky |
+| `RaytracingScene` (`systems/raytracing_scene.*`) | `m_blasCache`, `m_rtInstances`, `m_rtInstanceTable`, `m_rtInstancesFound`, `m_tlas`, `m_tlasBuild`, `m_blasBuilds`, the gather in `OnRender`, the BLAS/TLAS passes, the BLAS/TLAS panel lines | `Gather(scenes)`; `AddBuildPasses(rg)` → TLAS handle | stats |
+| `PathTracer` (`systems/path_tracer.*`) | `PtDebugRoot`, texture slots, `PtInstanceData`, `PtEmissiveLight`, `PtDebugConstants`, `RawBufferSrvDesc`, PT PSOs + null views, `m_ptAccumulation` + counters, `PtSceneSnapshot` + `PathTracerSceneChanged`, `BindPathTracingResources`, PT point lights + `GetPtPointLights`, the PT Debug + Path Tracer passes | `AddPasses(rg, frame, tlas, env, sky)` → PT Debug + accumulation handles | Path Tracing + point lights |
+| `VolumetricFog` (`systems/fog.*`, the developer's) | `m_fog*` settings + the Fog panel lines (Claude's, uncommitted), `g_fogFroxelGridSize` (the developer's) | `AddPasses(rg, frame, sky)` | Fog |
+| `Tonemap` (`systems/tonemap.*`) | `m_sdrPSO`, the Tonemap pass, `m_viewportTexture` stays the App's | `AddPass(rg, shown, target)` | none |
+| *(app)* `OceanSimulation` (`ocean_simulation.*` + `ocean_spectrum.cpp`) | cascades, H0, JONSWAP, ocean PSOs, foam, `m_jonswapParams`, the plane mesh + the built-in "Ocean" object, the ocean passes, Ocean Parameters panel | `Update(dt)`; `AddSimulationPasses(rg)`; `AddSurfacePass(rg, frame, env)` | Ocean Parameters |
+| *(app)* `OceanPresets` (`ocean_presets.*`) | `OceanPreset`, the built-ins, JSON IO, the presets block | none (`OceanRendererApp::ApplyPreset` hands each part to OceanSimulation / Environment / Sun) | inside Ocean Parameters |
+| *(app)* `OceanRendererApp` (`ocean_renderer_app.*`, today's `ocean_scene.*`) | window, swap chain, GUI, editor, render graph, the camera, viewport, `OnUpdate` / `OnRender` / `OnGUI` / `DrawMenu`, the Objects pass, the frame recipe | the frame recipe (§8) | menu, Scene view combo |
+
+## 7. Close to the origin (how the code is moved, rule 2)
+
+- **Move, don't rewrite.** A function moves with its body as it is: same statements, same order, same local
+  names, same comments (milestone tags like SKY-4 / M3 5d stay). The diff of a step should read as "this block
+  moved from ocean_scene.cpp to physical_sky.cpp" plus the few lines that connect it.
+- **Names stay.** Members keep their names (`m_skyTransmittanceLut` stays `m_skyTransmittanceLut` inside
+  `PhysicalSky`), functions keep theirs (`StartEnvironmentBuild` stays `StartEnvironmentBuild` inside `Environment`).
+  Only class names are new. Two renames are exceptions, and only with the developer's yes (§13): `Ocean` (the app)
+  and `OceanCompute` (used by every system, says "ocean").
+- **What may change:** how a function gets its input (`m_camera` becomes `frame.camera`, `m_directionalLights[0]`
+  becomes `sun`), who owns a member, splitting `LoadContent` / `RecordRenderGraph` into the per-system functions
+  they already consist of (each block becomes the body of `Initialize` / `Add…Pass`, in the same order), deleting
+  §9's dead code, the §10 helpers where the same 10+ lines repeat 3+ times.
+- **What doesn't change:** shader code (only file location + how it's loaded), pass names, resource names, panel
+  texts, the frame's pass order, behaviour.
+- **"Where did it go" (Appendix A):** every old function and member block with its new file + function. Filled in
+  during each step and put on the Patroni board, so nothing has to be searched for.
+
+## 8. Frame context + the frame recipe
+
+```cpp
+// What every system's Add…Passes gets this frame (filled by OceanRendererApp::RecordRenderGraph).
+struct FrameContext
+{
+    const EV::Camera& camera;
+    uint32_t viewportWidth = 1, viewportHeight = 1;
+    float deltaSeconds = 0.0f;
+    const SunState& sun;
+    EV::RGTexture hdrColor, depth;   // valid from the background pass on
+};
+// Outputs one system hands to the next (graph handles, valid this frame only).
+struct EnvironmentFrame { EV::RGTexture cubemap, diffuseIrradiance, specularIrradiance, brdfLut, importance; };
+struct SkyFrame { EV::RGTexture transmittance, multiScattering, skyView, aerialVolume; }; // invalid while off
+```
+
+Environment changes reach the raster PSOs through ONE callback the App sets (`Environment::SetChangedCallback`), so
+`Environment` never knows `EffectPSO` / `OceanPSO`.
+
+`OceanRendererApp::RecordRenderGraph` (~60 lines), in today's declaration order, so the Render Graph window shows
+the same passes in the same order:
+
+```text
+tlas        = rtScene.AddBuildPasses(rg)                    // Build BLASes, Build TLAS
+              oceanSimulation.AddSimulationPasses(rg)       // Spectrum, FFT ×4, Permute, Mips per cascade
+env         = environment.AddPasses(rg)                     // imports + Env Importance
+sky         = physicalSky.AddLutPasses(rg, frame)           // Transmittance, Multi Scattering, Sky View, Panorama, Aerial volume
+frame.hdrColor, frame.depth = rg.Create(...)
+              physicalSky.AddBackgroundPass(...) or environment.AddSkyboxPass(...)
+              oceanSimulation.AddSurfacePass(rg, frame, env)
+              AddObjectsPass(rg, frame, env)                // App: the editor's spawned scenes
+              physicalSky.AddAerialApplyPass(rg, frame, sky)
+              fog.AddPasses(rg, frame, sky)                 // FOG-1a, the developer's
+pt          = pathTracer.AddPasses(rg, frame, tlas, env, sky)
+              tonemap.AddPass(rg, shown, viewport)
+              rcToy.AddPasses(rg)
+rg.Execute(commandList)
+```
+
+## 9. Dead code to delete (step 0; each checked with a whole-repo grep, 2026-12-14)
+
+- Members never created, only reset: `m_cubeMesh`, `m_defaultTexture`, `m_rootSignature`, `m_pipelineState`,
+  `m_skyboxSignature`, `m_HDRRootSignature`, `m_SDRRootSignature`, `m_HDRPSO`, `m_SDRPipelineState`,
+  `m_skyboxTextureMip1`, `m_vertexBuffer(View)`, `m_indexBuffer(View)`, `m_depthBuffer`, `m_depthDescriptorHeap`,
+  `m_fenceValues`, `OceanH0Values`, the commented-out member blocks.
+- **Loaded at start-up but never drawn:** `m_chessboard` (`ABeautifulGame.gltf`) and `m_boat` (`ship-large.obj`).
+  Removing them also makes start-up faster.
+- `LoadScene`, `LoadingProgress`, `m_loadingTask`, `m_scene`, and the loading window in `OnGUI` (`m_isLoading` is
+  only set inside `LoadScene`, which nothing calls). Scene loading is the editor's job now.
+- `LookAtMatrix`, `InitPhillipsSpectrum` (its comment says it was kept on purpose: **ask** before deleting),
+  `#define PI` (use `XM_PI`), the duplicate `#include "DX12/skybox_pso.h"`.
+- Constructor: `m_pWindow->Update += …OnUpdate` appears twice, and the `Update` / `KeyPressed` / `MouseMoved`
+  delegates are never fired by `Window` (it calls the game through `RegisterCallbacks`), so those subscriptions are
+  dead. `Resize` and `DPIScaleChanged` stay (those delegates do fire).
+- `OnUpdate`: directional lights 1 and 2 + `lightAnimTime` (demo leftovers), and the raster point light rebuilt
+  every frame with test values ("White light for testing" is actually blue): **ask** whether the raster keeps it.
+- Out of scope, mention only: `EV-Engine/source/demo.cpp` + `header/demo.h` (an older copy of the app inside the
+  engine) and the ShaderArt project.
+
+## 10. Formatting and code shape (new files only)
+
+- **One layout per `.cpp`:** file header comment (what the system does, who owns it, when each function runs) ·
+  includes (std, engine, app) · anonymous namespace: sizes → Root enums → constants structs (each with a
+  `static_assert` on its size, as RcToy does) → small helpers · `Initialize` (one `Create…Pass()` per pass) ·
+  `Update` · `Add…Pass` functions · `DrawPanel` · `Release`.
+- **Headers:** public API first; private members grouped under section banners: settings (panel) · resources ·
+  pipelines · per-frame state.
+- **Section banners:** the divider style `DrawOceanParameters` already uses (`// ── Ocean Parameters ──…`, line
+  2596), on every section of every new file, to column 120, so the file's outline shows when scrolling.
+- **Indentation:** today the `.cpp` uses spaces with 41 tab-indented lines mixed in, the header uses tabs. One style
+  (question §13), written into `.editorconfig` (`indent_style` / `indent_size`), applied to the new files.
+- **Small helpers, only where the same lines repeat 3+ times today** (in `systems/system_helpers.h`):
+  - `RebuildOnReload` (dirty flag + shader reload serial + "built" bookkeeping): transmittance, multiple
+    scattering, panorama, env importance, IBL.
+  - `CreateFullscreenPipeline(rootSignature, vs, ps, blend, depth)`: raster sky, aerial apply, fog apply.
+  - `StaticSamplers::LinearClamp(register)` / `LinearWrap`: `ptLinearClamp` is built inline in `LoadContent` and
+    passed to 8 pipelines.
+  - `CreateUavTexture(desc, name)`: 8 copies of CreateTexture + SetName.
+- **Comments:** stay as they are (rule 2); new comments only on the connecting lines and the file headers. EV's rule
+  still holds: comments minimal, the explanations live on the boards and in `knowledge.md`.
+- `FloatToHalf` moves to `EV-Engine/header/utility/helpers.h` (`inline`).
+
+## 11. Order of work (each step builds, runs and is checked before the next)
+
+**Branch + commits (developer, 2026-12-15):** the refactor runs on its own branch `refactor/systems`, made from
+`path-tracing`, so `path-tracing` stays safe. **One commit per step** (step 0, 1, 2 … each its own commit, message
+`Refactor step N: <what moved>` + what was checked, no co-author line), so the developer can review the process
+commit by commit. Push the branch after each step (never `path-tracing`, never `imgui.ini`). Before branching, ask
+what happens to `path-tracing`'s uncommitted work (this plan + the FOG docs: commit them on `path-tracing` first;
+the FOG-1a WIP bits `g_fogFroxelGridSize` + the Fog panel lines: commit, or carry them over as they are). Merging
+back into `path-tracing` only when the developer asks.
+
+**Performance (developer: "can you ensure this?"):** the GPU work doesn't change (same passes, same shaders, same
+order, same resources), and the CPU only gains a few function calls per frame, so no regression is expected. Two
+real risks, both checked: (1) step 1 compiles six shaders with runtime DXC (`LoadSource`, SM 6.6) instead of the
+VS-built SM 6.0 `.cso`, which can change code generation; (2) a moved function that starts copying per frame
+(vectors, the scene list, a snapshot) where it used to read a member. Measured, not assumed:
+- **Baseline before step 0** (Release, laptop, Follow PC clock off, fixed cameras, app warmed up 10 s): frame time
+  (ms, average over 10 s) + the per-pass GPU times from the Render Graph window on 3 scenes: the default ocean
+  scene, `scenes/showcase/atrium.evscene` (raster, many meshes), `scenes/checks/check_cornell_2026.evscene` with the
+  path tracer on (ms per frame, as in the step 7 RR numbers). Also start-up time (launch to first frame).
+- **After every step:** the same numbers into the table below. Tolerance: within ±3 % (run-to-run noise on the
+  laptop) for frame and pass times. Outside it: find the cause before committing (pass timings show where).
+- Start-up time is expected to DROP at step 0 (the chess set and boat no longer load) and may rise slightly at step 1
+  (shaders compiled at start-up instead of at build time); both recorded.
+
+| Step | Ocean ms | Atrium ms | Cornell 2026 PT ms | Start-up s | Notes |
+|---|---|---|---|---|---|
+| before | | | | | |
+
+Before step 0 also screenshot the Render Graph window's pass list, the default scene, `check_cornell_2026` (PT) and
+each panel. Every step compares against these.
+
+| Step | What | Check |
+|---|---|---|
+| 0 | Delete §9's dead code (after the two questions) | builds; start-up faster; scene identical |
+| 1 | Shaders to `EV-Engine/shaders/` + `LoadSource` (IBL, skybox, tonemap, `vertex`/`pixel`); `OceanCompute` + `ConvolutionCompute` move into the engine (renamed or not, §13) | hot reload works for each; image identical |
+| 2 | `OceanPresets` (app) + `FloatToHalf` to `helpers.h` | presets load / apply / save (`presets/ocean_presets.json` round trip) |
+| 3 | `CameraController` (+ the camera becomes a normal App member, not static) | WASD, mouse look, Ctrl + scroll, R reset, editor camera sync |
+| 4 | `Sun` + `SunState` | time of day, Play, preset sun; PT image unchanged |
+| 5 | `Environment` (IBL, async build, importance, skybox pass) | HDR drop in the editor, IBL hot reload, physical sky on/off |
+| 6 | `PhysicalSky` | sky passes in the Render Graph window, sun drag rebakes, aerial perspective |
+| 7 | `RaytracingScene` + `PathTracer` | PT check scenes: UseNee A/B + white furnace as before; PT Debug views |
+| 8 | `OceanSimulation` + `ocean_spectrum.cpp` (app) | presets look the same; spectrum regenerates; no ocean placed = no ocean passes |
+| 9 | `OceanRendererApp` + `FrameContext` + the frame recipe; `ocean_scene.*` renamed | Render Graph pass list identical to the "before" screenshot |
+| 10 | Panels: split "Path Tracing" into Path Tracing / Sky / Fog (+ Sun into Light) **after the developer approves** | docking: new panels at `DockSlot::Right`; `imgui.ini` never committed |
+| 11 | Contract check (§5) per system; formatting pass (§10); docs: EV `CLAUDE.md` code map, `knowledge.md` §2.1 hook points, build log, Appendix A complete | grep: no system includes an OceanRenderer header |
+| 12 | The Patroni board (§12) | the developer can find every old function from the board |
+
+Per step: Debug + Release build (the developer builds in VS; Claude compile-checks with `cl /Zs`), debug layer
+silent, the "before" screenshots compared, the performance row filled in, a ClaudeHighlights step per refactor
+step (cleared at its commit), then the step's commit on `refactor/systems` + push (never `imgui.ini`).
+
+## 12. The Patroni board (step 12, after the refactor)
+
+Course format (EV `CLAUDE.md`, "Visualizing a concept"): a hub "EV systems · how the engine fits together 📍 START
+HERE" under the practice board, with:
+- **The three layers** as one diagram (nodes per system, arrows = "depends on"), the contract (§5) beside it.
+- **One card per system:** what it owns, what it reads (`FrameContext`, `SkyFrame`, …), what it hands on, its panel,
+  its files, and "moved from" (its rows of Appendix A, with the old line ranges).
+- **The frame recipe** as a flow, pass by pass, with which system adds each pass (matches the Render Graph window).
+- **Where did my code go:** Appendix A as a searchable table.
+- **Add a system / start a new project:** two checklists, linked to the 🔧 P0 plumbing board.
+- Practice (⑤): "which system owns X", "trace the sun from the panel to the path tracer", "what would a new
+  project need for a physical sky".
+
+## 13. Questions for the developer before step 0
+
+1. The app class's name: `OceanRendererApp` (my pick), or another?
+2. Indentation for the new files: 4 spaces (most of today's `.cpp`) or tabs (the header)?
+3. Delete `InitPhillipsSpectrum` and the raster test point light, or keep them?
+4. Panel split (step 10): Path Tracing / Sky / Fog / Light, OK?
+5. Rename `OceanCompute` to `ComputePipeline` when it moves into the engine (step 1), or keep the name?
+6. Do you want one step yourself, in the FOG plumbing style (e.g. step 4 `Sun` or step 9's frame recipe)?
+
+## Appendix A: where did it go (planned; filled in per step)
+
+| Today (`ocean_scene.*`) | After |
+|---|---|
+| `Ocean` (class), `LoadContent`, `OnUpdate`, `OnRender`, `OnGUI`, `DrawMenu`, `ResizeViewport`, input handlers | `OceanRendererApp` (`ocean_renderer_app.*`) |
+| WASD / pitch / yaw / speed, camera part of `OnUpdate`, `m_pAlignedCameraData` | `CameraController` |
+| `UpdateSunFromTimeOfDay`, `GetPtSunConstants`, time-of-day members, `m_ptSun*`, `DrawLightParameters` (sun + time) | `Sun` (`SunState`) |
+| `CreateBRDFLUT`, `UpdateImageBasedLighting`, `SetEnvironment`, `BuildEnvironment`, `StartEnvironmentBuild`, `ApplyEnvironment`, `EnvironmentMaps`, Env Importance pass, Skybox pass | `Environment` |
+| `UpdatePhysicalSkyEnvironment` (bake hand-off), sky LUT passes, panorama, `CreateSkyRasterPipelineState`, `CreateSkyAerialApplyPipelineState`, raster sky + aerial passes | `PhysicalSky` |
+| BLAS / TLAS members, the gather in `OnRender`, Build BLASes / Build TLAS passes | `RaytracingScene` |
+| `PathTracerSceneChanged`, `BindPathTracingResources`, `GetPtPointLights`, PT Debug + Path Tracer passes, `DrawPathTracingPanel` (PT part) | `PathTracer` |
+| Tonemap pass, `m_sdrPSO` | `Tonemap` |
+| spectrum functions, `GenerateH0`, cascades, ocean passes, `DrawOceanParameters`, `RegenerateSpectrum` | `OceanSimulation` (app) |
+| `OceanPreset`, built-ins, JSON IO, `CaptureOceanPreset` / `ApplyOceanPreset` / `Load…` / `Save…`, `DrawOceanPresets` | `OceanPresets` (app); `ApplyPreset` in the App |
+| `FloatToHalf` | `utility/helpers.h` |
+| `m_fog*`, the Fog panel lines, `g_fogFroxelGridSize` | `VolumetricFog` |

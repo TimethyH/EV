@@ -140,7 +140,14 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   `RussianRouletteSurvival`; blanks A1/A2 etaScale, B survival chance, C the coin at the loop top); board S13 under
   the M3 hub (build log "round 7 issued"). **Step 7 done** (2026-12-14, uncommitted): A–C passed review (3 points),
   checkpoint + Claude's checks passed (RR on = off, 1.7–1.8× faster per frame; build log "M3 step 7 DONE"); open
-  finding: furnace box interior 172 vs sky 180 also at 256 bounces (not the cap). Then FOG-r (developer's choice). **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
+  finding: furnace box interior 172 vs sky 180 also at 256 bounces (not the cap). Then FOG-r (developer's choice).
+  **FOG-r started** (2026-12-14, no code yet): rounds FOG-1a … FOG-4 in `plan.md` (shadow map + temporal + sky
+  light). **New split: the developer writes the GPU plumbing too** (shader shells, structs, root signatures, PSOs,
+  textures, graph passes), guided one step per chat message; Claude does panel lines, check scenes, docs,
+  verification. Boards: FOG hub under the practice board, "🔧 P0 · Plumbing a pass in EV", FOG-1 (build log "FOG-r
+  started"). **P1 done** (2026-12-15): the developer's `VolumetricFog` class (`fog.h/.cpp`, RcToy's shape) with its
+  two 240 × 135 × 64 volumes, owned by `Ocean`; nothing drawn yet. Next: the `ocean_scene.cpp` split (queued task
+  below), then P2 in the new structure. **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
   a brute-force MC of EV's air (build log "SKY-6b"; Mitsuba venv deleted); GPU spot check passed (panorama texels =
   the port within 0.3 %). **SKY-6 done = SKY done.** FOG skipped again (ask when M3 ends). Next: back to M3, S0
   task 1.
@@ -152,6 +159,12 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   holds step 7; update its plan-order note (next after step 7: FOG-r).
 
 ## Queued Claude tasks (run only when the developer says they're NOT developing)
+- **Split `ocean_scene.cpp` into systems** (developer's request 2026-12-14, NEXT SESSION, before FOG-1a continues):
+  `docs/tasks/ocean-scene-refactor.md` (v2, 2026-12-15) = THREE LAYERS: engine core / reusable rendering systems
+  (EV-Engine `systems/`: CameraController, Sun, Environment, PhysicalSky, RaytracingScene, PathTracer, VolumetricFog,
+  Tonemap) / app (OceanRenderer: OceanRendererApp, OceanSimulation, OceanPresets, RcToy). Developer's rules: reusable
+  in a new project, code moved close to its origin (same names, bodies, comments), a Patroni board at the end. Map,
+  contract, dead code, formatting, steps 0–12 with checks, "where did it go" appendix. Ask its §13 questions first.
 - **Persistent render-graph textures ("option C")**: `docs/tasks/persistent-render-graph-textures.md` – the graph
   owns textures that live across frames (`CreatePersistent`), flags derived from passes; migrate EV's own
   `CreateTexture` call sites. Handed to Claude by the developer 2026-11-23.

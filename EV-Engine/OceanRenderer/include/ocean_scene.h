@@ -22,6 +22,7 @@
 class ConvolutionCompute;
 class OceanCompute;
 class RcToy;
+class VolumetricFog;
 class UpdateEventArgs;
 class KeyEventArgs;
 class MouseMotionEventArgs;
@@ -428,6 +429,8 @@ private:
 	bool  m_skyAerialPerspectiveEnabled = true; // Path Tracing panel, "Aerial perspective" (only with "Physical sky")
 	float m_skyAerialDistanceScale = 23.0f;      // the scene read as this many times bigger: 1 = real air
 	void CreateSkyAerialApplyPipelineState();
+	// FOG-1a: volumetric fog (fog.h). Its settings, textures and passes live in the class.
+	std::shared_ptr<VolumetricFog> m_volumetricFog;
 
 	// Everything the path tracer's image depends on, as of the last frame (M3 step 2b). A difference = start over.
 	// S0 1a: the material values the path tracer reads, per instance, so an edit in the Material panel resets the
