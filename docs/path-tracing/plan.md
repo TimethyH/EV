@@ -219,7 +219,8 @@ After SKY: back to M3, then S0 task 1, then step 6, then 6b, then 7.
 **Optional FOG: volumetric fog + god rays (added 2026-12-08, developer's request; ask "now or skip?" after SKY-5,
 and again for the path tracer part after M5). 2026-12-08 after SKY-5a: "skip it for now, but i want to do it sometime
 soon": ask again when SKY ends (after SKY-6, before the next milestone starts). 2026-12-10, SKY done: skipped again,
-"ask me at the next milestone": ask when M3 ends, before M4 starts.** The SKY LUTs assume nothing in the scene shadows the air, so they
+"ask me at the next milestone": ask when M3 ends, before M4 starts. 2026-12-14 (after the glass step): developer
+chose **step 7 (Russian roulette) first, then FOG-r** (FOG-p stays after M5).** The SKY LUTs assume nothing in the scene shadows the air, so they
 can't make light shafts; at EV's metre scale clear air is too thin to show them anyway, so this is a local fog/haze
 medium. Two parts:
 - **FOG-r (raster):** a froxel volume (like SKY-5's aerial perspective) with in-scattering per froxel, shadowed by the

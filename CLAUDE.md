@@ -135,7 +135,12 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   "round 6f issued"). **6f done** (2026-12-14, uncommitted): the developer's A–D passed review (walked through step
   by step), checkpoint passed; Claude's Python port (unbiased vs a sphere integral), UseNee A/B and white furnace
   passed; new check scenes `check_emitters` (Walter Globe) + `check_cornell_2026` (build log "Round 6f DONE").
-  Then step 7 (Russian roulette). **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
+  Pushed 0aad563. **Round 7 issued** (2026-12-14, uncommitted, shader only: no VS build): Russian roulette in
+  `path_tracer.hlsl` (MaxBounces 64, `UseRussianRoulette`, `RussianRouletteStartBounce`, stub
+  `RussianRouletteSurvival`; blanks A1/A2 etaScale, B survival chance, C the coin at the loop top); board S13 under
+  the M3 hub (build log "round 7 issued"). **Step 7 done** (2026-12-14, uncommitted): A–C passed review (3 points),
+  checkpoint + Claude's checks passed (RR on = off, 1.7–1.8× faster per frame; build log "M3 step 7 DONE"); open
+  finding: furnace box interior 172 vs sky 180 also at 256 bounces (not the cap). Then FOG-r (developer's choice). **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
   a brute-force MC of EV's air (build log "SKY-6b"; Mitsuba venv deleted); GPU spot check passed (panorama texels =
   the port within 0.3 %). **SKY-6 done = SKY done.** FOG skipped again (ask when M3 ends). Next: back to M3, S0
   task 1.
@@ -143,7 +148,8 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   (under the practice board).
 
 ## Pending Patroni updates (do these first; remove each item once it's done)
-- (none; the SKY-6 6b note and the S0-1 board were added 2026-12-12)
+- S8 "Coming next": drop the Russian roulette cards (③ card 7 01a23910-6bb4, S8.7, the I-can line) now that S13
+  holds step 7; update its plan-order note (next after step 7: FOG-r).
 
 ## Queued Claude tasks (run only when the developer says they're NOT developing)
 - **Persistent render-graph textures ("option C")**: `docs/tasks/persistent-render-graph-textures.md` – the graph

@@ -3500,3 +3500,58 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
     `s12_6f_walter_globe_17k`, `s12_6f_cornell_2026_19k`; 🖼 Gallery row x 1460 y 6250 (text 01a271f4-5fd4; 6d smooth
     vs 6f rough, Whitted, Walter Globe, Cornell 2026).
   Next: commit when asked, then step 7 (Russian roulette).
+- Committed + pushed 0aad563 (developer's request).
+
+## 2026-12-14 – M3 step 7, round 7 issued: Russian roulette
+
+- **What:** from loop pass 2 on, a path survives with chance q = min(1, max component of throughput · etaScale) and
+  survivors are divided by q (unbiased: E = q · X/q = X). etaScale = the product of η² over the path's refractions,
+  so glass's 1/η² radiance scaling doesn't make paths inside glass look dim to the roulette (pbrt-v4
+  `PathIntegrator::Li`, `rrBeta = beta * etaScale`, `depth > 1`; pbr-book 4ed §2.2.4 for the estimator).
+- **Developer's decision (2026-12-14):** step 7 first, then FOG-r (plan.md FOG paragraph).
+- **Claude's plumbing (shader only, no VS build, uncommitted):** `path_tracer.hlsl`: `MaxBounces` 16 to 64,
+  `UseRussianRoulette` (A/B toggle), `RussianRouletteStartBounce = 2`, stub `RussianRouletteSurvival(throughput,
+  etaScale)` returning 1. DXC cs_6_6 clean, file CRLF.
+- **Blanks (3):** `TODO(human) 7 · A1` etaScale start value (before the loop), `7 · A2` × η² after a refraction in
+  the glass bounce (η = frontFace ? ior : 1/ior), `7 · B` the survival chance, `7 · C` the coin at the TOP of the loop
+  (the glass bounce ends with `continue`, so a check at the bottom would skip glass paths).
+- **Numbers (scratchpad `rr7.py`):** X = 0.3: survivors 0.375 / 0.6 / 1.0 / 3.0 at q 0.8 / 0.5 / 0.3 / 0.1, variance
+  X²(1/q − 1) = 0.25 / 1 / 2.33 / 9 · X²; MC check 0.3004 (q 0.5), 0.3005 (q 0.2). Throughput (0.3, 0.2, 0.1) gives
+  q 0.3, survivor (1, 0.667, 0.333). Glass η 1.5, β 0.8: inside 0.356, q without etaScale 0.356 (factor 1.81), with
+  etaScale 2.25 q 0.8 (factor 0.25); out again: β 0.8, etaScale 1. Toy scene (escape 0.3, weight 0.8): RR on/off
+  averages 0.681 / 0.685 vs exact 0.682, 26 % fewer passes.
+- **Board:** new topic board S13 01a27403-6ce1-743c-a52e-63334ce05e21 (node 01a27403-6ce2-77fd-887b-cd40c70b179a
+  on the M3 hub at 1390,1880; S12 node ✓, hub current step, study-route task 01a2740b-0f8c, journey line): ① color key
+  (red q, blue β, green etaScale, purple ξ, orange X), Words, Recall S12, Resume; ② readings (pbr-book §2.2.4
+  #RussianRoulette verified, §13.4 text fragment); ③ cards 1–6 (coin + path-length code cards tested in headless
+  Chrome, 3 graphs + a table chart); ④ task, ticks 01a27409-44dd…44f7, code shape, 📋, f-vs-pdf style table,
+  checkpoint, 🔒 A/B/C, mistakes 01a27409-455b; ⑤ S13.Q1–Q4, S13.1–S13.5 + key node; ⑥.
+- **Expected review traps:** `<` instead of `>=` (dark image), divide missing or applied to stopped paths, etaScale
+  multiplied into the throughput, η inverted (glass noisier), roulette at the bottom of the loop, q not clamped to 1.
+- **After the review:** UseRussianRoulette A/B in numbers on check_glass_cornell + Cornell 2026, white furnace (RR
+  never fires there: must stay exact), time per frame / samples per second with RR on vs off.
+- Board audit (fresh agent) fixed: unclamped q makes the image darker (not brighter); a flipped comparison gives
+  fireflies (not a dark image); Words card radiance direction; 4 broken item links; f·cos/pdf defined.
+
+## 2026-12-14 – M3 step 7 DONE: Russian roulette (laptop)
+
+- **Developer's code** (walked through step by step in chat, on request): A1 `etaScale = 1`; A2 × η² only when
+  `glassSample.refracted` (η = frontFace ? ior : 1/ior); B `min(max channel of throughput · etaScale, 1)`; C at the
+  loop top: survive if ξ < q then `throughput /= q`, else `break`.
+- **Review points (3):** A2 first recorded reflections too (condition `transmission > 0`, always true inside the glass
+  branch); then `!WhiteFurnace` + the redundant transmission check removed (rule: etaScale records exactly what the
+  throughput got; the glass weight ignores the furnace flag); B computed q but still returned the stub's 1.0.
+  Lesson: an A/B can't catch a dead roulette (on = off would pass), the timing does.
+- **Checkpoint (developer):** on = off by eye on check_glass_cornell, "speed increased dramatically".
+- **Verified by Claude (Release, laptop 3070 Ti, Follow PC clock off, night), ALL PASS:**
+  - *check_glass_cornell* 90 s each: off 15,740 spp at 6.31 ms/frame, on 28,203 spp at 3.57 ms (1.77× faster);
+    all 9 regions (walls, both balls, both caustics, shadow) equal to 0.1/255.
+  - *check_cornell_2026* 120 s each: off 8,719 spp at 14.91 ms, on 18,223 spp at 8.95 ms (1.67× per frame, 2.1×
+    samples); 9 regions within 0.5/255 (noise: the scene still sparkles), whole image within 0.1/255.
+  - *White furnace* (RR on, MaxBounces 64): balls vanish (171.4–171.7 vs wall 171.4); box interior 171–174 vs open
+    sky 180, the same as 6d. **Correction to 6d:** MaxBounces 256 gives the same values (to 0.1), so that gap is NOT
+    the bounce cap (and RR can't remove it: q = 1 in the furnace). Open finding, cause unknown (pre-existing).
+  - Flags restored (UseRussianRoulette true, WhiteFurnace false, MaxBounces 64); DXC cs_6_6 clean; file CRLF.
+- Screenshots `Resources/Screenshots/PathTracing/S13/s13_rr_off_glass_cornell_15k`, `_on_glass_cornell_28k`,
+  `_furnace_64`, `_off_cornell_2026_9k`, `_on_cornell_2026_18k`.
+- Next: own-words why + check-in answers, board ④ ticks + mistakes card, commit when asked, then FOG-r.

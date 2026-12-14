@@ -215,6 +215,13 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
   side test must READ the coin's choice and compare it with the side of n (first tries overwrote the choice).
   Figures: `S12/s12_6f_rough_nee_on_29k.png` next to `s12_6d_glass_cornell_nee_on_14k.png`; Walter Globe + Cornell
   Box 2026 first looks. Build log "Round 6f DONE". (2026-12-14)
+- Finding (M3 step 7, Russian roulette, q = min(1, max(β · etaScale)) from pass 2, pbrt-v4): same image, less time.
+  Laptop 3070 Ti, Release: check_glass_cornell 6.31 vs 3.57 ms per frame (1.77×), 9 regions equal to 0.1/255;
+  Cornell 2026 14.91 vs 8.95 ms (1.67×), within 0.5/255 (noise). MaxBounces raised 16 to 64 at no average cost.
+  Correction: the white-furnace box interior (172 vs sky 180) is NOT the bounce cap (256 = 64): open question.
+  Lesson: an on/off A/B can't catch a roulette that never fires (B returned the stub's 1.0); time per frame can.
+  Figures `S13/s13_rr_{off,on}_glass_cornell_*`, `s13_rr_{off,on}_cornell_2026_*`. Build log "M3 step 7 DONE".
+  (2026-12-14)
 
 ### GI track research
 - Surfel radiance cascades: no paper exists; only SRC-DGI (BUAS student project 2025, Vulkan/Slang) → candidate C3.

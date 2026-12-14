@@ -10,7 +10,11 @@
 // Every surface is glTF metal-roughness (GGX + Lambert, pt_bsdf.hlsli) with its instance's base color + emission;
 // lights = the sky, the sun disk, emissive surfaces and point lights.
 // Hot reload: edit and save.
-static const uint MaxBounces = 16; // path length cap (16 since 6d: glass paths are long; Russian roulette in step 7)
+static const uint MaxBounces = 64; // path length cap; Russian roulette ends most paths long before it
+
+// Step 7: Russian roulette (A/B switch: on and off converge to the same image, on is faster).
+static const bool UseRussianRoulette = true;
+static const uint RussianRouletteStartBounce = 2; // loop passes 0 and 1 always run (pbrt-v4: RR from depth > 1)
 
 // Step 3c: the white furnace test. On = every surface reflects ALL light (albedo 1) and the sky is the same in every
 // direction (FurnaceSky). Then every pixel must converge to exactly FurnaceSky: the helmet disappears. Anything still
@@ -86,6 +90,14 @@ float PowerHeuristic(float pdfA, float pdfB)
     return pA / (pA + pB);
 }
 
+// Survival chance q = min(1, max channel of throughput · etaScale) (pbrt-v4 PathIntegrator::Li, rrBeta).
+float RussianRouletteSurvival(float3 throughput, float etaScale)
+{
+    float3 undampedColor = throughput * etaScale;
+    float maxStrength = min(max(undampedColor.x, max(undampedColor.y, undampedColor.z)), 1.0);
+    return maxStrength;
+}
+
 // The running average of every sample since the last reset. RGBA32F: fp16 would stop changing after ~1000 samples
 // (the 1/n step falls below fp16 precision; the same reason RC-0's reference texture is fp32).
 RWTexture2D<float4> Accumulation : register(u0);
@@ -108,14 +120,28 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
     float3 throughput = float3(1.0, 1.0, 1.0); // how much of light found further along still reaches the camera
     float bsdfPdf = 1.0; // PdfBsdf of the direction the ray left the previous surface with (MIS at a lamp hit)
     bool fromGlass = false; // the last bounce was a delta glass lobe (no NEE ran there: MIS weight 1 at the next light)
+    float etaScale = 1.0; // product of η² over the path's refractions; feeds only the roulette's q
 	// Follow the path backwards from the camera. A miss = the sky lights it (weighted by what the bounces let through);
     // a hit = the GGX + Lambert BSDF (pt_bsdf.hlsli), sampled by SampleBsdf. Paths that don't escape within
-    // MaxBounces add nothing (slightly too dark; Russian roulette in step 7).
+    // MaxBounces add nothing (rare since the roulette).
     // SKY-4b: the sun as the scene receives it, for all three places that add sunlight (pdfs unchanged: T dims the
     // light, not the disk).
     float3 transmittedSun = SunTransmittance() * SunRadiance;
     for (uint bounce = 0; bounce < MaxBounces; ++bounce)
     {
+        // Russian roulette at the loop top, since the glass bounce ends with `continue`
+        if (UseRussianRoulette && bounce >= RussianRouletteStartBounce)
+        {
+            float raySurvival = RussianRouletteSurvival(throughput, etaScale);
+            if (RandomFloat(rng) < raySurvival)
+            {
+                throughput /= raySurvival;
+            }
+            else
+            {
+                break;
+            }
+        }
         HitInfo info = TraceScene(ray);
         if (info.hit == false)
         {
@@ -235,6 +261,12 @@ void main(uint3 dispatchThreadID : SV_DispatchThreadID)
                 ray.TMin = 0.0;
                 ray.TMax = 1e30;
                 throughput *= glassSample.weight;
+                // a refraction scaled throughput by 1/η² (η = ior entering, 1/ior leaving); a reflection by 1
+                if (glassSample.refracted)
+                {
+                    float eta = surface.frontFace ? InstanceData[info.instanceID].ior : 1.0 / InstanceData[info.instanceID].ior;
+                    etaScale *= (eta * eta);
+                }
                 fromGlass = true;
                 continue;
             }
