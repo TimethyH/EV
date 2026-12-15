@@ -204,6 +204,9 @@
     <ClCompile Include="source\systems\environment.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="source\systems\physical_sky.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="source\systems\sun.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -441,6 +444,9 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="header\systems\environment.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="header\systems\physical_sky.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="header\systems\sun.h">
