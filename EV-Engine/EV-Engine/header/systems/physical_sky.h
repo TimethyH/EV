@@ -22,14 +22,13 @@
 
 namespace EV
 {
-	class Camera;
 	class ComputePSO;
 	class PipelineShaders;
 	class PipelineStateObject;
 	class RootSignature;
 	class Shader;
 	class Texture;
-	struct SunState;
+	struct FrameContext;
 
 	// The sky in this frame's render graph. aerialPerspective stays invalid while the physical sky or its aerial
 	// perspective is off; the three LUTs are there every frame.
@@ -54,13 +53,11 @@ namespace EV
 
 		// Transmittance + multiple scattering (when dirty), the sky view LUT (every frame), the panorama bake (when its
 		// inputs settled) and the aerial perspective volume (while on).
-		SkyFrame AddLutPasses(RenderGraph& rg, const Camera& camera, const SunState& sun, const Environment& environment);
+		SkyFrame AddLutPasses(RenderGraph& rg, const FrameContext& frame, const Environment& environment);
 		// SKY-3c: the background from the sky view LUT + the sun disk: clears hdrColor + depth. Only while IsEnabled().
-		void AddBackgroundPass(RenderGraph& rg, const SkyFrame& sky, RGTexture hdrColor, RGTexture depth,
-			const Camera& camera, const SunState& sun);
+		void AddBackgroundPass(RenderGraph& rg, const FrameContext& frame, const SkyFrame& sky);
 		// SKY-5: the haze on top of everything drawn so far (nothing while sky.aerialPerspective is invalid).
-		void AddAerialApplyPass(RenderGraph& rg, const SkyFrame& sky, RGTexture hdrColor, RGTexture depth,
-			const Camera& camera, uint32_t viewportWidth, uint32_t viewportHeight);
+		void AddAerialApplyPass(RenderGraph& rg, const FrameContext& frame, const SkyFrame& sky);
 
 		// Path Tracing panel: "Physical sky", its bake counter, "Aerial perspective", "Distance scale".
 		void DrawPanel(const Environment& environment);

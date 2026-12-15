@@ -10,7 +10,7 @@
  *  were; the spectrum maths is in ocean_spectrum.cpp.
  *
  *  App code (OceanRenderer), not a reusable system: it registers its built-in object with the editor and asks the
- *  editor whether one is placed. Ocean owns one OceanSimulation: Initialize() in LoadContent, Update() every frame,
+ *  editor whether one is placed. OceanApp owns one OceanSimulation: Initialize() in LoadContent, Update() every frame,
  *  AddSimulationPasses() early in the frame, AddSurfacePass() after the background.
  */
 
@@ -38,6 +38,7 @@ namespace EV
 	class OceanPSO;
 	class Scene;
 	class Texture;
+	struct FrameContext;
 
 	class OceanSimulation
 	{
@@ -69,8 +70,8 @@ namespace EV
 		// meanwhile is rebuilt first).
 		SimulationFrame AddSimulationPasses(RenderGraph& rg);
 		// "Ocean Surface": the displaced plane, shaded with the environment's image based lighting.
-		void AddSurfacePass(RenderGraph& rg, const SimulationFrame& simulation, const EnvironmentFrame& env,
-			RGTexture hdrColor, RGTexture depth, const Camera& camera);
+		void AddSurfacePass(RenderGraph& rg, const FrameContext& frame, const SimulationFrame& simulation,
+			const EnvironmentFrame& env);
 
 		// Ocean Parameters panel: Wind, Spectrum, Lighting (drawObjectLighting adds the app's lines to that section),
 		// Foam. A released wind / spectrum slider rebuilds H0.

@@ -25,7 +25,7 @@ void VolumetricFog::AddPasses(EV::RenderGraph& rg)
 {
 }
 
-// The fog's lines in the Path Tracing panel (Ocean::DrawPathTracingPanel calls this).
+// The fog's lines in the Path Tracing panel (OceanApp::DrawPathTracingPanel calls this).
 void VolumetricFog::DrawPanel()
 {
     ImGui::Checkbox("Fog", &m_enabled);

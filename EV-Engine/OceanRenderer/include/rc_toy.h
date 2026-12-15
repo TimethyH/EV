@@ -6,7 +6,7 @@
  *  @brief RC-0: a 2D radiance cascades toy on a paintable 1024x1024 canvas, next to a brute-force reference.
  *  Plan and conventions: knowledge.md "### RC-0" + the RC-0 Patroni boards.
  *
- *  Ocean owns one RcToy: Initialize() in LoadContent, AddPasses(rg) every frame, DrawPanel() for the "RC-0" panel.
+ *  OceanApp owns one RcToy: Initialize() in LoadContent, AddPasses(rg) every frame, DrawPanel() for the "RC-0" panel.
  */
 
 #include <cstdint>

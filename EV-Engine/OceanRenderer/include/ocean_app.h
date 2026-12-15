@@ -51,12 +51,12 @@ namespace EV
 namespace EV
 {
 
-class Ocean : public EV::Game
+class OceanApp : public EV::Game
 {
 public:
 	using super = EV::Game;
-	Ocean(const std::wstring& name, uint32_t width, uint32_t height, bool bVSync = false);
-	virtual ~Ocean();
+	OceanApp(const std::wstring& name, uint32_t width, uint32_t height, bool bVSync = false);
+	virtual ~OceanApp();
 	void OnDPIScaleChanged(DPIScaleEventArgs& e);
 	bool LoadContent() override;
 	void UnloadContent() override;
@@ -127,7 +127,7 @@ private:
 
 	std::shared_ptr<EV::EffectPSO> m_unlitPSO;
 	std::shared_ptr<SDRPSO> m_sdrPSO;
-	int  m_sceneView = 0;                          // what Tonemap shows: SceneView in ocean_scene.cpp (raster / PT Debug / path tracer)
+	int  m_sceneView = 0;                          // what Tonemap shows: SceneView in ocean_app.cpp (raster / PT Debug / path tracer)
 
 	// FOG-1a: volumetric fog (fog.h). Its settings, textures and passes live in the class.
 	std::shared_ptr<VolumetricFog> m_volumetricFog;

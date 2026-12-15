@@ -12,3 +12,9 @@ end_of_line = crlf
 indent_style = tab
 indent_size = 4
 tab_width = 4
+
+# The app class (ocean_app.*, was ocean_scene.*), switched to tabs by the developer in refactor step 9.
+[EV-Engine/OceanRenderer/{include,source}/ocean_app.*]
+indent_style = tab
+indent_size = 4
+tab_width = 4

@@ -14,6 +14,7 @@
 #include <string>
 
 #include "core/EV.h"
+#include "systems/frame_context.h"
 #include "ocean_compute.h"
 #include "ocean_pso.h"
 
@@ -255,8 +256,8 @@ OceanSimulation::SimulationFrame OceanSimulation::AddSimulationPasses(RenderGrap
 	return frame;
 }
 
-void OceanSimulation::AddSurfacePass(RenderGraph& rg, const SimulationFrame& simulation, const EnvironmentFrame& env,
-	RGTexture hdrColor, RGTexture depth, const Camera& camera)
+void OceanSimulation::AddSurfacePass(RenderGraph& rg, const FrameContext& frame, const SimulationFrame& simulation,
+	const EnvironmentFrame& env)
 {
 	// The ocean's vertex shader displaces the plane, its pixel shader shades it: both read the cascades.
 	if (simulation.placed)
@@ -286,9 +287,9 @@ void OceanSimulation::AddSurfacePass(RenderGraph& rg, const SimulationFrame& sim
 			.Read(env.diffuseIrradiance)
 			.Read(env.specularIrradiance)
 			.Read(env.brdfLut)
-			.RenderTarget(hdrColor)
-			.DepthStencil(depth)
-			.Execute([this, &camera](RGPassContext& context)
+			.RenderTarget(frame.hdrColor)
+			.DepthStencil(frame.depth)
+			.Execute([this, &camera = frame.camera](RGPassContext& context)
 			{
 				for (UINT i = 0; i < m_oceanCascadesNumber; ++i)
 				{

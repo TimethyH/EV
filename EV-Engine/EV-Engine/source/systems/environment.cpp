@@ -11,6 +11,7 @@
 #include "DX12/dx12_includes.h"
 
 #include "systems/environment.h"
+#include "systems/frame_context.h"
 
 #include <d3dx12.h>
 
@@ -388,14 +389,13 @@ EnvironmentFrame Environment::AddPasses(RenderGraph& rg)
 	return { skyboxCubemap, diffuseIrradiance, specularIrradiance, brdfLUT, envImportance };
 }
 
-void Environment::AddSkyboxPass(RenderGraph& rg, const EnvironmentFrame& env, RGTexture hdrColor, RGTexture depth,
-	const Camera& camera)
+void Environment::AddSkyboxPass(RenderGraph& rg, const FrameContext& frame, const EnvironmentFrame& env)
 {
 	rg.AddPass("Skybox")
 		.Read(env.cubemap, RGAccess::PixelShaderRead)
-		.RenderTarget(hdrColor, RGClear::Color(0.4f, 0.6f, 0.9f, 1.0f))
-		.DepthStencil(depth, RGClear::Depth(1.0f))
-		.Execute([this, &camera](RGPassContext& context)
+		.RenderTarget(frame.hdrColor, RGClear::Color(0.4f, 0.6f, 0.9f, 1.0f))
+		.DepthStencil(frame.depth, RGClear::Depth(1.0f))
+		.Execute([this, &camera = frame.camera](RGPassContext& context)
 		{
 			SceneVisitor skyboxVisitor(context.GetCommandList(), camera, *m_skyboxPSO, false);
 			m_skybox->Accept(skyboxVisitor);

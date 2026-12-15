@@ -195,7 +195,11 @@ track", research `research/followup_zorah_geometry_streaming.md`) are in `plan.m
   `GetBreadcrumbOpName`, `GetDeviceRemovedReport`) + `header/core/application.h`
 - Agility SDK exports macro: `header/core/agility_sdk.h`, expanded in `OceanRenderer/source/main.cpp`
 - Command lists, queues, descriptors, render graph, PSOs: `header/DX12/` + `source/DX12/`
-- Ocean app (scene, passes, editor panels via `AddPanel`): `OceanRenderer/source/ocean_scene.cpp`
+- Ocean app `OceanApp` (window, editor panels via `AddPanel`, the frame recipe `RecordRenderGraph`):
+  `OceanRenderer/source/ocean_app.cpp` (was `ocean_scene.cpp` until refactor step 9). The rendering systems
+  (camera controller, sun, environment, physical sky, ray tracing scene, path tracer) and `FrameContext` (what every
+  system reads per frame) live in `EV-Engine/header/systems/` + `source/systems/`; the ocean itself in
+  `OceanRenderer/source/ocean_simulation.cpp`. Map: `docs/tasks/ocean-scene-refactor.md` Appendix A
 - Agility headers + DLLs: `EV-Engine/EV-Engine/thirdparty/agility/` (`include/` first on the include path).
   `<d3dx12.h>` resolves to `thirdparty/DirectXTex/d3dx12.h`; the split `thirdparty/d3dx12*.h` are unused.
 

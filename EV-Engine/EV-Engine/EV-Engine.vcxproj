@@ -101,6 +101,7 @@
     <ClInclude Include="header\DX12\convolution_pso.h" />
     <ClInclude Include="header\systems\camera_controller.h" />
     <ClInclude Include="header\systems\environment.h" />
+    <ClInclude Include="header\systems\frame_context.h" />
     <ClInclude Include="header\systems\path_tracer.h" />
     <ClInclude Include="header\systems\physical_sky.h" />
     <ClInclude Include="header\systems\raytracing_scene.h" />

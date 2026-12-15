@@ -7,7 +7,7 @@
  *  the fog's light and transmittance; three passes fill it, integrate it and put it on the image.
  *  Plan and boards: plan.md "FOG-r rounds" + the FOG course hub on Patroni.
  *
- *  Ocean owns one VolumetricFog: Initialize() in LoadContent, AddPasses(rg) every frame, DrawPanel() inside the
+ *  OceanApp owns one VolumetricFog: Initialize() in LoadContent, AddPasses(rg) every frame, DrawPanel() inside the
  *  Path Tracing panel, Release() in UnloadContent.
  */
 

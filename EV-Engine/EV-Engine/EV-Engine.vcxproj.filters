@@ -479,6 +479,9 @@
     <ClInclude Include="header\DX12\sdr_pso.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="header\systems\frame_context.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <None Include="header\DX12\descriptor_allocation.h" />

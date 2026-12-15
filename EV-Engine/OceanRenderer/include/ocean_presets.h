@@ -7,9 +7,9 @@
  *  block of the Ocean Parameters panel. Moved out of ocean_scene.* in refactor step 2
  *  (docs/tasks/ocean-scene-refactor.md).
  *
- *  Ocean owns one OceanPresets: Initialize() in LoadContent, DrawOceanPresets() inside the Ocean Parameters panel.
+ *  OceanApp owns one OceanPresets: Initialize() in LoadContent, DrawOceanPresets() inside the Ocean Parameters panel.
  *  Capturing and applying a preset touch the ocean, the environment and the sun, so they stay in the app
- *  (Ocean::CaptureOceanPreset / ApplyOceanPreset) and come in as two callbacks.
+ *  (OceanApp::CaptureOceanPreset / ApplyOceanPreset) and come in as two callbacks.
  */
 
 #include <DirectXMath.h>

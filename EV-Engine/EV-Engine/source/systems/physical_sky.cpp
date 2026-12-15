@@ -27,6 +27,7 @@
 #include "DX12/shader_library.h"
 #include "resources/texture.h"
 #include "systems/sun.h"
+#include "systems/frame_context.h"
 #include "imgui.h"
 
 using namespace DirectX;
@@ -376,8 +377,7 @@ void PhysicalSky::UpdatePhysicalSkyEnvironment(Environment& environment)
 
 // ── Passes ───────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-SkyFrame PhysicalSky::AddLutPasses(RenderGraph& rg, const Camera& camera, const SunState& sun,
-	const Environment& environment)
+SkyFrame PhysicalSky::AddLutPasses(RenderGraph& rg, const FrameContext& frame, const Environment& environment)
 {
 	// SKY-1: the transmittance LUT, rebuilt only when sky_transmittance.hlsl or sky_common.hlsli was saved (the
 	// atmosphere itself doesn't change yet). SKY-2's pass reads it.
@@ -425,21 +425,21 @@ SkyFrame PhysicalSky::AddLutPasses(RenderGraph& rg, const Camera& camera, const 
 	// (192 × 108 texels, cheap). Reads both LUTs above, so the graph puts it after them.
 	const RGTexture skyView = rg.Import("Sky View LUT", m_skyViewLut);
 	// SKY-5: screen to world DIRECTIONS (the view without its translation, as the raster sky's vertex shader gets).
-	XMMATRIX skyRotationOnlyView = camera.GetViewMatrix();
+	XMMATRIX skyRotationOnlyView = frame.camera.GetViewMatrix();
 	skyRotationOnlyView.r[3] = XMVectorSet(0.0f, 0.0f, 0.0f, 1.0f);
-	const XMMATRIX skyInverseViewProjection = XMMatrixInverse(nullptr, skyRotationOnlyView * camera.GetProjectionMatrix());
+	const XMMATRIX skyInverseViewProjection = XMMatrixInverse(nullptr, skyRotationOnlyView * frame.camera.GetProjectionMatrix());
 	RGTexture skyAerialPerspective; // SKY-5: stays invalid while the physical sky or its aerial perspective is off
 	{
 		SkyViewConstants skyViewConstants = {};
 		XMFLOAT3 cameraPosition;
-		XMStoreFloat3(&cameraPosition, camera.GetTranslation());
+		XMStoreFloat3(&cameraPosition, frame.camera.GetTranslation());
 		skyViewConstants.cameraAltitude = std::max(cameraPosition.y, 0.0f) * 0.001f; // metres to km
 		// sun = the same sun as the path tracer's (Sun::GetState)
 		for (int i = 0; i < 3; ++i)
 		{
-			skyViewConstants.sunDirection[i] = (&sun.direction.x)[i];
+			skyViewConstants.sunDirection[i] = (&frame.sunState.direction.x)[i];
 			// Not switched off with the PT sun disk: the sky glow is there even when the disk itself isn't drawn.
-			skyViewConstants.sunIlluminance[i] = (&sun.illuminance.x)[i];
+			skyViewConstants.sunIlluminance[i] = (&frame.sunState.illuminance.x)[i];
 		}
 		rg.AddPass("Sky View LUT")
 			.Read(skyTransmittance, RGAccess::NonPixelShaderRead)
@@ -488,7 +488,7 @@ SkyFrame PhysicalSky::AddLutPasses(RenderGraph& rg, const Camera& camera, const 
 				memcmp(&key, &m_skyPanoramaBakedKey, sizeof(key)) != 0;
 			// SKY-6a: a playing time of day never stands still for 8 frames, so it bakes whenever the last build is
 			// done (Fix B: builds run on the compute queue, so that's "as often as the GPU keeps up").
-			const bool sunPlaying = sun.playing;
+			const bool sunPlaying = frame.sunState.playing;
 			if (outdated && !m_skyPanoramaBakePending && !environment.IsBuildPending() &&
 				(m_skyPanoramaStableCount >= g_skyPanoramaStableFrames || sunPlaying))
 			{
@@ -551,8 +551,7 @@ SkyFrame PhysicalSky::AddLutPasses(RenderGraph& rg, const Camera& camera, const 
 	return { skyTransmittance, skyMultiScat, skyView, skyAerialPerspective };
 }
 
-void PhysicalSky::AddBackgroundPass(RenderGraph& rg, const SkyFrame& sky, RGTexture hdrColor, RGTexture depth,
-	const Camera& camera, const SunState& sun)
+void PhysicalSky::AddBackgroundPass(RenderGraph& rg, const FrameContext& frame, const SkyFrame& sky)
 {
 	const RGTexture skyView = sky.skyView;
 	const RGTexture skyTransmittance = sky.transmittance;
@@ -560,27 +559,27 @@ void PhysicalSky::AddBackgroundPass(RenderGraph& rg, const SkyFrame& sky, RGText
 	// SKY-3c: the background from the sky view LUT + the sun disk, one full-screen triangle at the far plane.
 	// The view matrix without its translation: only directions matter (the sky is infinitely far away).
 	SkyRasterVsConstants vsConstants;
-	XMMATRIX rotationOnlyView = camera.GetViewMatrix();
+	XMMATRIX rotationOnlyView = frame.camera.GetViewMatrix();
 	rotationOnlyView.r[3] = XMVectorSet(0.0f, 0.0f, 0.0f, 1.0f);
-	vsConstants.inverseViewProjection = XMMatrixInverse(nullptr, rotationOnlyView * camera.GetProjectionMatrix());
+	vsConstants.inverseViewProjection = XMMatrixInverse(nullptr, rotationOnlyView * frame.camera.GetProjectionMatrix());
 
 	SkyRasterConstants psConstants = {};
 	XMFLOAT3 cameraPosition;
-	XMStoreFloat3(&cameraPosition, camera.GetTranslation());
+	XMStoreFloat3(&cameraPosition, frame.camera.GetTranslation());
 	psConstants.cameraAltitude = std::max(cameraPosition.y, 0.0f) * 0.001f; // metres to km, as the Sky View LUT pass
 	// sun = the path tracer's sun: direction, cos of its radius, E / Ω (0 with "Sun disk" off)
 	for (int i = 0; i < 3; ++i)
 	{
-		psConstants.sunDirection[i] = (&sun.direction.x)[i];
-		psConstants.sunDiskRadiance[i] = (&sun.diskRadiance.x)[i];
+		psConstants.sunDirection[i] = (&frame.sunState.direction.x)[i];
+		psConstants.sunDiskRadiance[i] = (&frame.sunState.diskRadiance.x)[i];
 	}
-	psConstants.sunCosRadius = sun.cosThetaMax;
+	psConstants.sunCosRadius = frame.sunState.cosThetaMax;
 
 	rg.AddPass("Physical Sky")
 		.Read(skyView, RGAccess::PixelShaderRead)
 		.Read(skyTransmittance, RGAccess::PixelShaderRead)
-		.RenderTarget(hdrColor, RGClear::Color(0.4f, 0.6f, 0.9f, 1.0f))
-		.DepthStencil(depth, RGClear::Depth(1.0f))
+		.RenderTarget(frame.hdrColor, RGClear::Color(0.4f, 0.6f, 0.9f, 1.0f))
+		.DepthStencil(frame.depth, RGClear::Depth(1.0f))
 		.Execute([this, skyView, skyTransmittance, vsConstants, psConstants](RGPassContext& context)
 		{
 			CommandList& commandList = context.GetCommandList();
@@ -599,33 +598,33 @@ void PhysicalSky::AddBackgroundPass(RenderGraph& rg, const SkyFrame& sky, RGText
 		});
 }
 
-void PhysicalSky::AddAerialApplyPass(RenderGraph& rg, const SkyFrame& sky, RGTexture hdrColor, RGTexture depth,
-	const Camera& camera, uint32_t viewportWidth, uint32_t viewportHeight)
+void PhysicalSky::AddAerialApplyPass(RenderGraph& rg, const FrameContext& frame, const SkyFrame& sky)
 {
 	const RGTexture skyAerialPerspective = sky.aerialPerspective;
+	const RGTexture depth = frame.depth;
 	if (!skyAerialPerspective.IsValid())
 	{
 		return;
 	}
 
 	// SKY-5: screen to world DIRECTIONS, the same matrix as the volume's (AddLutPasses).
-	XMMATRIX skyRotationOnlyView = camera.GetViewMatrix();
+	XMMATRIX skyRotationOnlyView = frame.camera.GetViewMatrix();
 	skyRotationOnlyView.r[3] = XMVectorSet(0.0f, 0.0f, 0.0f, 1.0f);
-	const XMMATRIX skyInverseViewProjection = XMMatrixInverse(nullptr, skyRotationOnlyView * camera.GetProjectionMatrix());
+	const XMMATRIX skyInverseViewProjection = XMMatrixInverse(nullptr, skyRotationOnlyView * frame.camera.GetProjectionMatrix());
 
 	// SKY-5: the air between the camera and every surface drawn above (ocean + models), from the volume: one
 	// full-screen triangle that reads the depth buffer and blends into "HDR Color" (sky pixels are skipped).
 	SkyRasterVsConstants aerialVsConstants;
 	aerialVsConstants.inverseViewProjection = skyInverseViewProjection;
 	SkyAerialApplyConstants aerialPsConstants = {};
-	aerialPsConstants.inverseProjection = camera.GetInverseProjectionMatrix();
-	aerialPsConstants.viewportSize[0] = static_cast<float>(viewportWidth);
-	aerialPsConstants.viewportSize[1] = static_cast<float>(viewportHeight);
+	aerialPsConstants.inverseProjection = frame.camera.GetInverseProjectionMatrix();
+	aerialPsConstants.viewportSize[0] = static_cast<float>(frame.viewportW);
+	aerialPsConstants.viewportSize[1] = static_cast<float>(frame.viewportH);
 	aerialPsConstants.distanceScale = m_skyAerialDistanceScale;
 	rg.AddPass("Aerial Perspective")
 		.Read(skyAerialPerspective, RGAccess::PixelShaderRead)
 		.Read(depth, RGAccess::PixelShaderRead)
-		.RenderTarget(hdrColor)
+		.RenderTarget(frame.hdrColor)
 		.Execute([this, skyAerialPerspective, depth, aerialVsConstants, aerialPsConstants](RGPassContext& context)
 		{
 			CommandList& commandList = context.GetCommandList();

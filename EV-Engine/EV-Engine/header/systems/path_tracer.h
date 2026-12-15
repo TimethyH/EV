@@ -22,6 +22,7 @@
 
 #include "DX12/render_graph.h"
 #include "systems/environment.h"
+#include "systems/frame_context.h"
 #include "systems/physical_sky.h"
 #include "systems/sun.h"
 
@@ -39,21 +40,17 @@ namespace EV
 	// meshes. Every slot is copied every frame, so its cost follows this number, not the scene.
 	inline constexpr uint32_t g_maxRtInstances = 256;
 
-	// What the path tracer reads this frame (the app fills it; refactor step 9's FrameContext can take over the camera,
-	// sun, depth and viewport part). Copied into the passes' lambdas, which run in rg.Execute later this frame.
+	// What the path tracer reads this frame (the app fills it). Copied into the passes' lambdas, which run in rg.Execute
+	// later this frame, so the FrameContext rides along as a copy instead of a separate parameter.
 	struct PathTracerInputs
 	{
-		const RaytracingScene& scene;       // instance list + table + TLAS (Gather ran this frame)
+		FrameContext           frame;       // camera, sun, viewport size, the raster depth (t1): this frame's snapshot
+		const RaytracingScene& scene;      // instance list + table + TLAS (Gather ran this frame)
 		RGBuffer               tlas;        // RaytracingScene::AddBuildPasses; invalid = no TLAS, no passes
 		const Environment&     environment; // the skybox cube view (t3) + importance map (t5) the passes bind
 		EnvironmentFrame       env;         // their graph handles
 		const PhysicalSky&     physicalSky; // the transmittance LUT (t7), IsEnabled for the sun's CameraAltitude
 		SkyFrame               sky;
-		RGTexture              depth;       // the raster depth (t1), written by the raster passes before
-		const Camera&          camera;      // the same camera as the raster passes, so the images line up
-		SunState               sun;
-		uint32_t               viewportWidth = 1;
-		uint32_t               viewportHeight = 1;
 	};
 
 	// The path tracer's outputs this frame (invalid when not added: no TLAS, or "Enable Path Tracing" off).

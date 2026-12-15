@@ -3,7 +3,7 @@
 #include <Windows.h>
 #include <Shlwapi.h>
 
-#include <ocean_scene.h>
+#include <ocean_app.h>
 #include <core/agility_sdk.h>
 
 #include <dxgidebug.h>
@@ -37,7 +37,7 @@ int CALLBACK wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdL
 
 	EV::Application::Create(hInstance);
 	{
-		std::shared_ptr<EV::Ocean> demo = std::make_shared<EV::Ocean>(L"EV Engine", 1920, 1080);
+		std::shared_ptr<EV::OceanApp> demo = std::make_shared<EV::OceanApp>(L"EV Engine", 1920, 1080);
 		retCode = EV::Application::Get().Run(demo);
 	}
 	EV::Application::Destroy();

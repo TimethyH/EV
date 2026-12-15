@@ -1,4 +1,4 @@
-#include "ocean_scene.h"
+#include "ocean_app.h"
 
 
 #include <iostream>
@@ -16,6 +16,7 @@
 #include "fog.h"
 #include "DX12/root_signature.h"
 #include "DX12/sdr_pso.h"
+#include "systems/frame_context.h"
 
 using namespace DirectX;
 using namespace EV;
@@ -32,7 +33,7 @@ namespace
 	constexpr const char* g_defaultSkybox = "assets/sky4k.hdr";
 }
 
-Ocean::Ocean(const std::wstring& name, uint32_t width, uint32_t height, bool bVSync)
+OceanApp::OceanApp(const std::wstring& name, uint32_t width, uint32_t height, bool bVSync)
 	: super(name, width, height, bVSync)
 	, m_cameraController(m_camera)
 	, m_width(width)
@@ -44,8 +45,8 @@ Ocean::Ocean(const std::wstring& name, uint32_t width, uint32_t height, bool bVS
 
 	// Hookup Window callbacks. Update, keys and the mouse reach the game through Window::RegisterCallbacks (the
 	// window calls Game::OnUpdate etc. directly); only Resize and DPIScaleChanged are fired as events.
-	m_pWindow->Resize += ResizeEvent::slot(&Ocean::OnResize, this);
-	m_pWindow->DPIScaleChanged += DPIScaleEvent::slot(&Ocean::OnDPIScaleChanged, this);
+	m_pWindow->Resize += ResizeEvent::slot(&OceanApp::OnResize, this);
+	m_pWindow->DPIScaleChanged += DPIScaleEvent::slot(&OceanApp::OnDPIScaleChanged, this);
 
 	XMVECTOR cameraPos = XMVectorSet(0, 5, -20, 1);
 	XMVECTOR cameraTarget = XMVectorSet(0, 5, 0, 1);
@@ -57,16 +58,16 @@ Ocean::Ocean(const std::wstring& name, uint32_t width, uint32_t height, bool bVS
 	// Init();
 }
 
-Ocean::~Ocean()
+OceanApp::~OceanApp()
 {
 }
 
-void Ocean::OnDPIScaleChanged(DPIScaleEventArgs& e)
+void OceanApp::OnDPIScaleChanged(DPIScaleEventArgs& e)
 {
 	m_GUI->SetScaling(e.DPIScale);
 }
 
-void Ocean::OnResize(ResizeEventArgs& e)
+void OceanApp::OnResize(ResizeEventArgs& e)
 {
 	m_width = std::max(1, e.width);
 	m_height = std::max(1, e.height);
@@ -75,7 +76,7 @@ void Ocean::OnResize(ResizeEventArgs& e)
 	m_swapChain->Resize(m_width, m_height);
 }
 
-void Ocean::ResizeViewport(uint32_t width, uint32_t height)
+void OceanApp::ResizeViewport(uint32_t width, uint32_t height)
 {
 	m_viewportWidth = std::max(1u, width);
 	m_viewportHeight = std::max(1u, height);
@@ -91,7 +92,7 @@ void Ocean::ResizeViewport(uint32_t width, uint32_t height)
 	m_pathTracer.Resize(m_viewportWidth, m_viewportHeight); // its accumulation, which then starts over
 }
 
-bool Ocean::LoadContent()
+bool OceanApp::LoadContent()
 {
 	auto& app = Application::Get();
 	auto device = app.GetDevice();
@@ -212,7 +213,7 @@ bool Ocean::LoadContent()
 	return true;
 }
 
-void Ocean::OnUpdate(UpdateEventArgs& e)
+void OceanApp::OnUpdate(UpdateEventArgs& e)
 {
 	static uint64_t frameCount = 0;
 	static double totalTime = 0.0;
@@ -270,7 +271,7 @@ void Ocean::OnUpdate(UpdateEventArgs& e)
 
 }
 
-void Ocean::OnRender()
+void OceanApp::OnRender()
 {
 	// Full screen toggles requested by the menu or F11 are applied here, before the frame is recorded:
 	// switching resizes the swap chain. (The window itself also enters full screen when it is maximized.)
@@ -310,9 +311,17 @@ void Ocean::OnRender()
 	m_swapChain->Present();
 }
 
-void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
+void OceanApp::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
 {
 	RenderGraph& rg = m_renderGraph;
+
+	// What every system reads this frame (systems/frame_context.h). HDR Color + depth are rendered at the size of the
+	// editor's Scene panel and only live during the frame: the graph creates them (again when the panel is resized)
+	// and reuses them in the next frames.
+	const FrameContext frameData{ .camera = m_camera, .sunState = m_sun.GetState(),
+		.viewportW = m_viewportWidth, .viewportH = m_viewportHeight,
+		.hdrColor = rg.Create("HDR Color", RGTextureDesc::Tex2D(DXGI_FORMAT_R16G16B16A16_FLOAT, m_viewportWidth, m_viewportHeight)),
+		.depth = rg.Create("Depth Render Target", RGTextureDesc::Tex2D(DXGI_FORMAT_D32_FLOAT, m_viewportWidth, m_viewportHeight)) };
 
 	// "Build BLASes" (this frame's new meshes) + "Build TLAS" (every frame). The TLAS handle is read by the path
 	// tracer's passes further down; invalid when the scene has no meshes.
@@ -327,32 +336,27 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
 
 	// The physical sky's lookup tables (+ the panorama bake and the aerial perspective volume while it's on). The
 	// path tracer reads the transmittance LUT even with the HDR sky (SKY-4b).
-	const SkyFrame sky = m_physicalSky.AddLutPasses(rg, m_camera, m_sun.GetState(), m_environment);
-
-	// The scene is rendered at the size of the editor's Scene panel. These only live during the frame: the graph
-	// creates them (again when the panel is resized) and reuses them in the next frames.
-	const RGTexture hdrColor = rg.Create("HDR Color", RGTextureDesc::Tex2D(DXGI_FORMAT_R16G16B16A16_FLOAT, m_viewportWidth, m_viewportHeight));
-	const RGTexture depth = rg.Create("Depth Render Target", RGTextureDesc::Tex2D(DXGI_FORMAT_D32_FLOAT, m_viewportWidth, m_viewportHeight));
+	const SkyFrame sky = m_physicalSky.AddLutPasses(rg, frameData, m_environment);
 
 	// The background: the physical sky (sky view LUT + sun disk) or the environment's skybox cube.
 	if (m_physicalSky.IsEnabled())
 	{
-		m_physicalSky.AddBackgroundPass(rg, sky, hdrColor, depth, m_camera, m_sun.GetState());
+		m_physicalSky.AddBackgroundPass(rg, frameData, sky);
 	}
 	else
 	{
-		m_environment.AddSkyboxPass(rg, env, hdrColor, depth, m_camera);
+		m_environment.AddSkyboxPass(rg, frameData, env);
 	}
 
 	// "Ocean Surface": the displaced plane, shaded (only when an ocean is placed).
-	m_oceanSimulation.AddSurfacePass(rg, ocean, env, hdrColor, depth, m_camera);
+	m_oceanSimulation.AddSurfacePass(rg, frameData, ocean, env);
 
 	rg.AddPass("Objects")
 		.Read(env.diffuseIrradiance, RGAccess::PixelShaderRead)
 		.Read(env.specularIrradiance, RGAccess::PixelShaderRead)
 		.Read(env.brdfLut, RGAccess::PixelShaderRead)
-		.RenderTarget(hdrColor)
-		.DepthStencil(depth)
+		.RenderTarget(frameData.hdrColor)
+		.DepthStencil(frameData.depth)
 		.Execute([this](RGPassContext& context)
 			{
 				SceneVisitor visitor(context.GetCommandList(), m_camera, *m_unlitPSO, false);
@@ -366,7 +370,7 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
 			});
 
 	// SKY-5: the air between the camera and every surface drawn above (nothing while the aerial perspective is off).
-	m_physicalSky.AddAerialApplyPass(rg, sky, hdrColor, depth, m_camera, m_viewportWidth, m_viewportHeight);
+	m_physicalSky.AddAerialApplyPass(rg, frameData, sky);
 
 	// FOG-1a: the volumetric fog on top of everything drawn (needs HDR Color + depth), before the tonemap.
 	m_volumetricFog->AddPasses(rg);
@@ -375,15 +379,14 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
 	// while "Enable Path Tracing" is on), systems/path_tracer.cpp. Both need the TLAS; both read the raster depth, so
 	// they come after "Objects".
 	const PathTracerFrame pt = m_pathTracer.AddPasses(rg, PathTracerInputs{
+		.frame = frameData,
 		.scene = m_rtScene, .tlas = tlas,
 		.environment = m_environment, .env = env,
-		.physicalSky = m_physicalSky, .sky = sky,
-		.depth = depth, .camera = m_camera, .sun = m_sun.GetState(),
-		.viewportWidth = m_viewportWidth, .viewportHeight = m_viewportHeight });
+		.physicalSky = m_physicalSky, .sky = sky });
 
 	// HDR -> SDR into the image the editor's Scene panel shows (Path Tracing panel: raster / PT Debug / path tracer).
 	const RGTexture viewport = rg.Import("Scene Viewport", m_viewportTexture);
-	RGTexture shown = hdrColor;
+	RGTexture shown = frameData.hdrColor;
 	if (m_sceneView == SceneViewPtDebug && pt.ptDebug.IsValid())
 	{
 		shown = pt.ptDebug;
@@ -407,7 +410,7 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
 	rg.Execute(commandList);
 }
 
-void Ocean::OnGUI(const std::shared_ptr<CommandList>& commandList, const RenderTarget& renderTarget)
+void OceanApp::OnGUI(const std::shared_ptr<CommandList>& commandList, const RenderTarget& renderTarget)
 {
 	m_editor->BeginFrame();
 	m_editor->SetSceneTexture(m_viewportTexture);
@@ -424,7 +427,7 @@ void Ocean::OnGUI(const std::shared_ptr<CommandList>& commandList, const RenderT
 	m_editor->EndFrame(commandList, renderTarget);
 }
 
-void Ocean::DrawMenu()
+void OceanApp::DrawMenu()
 {
 	if (ImGui::BeginMenu("File"))
 	{
@@ -444,7 +447,7 @@ void Ocean::DrawMenu()
 }
 
 // ── Ocean Parameters ─────────────────────────────────────────────────────
-void Ocean::DrawOceanParameters()
+void OceanApp::DrawOceanParameters()
 {
 	// Every setting here can be changed without a placed ocean; the simulation (and a spectrum rebuild) only runs
 	// once one is placed (RecordRenderGraph).
@@ -472,7 +475,7 @@ void Ocean::DrawOceanParameters()
 		});
 }
 
-OceanPreset Ocean::CaptureOceanPreset(const std::string& name) const
+OceanPreset OceanApp::CaptureOceanPreset(const std::string& name) const
 {
 	OceanPreset preset;
 	preset.name = name;
@@ -486,7 +489,7 @@ OceanPreset Ocean::CaptureOceanPreset(const std::string& name) const
 	return preset;
 }
 
-void Ocean::ApplyOceanPreset(const OceanPreset& preset)
+void OceanApp::ApplyOceanPreset(const OceanPreset& preset)
 {
 	// Wind, spectrum, lighting, foam, then a new H0 (ocean_simulation.cpp).
 	m_oceanSimulation.ApplyPreset(preset);
@@ -501,7 +504,7 @@ void Ocean::ApplyOceanPreset(const OceanPreset& preset)
 }
 
 // ── Light Parameters ─────────────────────────────────────────────────────
-void Ocean::DrawLightParameters()
+void OceanApp::DrawLightParameters()
 {
 	// "Directional Light" + "Time of day": the sun's own sections (systems/sun.cpp).
 	m_sun.DrawPanel();
@@ -511,7 +514,7 @@ void Ocean::DrawLightParameters()
 }
 
 // ── Path Tracing ─────────────────────────────────────────────────────────
-void Ocean::DrawPathTracingPanel()
+void OceanApp::DrawPathTracingPanel()
 {
 	// The device lines + "Enable Path Tracing" (systems/path_tracer.cpp). Ticking it also switches the Scene panel to
 	// the path tracer, unticking back to raster (one click instead of two).
@@ -538,7 +541,7 @@ void Ocean::DrawPathTracingPanel()
 	m_rtScene.DrawPanel();
 }
 
-void Ocean::UnloadContent()
+void OceanApp::UnloadContent()
 {
 	m_oceanSimulation.Release();
 
@@ -566,7 +569,7 @@ void Ocean::UnloadContent()
 
 }
 
-void Ocean::OnKeyPress(KeyEventArgs& e)
+void OceanApp::OnKeyPress(KeyEventArgs& e)
 {
 	super::OnKeyPress(e);
 
@@ -604,14 +607,14 @@ void Ocean::OnKeyPress(KeyEventArgs& e)
 	m_cameraController.OnKeyPress(e);
 }
 
-void Ocean::OnKeyRelease(KeyEventArgs& e)
+void OceanApp::OnKeyRelease(KeyEventArgs& e)
 {
 	super::OnKeyRelease(e);
 
 	m_cameraController.OnKeyRelease(e);
 }
 
-void Ocean::OnMouseMove(MouseMotionEventArgs& e)
+void OceanApp::OnMouseMove(MouseMotionEventArgs& e)
 {
 	Game::OnMouseMove(e);
 
@@ -621,7 +624,7 @@ void Ocean::OnMouseMove(MouseMotionEventArgs& e)
 	}
 }
 
-void Ocean::OnMouseWheel(MouseWheelEventArgs& e)
+void OceanApp::OnMouseWheel(MouseWheelEventArgs& e)
 {
 	if (m_editor && m_editor->IsViewportMouseActive())
 	{

@@ -32,6 +32,7 @@ namespace EV
 	class ShaderResourceView;
 	class SkyboxPSO;
 	class Texture;
+	struct FrameContext;
 
 	// What one environment build makes from a panorama: the skybox cube + the image based lighting maps.
 	struct EnvironmentMaps
@@ -99,8 +100,7 @@ namespace EV
 		// Imports the maps and adds "Env Importance" when the sky changed or its shader was saved.
 		EnvironmentFrame AddPasses(RenderGraph& rg);
 		// The background from the skybox cube (when no other sky draws it): clears hdrColor + depth.
-		void AddSkyboxPass(RenderGraph& rg, const EnvironmentFrame& env, RGTexture hdrColor, RGTexture depth,
-			const Camera& camera);
+		void AddSkyboxPass(RenderGraph& rg, const FrameContext& frame, const EnvironmentFrame& env);
 		// Path Tracing panel: the importance map's line.
 		void DrawPanel();
 

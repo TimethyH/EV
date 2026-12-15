@@ -218,7 +218,7 @@ PathTracerFrame PathTracer::AddPasses(RenderGraph& rg, const PathTracerInputs& i
 	++m_ptFrameIndex; // new random numbers every frame (M3)
 
 	const RGBuffer tlas = inputs.tlas;
-	const RGTexture depth = inputs.depth;
+	const RGTexture depth = inputs.frame.depth;
 	const EnvironmentFrame& env = inputs.env;
 	const SkyFrame& sky = inputs.sky;
 
@@ -228,7 +228,7 @@ PathTracerFrame PathTracer::AddPasses(RenderGraph& rg, const PathTracerInputs& i
 	if (tlas.IsValid())
 	{
 		ptDebug = rg.Create("PT Debug",
-			RGTextureDesc::Tex2D(DXGI_FORMAT_R16G16B16A16_FLOAT, inputs.viewportWidth, inputs.viewportHeight));
+			RGTextureDesc::Tex2D(DXGI_FORMAT_R16G16B16A16_FLOAT, inputs.frame.viewportW, inputs.frame.viewportH));
 		// Reading the raster depth (for "Depth difference") puts the pass after "Objects" and keeps the raster passes
 		// alive even when the Scene panel shows "PT Debug" instead of HDR Color.
 		rg.AddPass("PT Debug")
@@ -244,7 +244,7 @@ PathTracerFrame PathTracer::AddPasses(RenderGraph& rg, const PathTracerInputs& i
 				CommandList& commandList = context.GetCommandList();
 				m_ptDebugPSO->SetPipelineState(commandList);
 				BindPathTracingResources(commandList, inputs, context.GetTexture(ptDebug), context.GetTexture(depth), 0);
-				commandList.Dispatch((inputs.viewportWidth + 7) / 8, (inputs.viewportHeight + 7) / 8, 1); // 8×8 threads per group
+				commandList.Dispatch((inputs.frame.viewportW + 7) / 8, (inputs.frame.viewportH + 7) / 8, 1); // 8×8 threads per group
 			});
 	}
 
@@ -279,7 +279,7 @@ PathTracerFrame PathTracer::AddPasses(RenderGraph& rg, const PathTracerInputs& i
 				m_pathTracerPSO->SetPipelineState(commandList);
 				BindPathTracingResources(commandList, inputs, context.GetTexture(ptAccumulation), context.GetTexture(depth),
 					sampleCount);
-				commandList.Dispatch((inputs.viewportWidth + 7) / 8, (inputs.viewportHeight + 7) / 8, 1);
+				commandList.Dispatch((inputs.frame.viewportW + 7) / 8, (inputs.frame.viewportH + 7) / 8, 1);
 			});
 	}
 
@@ -292,8 +292,8 @@ bool PathTracer::PathTracerSceneChanged(const PathTracerInputs& inputs)
 
 	// This frame's state, the same fields as m_ptLastSnapshot.
 	PtSceneSnapshot current;
-	current.view = inputs.camera.GetViewMatrix();
-	current.projection = inputs.camera.GetProjectionMatrix();
+	current.view = inputs.frame.camera.GetViewMatrix();
+	current.projection = inputs.frame.camera.GetProjectionMatrix();
 	current.instances = inputs.scene.GetInstances(); // filled by RaytracingScene::Gather before the graph is recorded
 	current.environment = inputs.environment.GetCubemapSRV().get();
 	current.shaderReloadCount = Application::Get().GetShaderLibrary().GetReloadCount();
@@ -490,10 +490,10 @@ void PathTracer::BindPathTracingResources(CommandList& commandList, const PathTr
 
 	// The same camera as the raster passes this frame, so traced and raster images line up.
 	PtDebugConstants constants = {};
-	constants.inverseView = inputs.camera.GetInverseViewMatrix();
-	constants.inverseProjection = inputs.camera.GetInverseProjectionMatrix();
-	constants.outputSize[0] = inputs.viewportWidth;
-	constants.outputSize[1] = inputs.viewportHeight;
+	constants.inverseView = inputs.frame.camera.GetInverseViewMatrix();
+	constants.inverseProjection = inputs.frame.camera.GetInverseProjectionMatrix();
+	constants.outputSize[0] = inputs.frame.viewportW;
+	constants.outputSize[1] = inputs.frame.viewportH;
 	constants.viewMode = static_cast<uint32_t>(m_ptDebugView);
 	constants.frameIndex = m_ptFrameIndex;
 	constants.sampleCount = sampleCount;
@@ -525,12 +525,12 @@ std::vector<PathTracer::PtPointLight> PathTracer::GetPtPointLights() const
 void PathTracer::GetPtSunConstants(const PathTracerInputs& inputs, float sun[8]) const
 {
 	// Direction, cos θ_max and the disk's radiance: Sun::GetState (systems/sun.cpp), taken by the app this frame.
-	const SunState& state = inputs.sun;
+	const SunState& state = inputs.frame.sunState;
 	// SKY-4b: [7] = the camera's height in km while "Physical sky" is on (the path tracer then dims the sun by the
 	// air's T from there, like the raster sun disk), −1 with the HDR sky (no atmosphere: T = 1). In the snapshot too,
 	// so ticking "Physical sky" or changing height restarts the average.
 	XMFLOAT3 cameraPosition;
-	XMStoreFloat3(&cameraPosition, inputs.camera.GetTranslation());
+	XMStoreFloat3(&cameraPosition, inputs.frame.camera.GetTranslation());
 	const float cameraAltitude = inputs.physicalSky.IsEnabled() ? std::max(cameraPosition.y, 0.0f) * 0.001f : -1.0f; // metres to km
 	const float values[8] = { state.direction.x, state.direction.y, state.direction.z, state.cosThetaMax,
 		state.diskRadiance.x, state.diskRadiance.y, state.diskRadiance.z, cameraAltitude };

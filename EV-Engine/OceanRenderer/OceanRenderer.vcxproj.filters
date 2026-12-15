@@ -15,7 +15,7 @@
     </Filter>
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="include\ocean_scene.h">
+    <ClInclude Include="include\ocean_app.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="include\ocean_compute.h">
@@ -41,7 +41,7 @@
     <ClCompile Include="source\main.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="source\ocean_scene.cpp">
+    <ClCompile Include="source\ocean_app.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="source\ocean_compute.cpp">
