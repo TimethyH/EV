@@ -201,6 +201,12 @@
     <ClCompile Include="source\systems\camera_controller.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="source\systems\sun.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="source\systems\sun_position.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="source\DX12\convolution_pso.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -429,6 +435,12 @@
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="header\systems\camera_controller.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="header\systems\sun.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="header\systems\sun_position.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="header\DX12\convolution_pso.h">

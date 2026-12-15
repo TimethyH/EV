@@ -7,8 +7,9 @@
  *  declination + hour angle, no equation of time (solar noon can be off by up to ~16 minutes). Explained on the SKY-6
  *  topic board (Patroni, SKY course hub).
  *
- *  Ocean reads the PC's clock once at startup (ReadPcClock) and, while "Sun from time of day" is on (Light Parameters
- *  panel), turns the time into the sun's direction every frame (SunDirectionFromTimeOfDay).
+ *  Sun (systems/sun.h) reads the PC's clock once at startup (ReadPcClock) and, while "Sun from time of day" is on
+ *  (Light Parameters panel), turns the time into the sun's direction every frame (SunDirectionFromTimeOfDay). Moved
+ *  from OceanRenderer into EV-Engine in refactor step 4, unchanged.
  */
 
 #include <DirectXMath.h>

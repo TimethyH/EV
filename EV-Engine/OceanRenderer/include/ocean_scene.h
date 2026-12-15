@@ -9,7 +9,7 @@
 #include "raytracing/acceleration_structure.h"
 #include "raytracing/raytracing_scene_visitor.h"
 #include "systems/camera_controller.h"
-#include "sun_position.h"
+#include "systems/sun.h"
 #include "ocean_presets.h"
 #include <complex>
 
@@ -158,7 +158,7 @@ private:
 	EV::CameraController m_cameraController; // WASD, mouse look, speed, R (systems/camera_controller.h)
 
 	std::vector<EV::PointLight> m_pointLights;             // one black light: pixel.hlsl reads PointLights[0] (OnUpdate)
-	std::vector<EV::DirectionalLight> m_directionalLights; // [0] = the sun
+	EV::Sun m_sun; // the directional light, time of day, the sun disk (systems/sun.h)
 
 	uint32_t m_width;
 	uint32_t m_height;
@@ -202,11 +202,8 @@ private:
 	uint32_t m_ptEmissiveTriangleCount = 0;           // M3 4a: their triangles together (panel)
 	bool     m_ptResetRequested = true;               // set by resize / the Reset button; read once per frame
 
-	// M3 5d: the sun disk (D17), Path Tracing panel. Direction + color: m_directionalLights[0].
-	bool  m_ptSunEnabled = true;
-	float m_ptSunRadiusDegrees = 0.2666f; // angular RADIUS (the real sun is ≈ 0.53° wide)
-	float m_ptSunIrradiance = 5.0f;       // E facing the sun, per unit of the light's color
-	// The 8 floats of the shader's Sun* constants (direction, cos θ_max, radiance, padding).
+	// M3 5d: the 8 floats of the shader's Sun* constants (direction, cos θ_max, radiance from m_sun.GetState(),
+	// SKY-4b camera altitude).
 	void GetPtSunConstants(float sun[8]) const;
 
 	// M3 5d-3: the path tracer's point lights (Light Parameters panel; the raster's m_pointLights are separate). Delta
@@ -279,15 +276,6 @@ private:
 	std::shared_ptr<EV::RootSignature>       m_skyRasterRootSignature;
 	std::shared_ptr<EV::PipelineStateObject> m_skyRasterPSO;
 	bool m_physicalSky = true; // Path Tracing panel, "Physical sky" (on at startup since SKY-6a: it fits the clock's sun)
-	// SKY-6a: the sun from a place + a clock time (Light Parameters panel, "Time of day"). While on, it overwrites the
-	// directional light's Position every frame; loading a preset turns it off (the preset's sun wins).
-	bool      m_sunFromTimeOfDay = true;
-	bool      m_timeOfDayFollowPcClock = true; // re-read the PC's clock every frame (off: the panel's time, or Play)
-	bool      m_timeOfDayPlaying = false;      // the clock runs at m_timeOfDaySpeed
-	float     m_timeOfDaySpeed = 600.0f;       // simulated seconds per real second (600 = 10 minutes per second)
-	float     m_northDegrees = 0.0f;           // turns the compass around +y: 0 = north is +z, 90 = north is +x
-	TimeOfDay m_timeOfDay;
-	void UpdateSunFromTimeOfDay(float deltaSeconds);
 	void CreateSkyRasterPipelineState();
 	// SKY-5: aerial perspective. A 32³ froxel volume in front of the camera (sky_aerial_perspective.hlsl, every frame),
 	// put on top of the raster image by a full-screen pass (sky_raster_vs.hlsl + sky_aerial_apply.hlsl, hot reload).

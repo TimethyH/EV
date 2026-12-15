@@ -5,7 +5,7 @@
  *  SKY-6 board (Patroni).
  */
 
-#include "sun_position.h"
+#include "systems/sun_position.h"
 
 #include <cmath>
 #include <ctime>
