@@ -1,5 +1,7 @@
 #pragma once
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <source_location>
 #include <stdexcept>
 #include <string>
@@ -91,6 +93,21 @@ inline const std::wstring& to_wstring(const std::wstring& s)
 inline std::wstring to_wstring(char c)
 {
     return to_wstring(std::string(1, c));
+}
+
+// 32bit to 16bit precision helper (moved from ocean_scene.cpp, refactor step 2)
+inline uint16_t FloatToHalf(float f) {
+    uint32_t x;
+    memcpy(&x, &f, sizeof(float));
+    uint16_t sign = (x >> 31) << 15;
+    uint16_t exponent = ((x >> 23) & 0xFF);
+    uint32_t mantissa = x & 0x7FFFFF;
+    if (exponent == 0)       return sign;               // zero/denormal -> zero
+    if (exponent == 255)     return sign | 0x7C00 | (mantissa ? 0x200 : 0); // inf/nan
+    int16_t e = (int16_t)exponent - 127 + 15;
+    if (e >= 31)             return sign | 0x7C00;      // overflow -> inf
+    if (e <= 0)              return sign;               // underflow -> zero
+    return sign | (e << 10) | (uint16_t)(mantissa >> 13);
 }
 
 

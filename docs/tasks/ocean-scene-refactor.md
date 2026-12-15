@@ -1,6 +1,7 @@
 # Task: split `ocean_scene.cpp` into reusable systems (three layers)
 
-Status: **PLANNED 2026-12-15** (analysis by Claude, laptop; v2 after the developer's review). Not started. Claude
+Status: **IN PROGRESS** (planned 2026-12-15 by Claude, laptop; v2 after the developer's review). Steps 0–2 done
+(table in §11). Claude
 does the refactor in the next sessions; the developer reviews each step's diff. FOG-1a is paused until this lands,
 so `VolumetricFog` is built in the new shape from the start.
 
@@ -264,6 +265,7 @@ settles in the warm state after ~20 s; a run that looks off gets 2 more runs and
 | before (08ade08) | 3.04 (2.1–2.6) | 2.81 (1.1–1.2) | 7.31 (6.8–8.0) | 5–7.5 | 35 / 8 / 9 (1 skipped) | |
 | 0 | 3.08 steady (runs 2.61 / 2.64→3.03 / 3.08; per-pass GPU = before) | 2.79 (1.2) | 7.21 (6.8–7.0) | 1.4–1.8 | same, same order | chess + boat no longer loaded (live textures 79 → 46); the atrium's cyan glow on the plinth was the deleted test light at (0, 1, 0); Debug silent (ocean 30 s, atrium 45 s) |
 | 1 | 2.56 (fast state; GPU 1.6–1.9) | 2.76–3.06 (1.2–1.3) | 7.30 median of 3 runs (7.26 / 7.30 / 7.08–7.67) | 1.7–1.9 | same, same order; Objects 0.404 (0.428), Tonemap 0.011 / 0.019 (same), Physical Sky 0.017 (0.018) | atrium picture = step 0 bit for bit (max diff 0 over 1.86 M pixels): the SM 6.6 runtime compile changes nothing visible; hot reload of a moved shader works (`pixel` ps_6_6 "Reloaded"); Debug silent (ocean 30 s, Cornell 45 s); start-up unchanged despite 10 more runtime compiles |
+| 2 | 3.03 (warm state; GPU 2.3–2.4) | 2.85–3.02 (1.2–1.3) | 7.05 (one reading 7.56; GPU 6.8–7.5) | 1.7–1.8 | same, same order | CPU-only move, no GPU change. Presets: "Gloomy Ocean" loads from `presets/ocean_presets.json`, applies, Overwrite rewrites the file identically except `skybox` (its HDR isn't on the laptop, so the editor keeps `sky4k` and Capture saves that: same as before the move); Save Current As + Delete give back the same bytes; `--preset Storm` applies Storm; file restored after the test. `cl /Zs` Release + Debug defines clean; Debug run waits for a Debug build |
 
 Before step 0 also screenshot the Render Graph window's pass list, the default scene, `check_cornell_2026` (PT) and
 each panel. Every step compares against these.
@@ -342,5 +344,7 @@ HERE" under the practice board, with:
 | **Step 1:** `OceanCompute`'s 4 ocean `Dispatch` helpers + `RootParameters` + `MipChainLevels` | `OceanCompute : EV::ComputePSO` (app, `ocean_compute.h/.cpp`), into `OceanSimulation` at step 8; the unused env-cubemap `Dispatch` overload (a copy of `ConvolutionCompute::Dispatch`) and the unused `m_phasePSO` / `m_fftPSO` members deleted |
 | **Step 1:** `ConvolutionCompute` | `EV::ConvolutionCompute` (`EV-Engine/header/DX12/convolution_pso.h`), constructor takes a loaded shader |
 | **Step 1:** 10 shaders from `OceanRenderer/shaders` | `EV-Engine/shaders/ibl/` (ibl_convolution, ibl_specular, brdf_lut, pano_to_cubemap_CS), `raster/` (vertex, pixel, skybox_VS/PS), `post/` (HDR_to_SDR_VS/PS); loaded with `LoadSource` at `cs/vs/ps_6_6`; `ShaderLibrary` now searches every subfolder of `EV-Engine/shaders`; `EffectPSO` / `SkyboxPSO` / `SDRPSO` take loaded shaders (`BasePSO::SetShaders`); `PanoToCubemapPSO` (engine) no longer reads the app's `.cso` |
+| **Step 2:** `OceanPreset` (struct), `g_oceanPreset*` file format, `WriteOceanPreset` / `ReadOceanPreset`, `ColorFromHex`, `BuiltInOceanPresets`, `LoadOceanPresets`, `SaveOceanPresets`, `DrawOceanPresets`, `m_oceanPresets` / `m_selectedOceanPreset` / `m_oceanPresetName` / `m_oceanPresetStatus` | `OceanPresets` (app, `OceanRenderer/include/ocean_presets.h`, `source/ocean_presets.cpp`), same names; `Ocean` owns it as `m_presets`. `CaptureOceanPreset` / `ApplyOceanPreset` stay in `Ocean` (they touch the ocean, sky and sun) and reach `OceanPresets` as two callbacks given to `Initialize`; the `--preset` inner loop became `OceanPresets::SelectOceanPreset(name)` |
+| **Step 2:** `FloatToHalf` | `inline` in `EV-Engine/header/utility/helpers.h`, body unchanged |
 | `m_fog*`, the Fog panel lines, `g_fogFroxelGridSize` | `VolumetricFog` |
 | **Deleted in step 0:** never-created members (`m_cubeMesh`, `m_defaultTexture`, `m_rootSignature`, `m_pipelineState`, `m_skyboxSignature`, `m_HDR/SDRRootSignature`, `m_HDRPSO`, `m_SDRPipelineState`, `m_skyboxTextureMip1`, vertex/index/depth buffers, `m_fenceValues`, `OceanH0Values`), `m_chessboard` + `m_boat`, `LoadScene` / `LoadingProgress` / `GetModulePath` / `m_loadingTask` / `m_scene` + the loading window, `LookAtMatrix`, `InitPhillipsSpectrum`, `#define PI` (now `XM_PI`), the 4 dead window subscriptions, directional lights 1 + 2, the raster test point light (one black light stays bound: `pixel.hlsl` reads `PointLights[0]` through a root SRV) | gone |

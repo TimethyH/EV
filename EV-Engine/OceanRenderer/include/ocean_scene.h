@@ -9,6 +9,7 @@
 #include "raytracing/acceleration_structure.h"
 #include "raytracing/raytracing_scene_visitor.h"
 #include "sun_position.h"
+#include "ocean_presets.h"
 #include <complex>
 
 #define OCEAN_SUBRES 512
@@ -53,48 +54,6 @@ namespace EV
 namespace EV
 {
 
-// Everything the Ocean Parameters panel tunes, plus the skybox and the sun: applying a preset reproduces the whole look.
-// Built-in presets are made in code; the user's are saved to presets/ocean_presets.json (see ocean_scene.cpp).
-struct OceanPreset
-{
-	std::string name;
-	bool builtIn = false;
-
-	// Wind and spectrum (Ocean::JonswapParameters).
-	float windSpeed = 0.0f;     // m/s
-	float windDirection = 0.0f; // degrees
-	float fetch = 0.0f;         // m
-	float scale = 0.0f;
-	float gamma = 0.0f;
-	float swell = 0.0f;
-	float spreadBlend = 0.0f;
-	float shortWavesFade = 0.0f;
-
-	// Lighting (OceanPSO::OceanRenderParams).
-	DirectX::XMFLOAT4 oceanColor = {};
-	DirectX::XMFLOAT4 scatterColor = {};
-	float heightMod = 0.0f;
-	float peakScatterIntensity = 0.0f;
-	float IBLIntensity = 0.0f;
-
-	// Foam (Ocean::m_foamParameters and OceanPSO::OceanRenderParams).
-	float foamDecay = 0.0f;
-	float foamBias = 0.0f;
-	float foamTrailingIntensity = 0.0f;
-	float foamSoftness = 0.0f;
-	DirectX::XMFLOAT4 foamCascadeWeights = {};
-	float foamTextureSize = 0.0f;
-	float foamSharpness = 0.0f;
-	float foamAlbedo = 0.0f;
-
-	// HDR panorama for the skybox and image based lighting, relative to the working directory.
-	std::string skybox;
-	// The sun (directional light 0, Light Parameters panel), placed where the skybox has its sun. It shines from
-	// sunPosition towards the origin.
-	DirectX::XMFLOAT3 sunPosition = {};
-	DirectX::XMFLOAT4 sunColor = {};
-};
-
 class Ocean : public EV::Game
 {
 public:
@@ -117,11 +76,9 @@ public:
 	// Derive alpha, peak omega and the angle from the wind parameters and build H0 again for every cascade.
 	void RegenerateSpectrum();
 
-	// Ocean presets.
+	// Ocean presets (the list, file and panel block: OceanPresets). A preset to and from the ocean, sky and sun.
 	OceanPreset CaptureOceanPreset(const std::string& name) const;
 	void ApplyOceanPreset(const OceanPreset& preset);
-	void LoadOceanPresets();
-	void SaveOceanPresets();
 
 	// An HDR panorama (start-up, or dropped into the editor) becomes the environment, unless the physical sky is it.
 	void SetEnvironment(const std::shared_ptr<Texture>& panorama);
@@ -160,7 +117,6 @@ protected:
 	void RecordRenderGraph(const std::shared_ptr<EV::CommandList>& commandList);
 	void DrawMenu();
 	void DrawOceanParameters();
-	void DrawOceanPresets();
 	void DrawLightParameters();
 	// "Path Tracing" panel: toggle, greyed out with the reason when RenderCaps says no.
 	void DrawPathTracingPanel();
@@ -466,11 +422,8 @@ private:
 	std::vector<float> m_oceanPatchSizes;
 	std::vector<float> m_foamParameters;
 
-	// Built-in presets first, then the user's.
-	std::vector<OceanPreset> m_oceanPresets;
-	int m_selectedOceanPreset = 0;
-	char m_oceanPresetName[64] = {};
-	std::string m_oceanPresetStatus;
+	// Built-in presets first, then the user's; the "Presets" block of the Ocean Parameters panel.
+	OceanPresets m_presets;
 
 };
 
