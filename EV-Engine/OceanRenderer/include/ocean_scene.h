@@ -9,6 +9,7 @@
 #include "raytracing/acceleration_structure.h"
 #include "raytracing/raytracing_scene_visitor.h"
 #include "systems/camera_controller.h"
+#include "systems/environment.h"
 #include "systems/sun.h"
 #include "ocean_presets.h"
 #include <complex>
@@ -32,7 +33,6 @@ namespace EV
 {
 	class OceanPSO;
 	class SDRPSO;
-	class SkyboxPSO;
 	class ShaderResourceView;
 	class GUI;
 	class SwapChain;
@@ -49,7 +49,6 @@ namespace EV
 	class Shader;
 	class PipelineShaders;
 	class ComputePSO;
-	class ConvolutionCompute;
 }
 
 namespace EV
@@ -81,34 +80,9 @@ public:
 	OceanPreset CaptureOceanPreset(const std::string& name) const;
 	void ApplyOceanPreset(const OceanPreset& preset);
 
-	// An HDR panorama (start-up, or dropped into the editor) becomes the environment, unless the physical sky is it.
-	void SetEnvironment(const std::shared_ptr<Texture>& panorama);
-	// What one environment build makes from a panorama: the skybox cube + the image based lighting maps.
-	struct EnvironmentMaps
-	{
-		std::shared_ptr<Texture> panorama;
-		std::shared_ptr<Texture> cubemap;
-		std::shared_ptr<Texture> diffuseIrradiance;
-		std::shared_ptr<Texture> specularIrradiance;
-		std::shared_ptr<EV::ShaderResourceView> cubemapSRV;
-		std::shared_ptr<EV::ShaderResourceView> diffuseSRV;
-		std::shared_ptr<EV::ShaderResourceView> specularSRV;
-	};
-	// Build the skybox cubemap, image based lighting and (next frame) the importance map from a panorama, waiting for
-	// the GPU (HDR files, unticking "Physical sky", IBL shader reload). generateMips: fill its mip chain first.
-	void BuildEnvironment(const std::shared_ptr<Texture>& panorama, bool generateMips);
-	// Fix B: record + submit a build on the compute queue without waiting; returns its compute fence value.
-	// maps: empty = new textures (HDR files), filled = rewrite them (phase 2: the physical sky's persistent sets).
-	uint64_t StartEnvironmentBuild(const std::shared_ptr<Texture>& panorama, bool generateMips, EnvironmentMaps& maps);
-	// Make finished maps the environment (skybox, IBL PSOs, importance map rebuilt by the next "Env Importance" pass).
-	void ApplyEnvironment(const EnvironmentMaps& maps);
 	// SKY-4: starts a build from last frame's bake, swaps it in once its fence completes (fix B: no CPU waits);
-	// unticking "Physical sky" brings the HDR file back.
+	// unticking "Physical sky" brings the HDR file back. The builds themselves: m_environment (systems/environment.h).
 	void UpdatePhysicalSkyEnvironment();
-	// Compute the BRDF lookup table of the image based lighting.
-	void CreateBRDFLUT();
-	// The image based lighting is computed once per environment. Compute it again when one of its shaders was hot reloaded.
-	void UpdateImageBasedLighting();
 
 protected:
 	void OnUpdate(UpdateEventArgs& e) override;
@@ -138,7 +112,6 @@ private:
 	std::vector<EV::BlasBuild> m_blasBuilds;                       // this frame's new BLASes, "Build BLASes" pass
 
 	std::shared_ptr<EV::Scene> m_oceanPlane;
-	std::shared_ptr<EV::Scene> m_skybox;
 
 	// ImGUI
 	bool m_toggleFullscreen = false; // Applied at the start of the next OnRender.
@@ -159,6 +132,7 @@ private:
 
 	std::vector<EV::PointLight> m_pointLights;             // one black light: pixel.hlsl reads PointLights[0] (OnUpdate)
 	EV::Sun m_sun; // the directional light, time of day, the sun disk (systems/sun.h)
+	EV::Environment m_environment; // skybox cube, image based lighting, importance map, Skybox pass (systems/environment.h)
 
 	uint32_t m_width;
 	uint32_t m_height;
@@ -181,7 +155,6 @@ private:
 
 	std::shared_ptr<EV::EffectPSO> m_unlitPSO;
 	std::shared_ptr<OceanPSO> m_displacementPSO;
-	std::shared_ptr<SkyboxPSO> m_skyboxPSO;
 	std::shared_ptr<SDRPSO> m_sdrPSO;
 	std::shared_ptr<OceanCompute> m_oceanPSO;
 	std::shared_ptr<OceanCompute> m_fftPSO;
@@ -226,15 +199,6 @@ private:
 	};
 	std::vector<PtPointLight> GetPtPointLights() const;
 
-	// The sky's importance map (t5 EnvImportance), built by the "Env Importance" pass from the skybox cubemap.
-	std::shared_ptr<ComputePSO>   m_envImportancePSO;      // env_importance.hlsl: mip 0
-	std::shared_ptr<ComputePSO>   m_envImportanceMipsPSO;  // env_importance_mips.hlsl: the other mips
-	std::shared_ptr<EV::Shader>   m_envImportanceShader;   // its reload serial triggers a rebuild
-	std::shared_ptr<EV::Texture>  m_envImportance;         // 512 × 512 R32_FLOAT, 10 mips
-	bool     m_envImportanceDirty = true;                  // set by SetEnvironment
-	uint64_t m_envImportanceShaderSerial = 0;              // reload serial at the last build
-	uint32_t m_envImportanceBuilds = 0;                    // panel counter
-
 	// SKY milestone (Hillaire 2020): the sky's lookup tables. Shaders in EV-Engine/shaders/sky, compiled at runtime.
 	std::shared_ptr<ComputePSO>   m_skyTransmittancePSO;    // sky_transmittance.hlsl
 	std::shared_ptr<EV::Shader>   m_skyTransmittanceShader; // its reload serial triggers a rebuild
@@ -253,21 +217,16 @@ private:
 	std::shared_ptr<ComputePSO>   m_skyPanoramaPSO;
 	std::shared_ptr<EV::Shader>   m_skyPanoramaShader;
 	std::shared_ptr<EV::Texture>  m_skyPanorama;            // 2048 × 1024 RGBA16F, full mip chain, equirectangular
-	std::shared_ptr<EV::Texture>  m_hdrPanorama;            // the last HDR file, back when "Physical sky" is unticked
 	struct SkyPanoramaKey { float values[7]; };             // sun direction, sun illuminance, camera height step
 	SkyPanoramaKey m_skyPanoramaSeenKey = {};               // last frame's inputs
 	SkyPanoramaKey m_skyPanoramaBakedKey = {};              // the inputs of the panorama that was baked last
 	uint32_t m_skyPanoramaStableCount = 0;                  // frames the inputs stayed the same
 	uint64_t m_skyPanoramaShaderSerial = 0;                 // reload serial at the last bake
 	bool     m_skyPanoramaBakePending = false;              // baked this frame, its environment build starts next frame
-	bool     m_physicalSkyEnvironmentActive = false;        // the cube / IBL / importance map are the physical sky's
 	uint32_t m_skyPanoramaBakes = 0;                        // panel counter
-	// Fix B: the build running on the compute queue (it reads m_skyPanorama, so no new bake until it's swapped in).
-	EnvironmentMaps m_pendingEnvironment;
-	uint64_t        m_pendingEnvironmentFence = 0;          // compute queue fence value; 0 = nothing pending
 	// Fix B phase 2: two persistent sets for the physical sky (no allocations per bake); a build rewrites the one that
 	// isn't the environment, so frames in flight keep reading the other.
-	EnvironmentMaps m_physicalSkyMaps[2];
+	EV::EnvironmentMaps m_physicalSkyMaps[2];
 	// SKY-3c: the raster sky from the sky view LUT (sky_raster_vs.hlsl + sky_raster.hlsl, hot reload), drawn instead of
 	// the skybox cube while m_physicalSky is on (SKY-4: the environment cube is the physical sky's then too).
 	std::shared_ptr<EV::Shader>              m_skyRasterVS;
@@ -334,9 +293,6 @@ private:
 	void BindPathTracingResources(EV::CommandList& commandList, const std::shared_ptr<EV::Texture>& output,
 		const std::shared_ptr<EV::Texture>& depth, uint32_t sampleCount);
 	std::shared_ptr<Buffer> m_mipChainCounters;    // one uint per cascade
-	std::shared_ptr<ConvolutionCompute> m_convolutionPSO;
-	std::shared_ptr<ConvolutionCompute> m_specularConvolutionPSO;
-	std::shared_ptr<ConvolutionCompute> m_brdfLutPSO;
 
 	// Ocean
 
@@ -359,24 +315,7 @@ private:
 	}m_jonswapParams;
 
 	
-	// skybox
-
-	std::shared_ptr<Texture> m_skyboxTexture; 
-	std::shared_ptr<Texture> m_skyboxCubemap; 
-	std::shared_ptr<Texture> m_diffuseIrradianceMap; 
-	std::shared_ptr<Texture> m_specularIrradianceMap; 
-	std::shared_ptr<Texture> m_brdfLUT;
 	std::shared_ptr<Texture> m_foamDetailTexture; // assets/ocean/foam.png
-
-	std::shared_ptr<EV::ShaderResourceView> m_skyboxCubemapSRV; 
-	std::shared_ptr<EV::ShaderResourceView> m_diffuseCubemapSRV; 
-	std::shared_ptr<EV::ShaderResourceView> m_specularCubemapSRV; 
-	std::shared_ptr<EV::ShaderResourceView> m_brdfLUTSRV;
-	uint32_t m_iblShaderVersion = 0; // Sum of the IBL shaders' versions the maps were computed with.
-
-	// IBL convolution
-	uint32_t m_convolutionPlaneSize = 32;
-	uint32_t m_convolutionSampleCount = 64;
 
 	struct OceanData
 	{

@@ -29,6 +29,7 @@
     <ClCompile Include="source\raytracing\raytracing_scene_visitor.cpp" />
     <ClCompile Include="source\core\camera.cpp" />
     <ClCompile Include="source\systems\camera_controller.cpp" />
+    <ClCompile Include="source\systems\environment.cpp" />
     <ClCompile Include="source\systems\sun.cpp" />
     <ClCompile Include="source\systems\sun_position.cpp" />
     <ClCompile Include="source\core\clock.cpp" />
@@ -96,6 +97,7 @@
     <ClInclude Include="header\DX12\compute_pso.h" />
     <ClInclude Include="header\DX12\convolution_pso.h" />
     <ClInclude Include="header\systems\camera_controller.h" />
+    <ClInclude Include="header\systems\environment.h" />
     <ClInclude Include="header\systems\sun.h" />
     <ClInclude Include="header\systems\sun_position.h" />
     <ClInclude Include="header\resources\buffer.h" />

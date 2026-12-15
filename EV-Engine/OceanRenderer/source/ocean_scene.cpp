@@ -12,27 +12,12 @@
 
 #include "ocean_compute.h"
 #include "DX12/compute_pso.h"
-#include "DX12/convolution_pso.h"
 #include "DX12/shader_library.h"
 #include "ocean_pso.h"
 #include "rc_toy.h"
 #include "fog.h"
-#include "DX12/skybox_pso.h"
 #include "DX12/root_signature.h"
 #include "DX12/sdr_pso.h"
-
-namespace
-{
-    // Image based lighting: resolution of the BRDF lookup table and the specular irradiance cubemap.
-    constexpr uint32_t g_brdfTextureSize = 512;
-    constexpr uint32_t g_specularMipLevels = 5;
-    constexpr uint32_t g_skyboxCubemapSize = 1024;
-    // Specular prefilter samples for mips 1-4 (mip 0 is a mirror and takes 1). Fix B phase 3, measured against 4096:
-    // max display-space difference 0.018 (photo HDR with sun), 0.005 (physical sky); 16x less GPU work. Karis 2013
-    // p. 6 uses 1024 as well, without the mip filtering.
-    constexpr uint32_t g_specularSampleCount = 1024;
-}
-
 
 using namespace DirectX;
 using namespace EV;
@@ -54,15 +39,6 @@ namespace
     constexpr uint32_t g_ptTextureSlotBaseColor = 1;         // M3 6c: sRGB view, reads as linear
     constexpr uint32_t g_ptTextureSlotMetallicRoughness = 2; // M3 6c: linear; glTF G = roughness, B = metallic
     constexpr uint32_t g_ptTextureSlotNormal = 3;            // M3 6c: linear; tangent-space normal, xyz in 0…1
-
-    // The "Env Importance" pass (env_importance.hlsl + env_importance_mips.hlsl share it).
-    namespace EnvImportanceRoot
-    {
-        enum { Destination, Source, Environment, Count }; // u0 = mip being written, u1 = mip above it, t3 = sky cube
-    }
-    // ≈ the sun's size (0.5°) per texel in θ. Must match EnvImportanceSize in pt_common.hlsli.
-    constexpr uint32_t g_envImportanceSize = 512;
-    constexpr uint32_t g_envImportanceMips = 10;
 
     // SKY milestone: the sky LUT passes (u0 = the LUT being written). Sizes must match sky_common.hlsli.
     namespace SkyLutRoot
@@ -307,201 +283,33 @@ void Ocean::ResizeViewport(uint32_t width, uint32_t height)
     }
 }
 
-void Ocean::CreateBRDFLUT()
-{
-    auto& app = Application::Get();
-    auto& computeQueue = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE);
-    auto commandList = computeQueue.GetCommandList();
-
-    DXGI_FORMAT brdfLutFormat = DXGI_FORMAT_R16G16_FLOAT; // TODO: less precision might also be fine
-    auto BRDFDesc = CD3DX12_RESOURCE_DESC::Tex2D(brdfLutFormat, g_brdfTextureSize, g_brdfTextureSize);
-    BRDFDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-
-    auto brdfLUT = app.CreateTexture(BRDFDesc);
-    brdfLUT->SetName(L"BRDF LUT ");
-
-    D3D12_SHADER_RESOURCE_VIEW_DESC brdfSRVDesc = {};
-    brdfSRVDesc.Format = DXGI_FORMAT_R16G16_FLOAT;
-    brdfSRVDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    brdfSRVDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-    brdfSRVDesc.Texture2D.MostDetailedMip = 0;
-    brdfSRVDesc.Texture2D.MipLevels = 1;
-
-    auto brdfLUTSRV = app.CreateShaderResourceView(brdfLUT, &brdfSRVDesc);
-
-    m_brdfLutPSO->DispatchBRDFLUT(commandList, brdfLUT, g_brdfTextureSize);
-    computeQueue.WaitForFenceValue(computeQueue.ExecuteCommandList(commandList));
-
-    // A new texture instead of overwriting the old one, which frames still in flight may be reading.
-    // SetEnvironment hands it to the PSOs.
-    m_brdfLUT = brdfLUT;
-    m_brdfLUTSRV = brdfLUTSRV;
-}
-
-void Ocean::UpdateImageBasedLighting()
-{
-    const uint32_t shaderVersion = m_convolutionPSO->GetShaderVersion() + m_specularConvolutionPSO->GetShaderVersion() +
-        m_brdfLutPSO->GetShaderVersion();
-    if (shaderVersion == m_iblShaderVersion || !m_skyboxTexture)
-    {
-        return;
-    }
-    m_iblShaderVersion = shaderVersion;
-
-    CreateBRDFLUT();
-    BuildEnvironment(m_skyboxTexture, false); // the physical panorama already has its mips
-}
-
-void Ocean::SetEnvironment(const std::shared_ptr<Texture>& panorama)
-{
-    // An HDR file (start-up or dropped into the editor). While the physical sky is the environment, only remember it:
-    // unticking "Physical sky" brings it back (UpdatePhysicalSkyEnvironment).
-    m_hdrPanorama = panorama;
-    if (!m_physicalSkyEnvironmentActive)
-    {
-        BuildEnvironment(panorama, false);
-    }
-}
-
-// SKY-4: called before OnRender. Fix B: no CPU waits. The bake pass of the frame before wrote m_skyPanorama on the
-// direct queue: the compute queue waits for that on the GPU, builds the environment, and a later frame swaps it in
-// once its fence completed. Until then the old environment stays and no new bake starts (it would overwrite the
-// panorama the build is reading).
+// SKY-4: called before OnRender. Fix B: no CPU waits: the environment builds the baked panorama on the compute queue
+// and swaps it in once done (Environment::StartPendingBuild / UpdatePendingBuild). Until then the old environment
+// stays and no new bake starts (it would overwrite the panorama the build is reading).
 void Ocean::UpdatePhysicalSkyEnvironment()
 {
-    auto& directQueue = Application::Get().GetCommandQueue(D3D12_COMMAND_LIST_TYPE_DIRECT);
-    auto& computeQueue = Application::Get().GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE);
     if (!m_physicalSky)
     {
         m_skyPanoramaBakePending = false; // unticked between the bake and now: that panorama isn't wanted any more
     }
 
     // A finished build: swap it in, unless "Physical sky" was unticked meanwhile (then it's dropped).
-    if (m_pendingEnvironmentFence != 0 && computeQueue.IsFenceComplete(m_pendingEnvironmentFence))
+    if (m_environment.UpdatePendingBuild(m_physicalSky))
     {
-        if (m_physicalSky)
-        {
-            ApplyEnvironment(m_pendingEnvironment);
-            m_physicalSkyEnvironmentActive = true;
-            ++m_skyPanoramaBakes;
-        }
-        m_pendingEnvironment = {};
-        m_pendingEnvironmentFence = 0;
+        ++m_skyPanoramaBakes;
     }
 
     if (m_physicalSky && m_skyPanoramaBakePending)
     {
-        // Phase 2: rewrite the set that isn't the environment. Frames already submitted may still read it, and its
-        // state (PIXEL_SHADER_RESOURCE) is one a compute list can't transition from, so a direct list moves it to
-        // COMMON after those frames. The Wait below then covers both: the panorama's bake and that list.
-        EnvironmentMaps& target = m_physicalSkyMaps[m_physicalSkyMaps[0].cubemap == m_skyboxCubemap ? 1 : 0];
-        if (target.cubemap)
-        {
-            auto releaseList = directQueue.GetCommandList();
-            releaseList->TransitionBarrier(target.cubemap, D3D12_RESOURCE_STATE_COMMON);
-            releaseList->TransitionBarrier(target.diffuseIrradiance, D3D12_RESOURCE_STATE_COMMON);
-            releaseList->TransitionBarrier(target.specularIrradiance, D3D12_RESOURCE_STATE_COMMON);
-            directQueue.ExecuteCommandList(releaseList);
-        }
-        computeQueue.Wait(directQueue); // GPU-side: the build starts after the frame that baked the panorama
-        m_pendingEnvironmentFence = StartEnvironmentBuild(m_skyPanorama, true, target);
-        m_pendingEnvironment = target;
+        // Phase 2: rewrite the set that isn't the environment (frames in flight keep reading the other).
+        EnvironmentMaps& target = m_physicalSkyMaps[m_physicalSkyMaps[0].cubemap == m_environment.GetCubemap() ? 1 : 0];
+        m_environment.StartPendingBuild(m_skyPanorama, true, target);
         m_skyPanoramaBakePending = false;
     }
-    else if (!m_physicalSky && m_physicalSkyEnvironmentActive && m_hdrPanorama)
+    else if (!m_physicalSky)
     {
-        directQueue.Flush(); // frames in flight may still read the physical cube's views
-        m_physicalSkyEnvironmentActive = false;
-        BuildEnvironment(m_hdrPanorama, false); // rare and user-triggered, so it may wait
+        m_environment.RestoreHdrEnvironment(); // the last HDR file again, once (rare and user-triggered, so it may wait)
     }
-}
-
-void Ocean::BuildEnvironment(const std::shared_ptr<Texture>& panorama, bool generateMips)
-{
-    auto& computeQueue = Application::Get().GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE);
-    EnvironmentMaps maps;
-    computeQueue.WaitForFenceValue(StartEnvironmentBuild(panorama, generateMips, maps));
-    // The compute queue runs in order, so a pending build finished too; this newer one replaces it.
-    m_pendingEnvironment = {};
-    m_pendingEnvironmentFence = 0;
-    ApplyEnvironment(maps);
-}
-
-uint64_t Ocean::StartEnvironmentBuild(const std::shared_ptr<Texture>& panorama, bool generateMips, EnvironmentMaps& maps)
-{
-    auto& app = Application::Get();
-    auto& computeQueue = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE);
-    auto commandList = computeQueue.GetCommandList();
-
-    // PanoToCubemap reads the panorama's mips (an HDR file is loaded with them; the baked sky gets them here).
-    if (generateMips)
-    {
-        commandList->GenerateMips(panorama);
-    }
-
-    // The textures + views, once per set (phase 2: the physical sky's sets are reused, HDR files get new ones).
-    if (!maps.cubemap)
-    {
-        auto cubemapDesc = panorama->GetD3D12ResourceDesc();
-        cubemapDesc.Width = cubemapDesc.Height = g_skyboxCubemapSize;
-        cubemapDesc.DepthOrArraySize = 6;
-        cubemapDesc.MipLevels = 0;
-        maps.cubemap = app.CreateTexture(cubemapDesc);
-        maps.cubemap->SetName(L"Skybox Cubemap");
-
-        D3D12_SHADER_RESOURCE_VIEW_DESC cubemapSRVDesc = {};
-        cubemapSRVDesc.Format = cubemapDesc.Format;
-        cubemapSRVDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        cubemapSRVDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
-        cubemapSRVDesc.TextureCube.MipLevels = (UINT)-1;  // Use all mips.
-        maps.cubemapSRV = app.CreateShaderResourceView(maps.cubemap, &cubemapSRVDesc);
-
-        // Diffuse and specular irradiance cubemaps.
-        DXGI_FORMAT irradianceFormat = DXGI_FORMAT_R16G16B16A16_FLOAT; // TODO: less precision might also be fine
-        auto irradianceDesc = CD3DX12_RESOURCE_DESC::Tex2D(irradianceFormat, m_convolutionPlaneSize, m_convolutionPlaneSize, 6);
-        irradianceDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-        auto specularDesc = CD3DX12_RESOURCE_DESC::Tex2D(irradianceFormat, g_brdfTextureSize, g_brdfTextureSize, 6, g_specularMipLevels);
-        specularDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-        maps.diffuseIrradiance = app.CreateTexture(irradianceDesc);
-        maps.diffuseIrradiance->SetName(L"Diffuse Irradiance Texture");
-        maps.specularIrradiance = app.CreateTexture(specularDesc);
-        maps.specularIrradiance->SetName(L"Specular Irradiance Texture");
-
-        D3D12_SHADER_RESOURCE_VIEW_DESC irradianceSRVDesc = {};
-        irradianceSRVDesc.Format = irradianceFormat;
-        irradianceSRVDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        irradianceSRVDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURECUBE;
-        irradianceSRVDesc.TextureCube.MipLevels = 1;
-        maps.diffuseSRV = app.CreateShaderResourceView(maps.diffuseIrradiance, &irradianceSRVDesc);
-        irradianceSRVDesc.TextureCube.MipLevels = g_specularMipLevels;
-        maps.specularSRV = app.CreateShaderResourceView(maps.specularIrradiance, &irradianceSRVDesc);
-    }
-    maps.panorama = panorama;
-
-    // Convert the 2D panorama to a cubemap, then the two convolutions.
-    commandList->PanoToCubemap(maps.cubemap, panorama, 0); // tweak mip quality to blur HDR
-    m_convolutionPSO->Dispatch(commandList, maps.cubemapSRV, maps.diffuseIrradiance, m_convolutionPlaneSize, m_convolutionSampleCount);
-    m_specularConvolutionPSO->DispatchSpecular(commandList, maps.cubemapSRV, maps.specularIrradiance, g_brdfTextureSize, g_specularSampleCount, g_specularMipLevels);
-
-    // Touched only by the compute queue until ApplyEnvironment; the direct queue's first use after the swap
-    // transitions them to PIXEL_SHADER_RESOURCE (a compute queue can't).
-    return computeQueue.ExecuteCommandList(commandList);
-}
-
-void Ocean::ApplyEnvironment(const EnvironmentMaps& maps)
-{
-    // Frames still in flight keep the previous textures alive (command lists track them).
-    m_skyboxTexture = maps.panorama;
-    m_skyboxCubemap = maps.cubemap;
-    m_skyboxCubemapSRV = maps.cubemapSRV;
-    m_diffuseIrradianceMap = maps.diffuseIrradiance;
-    m_specularIrradianceMap = maps.specularIrradiance;
-    m_diffuseCubemapSRV = maps.diffuseSRV;
-    m_specularCubemapSRV = maps.specularSRV;
-    m_envImportanceDirty = true;
-
-    m_unlitPSO->SetIBLTextures(m_diffuseCubemapSRV, m_specularCubemapSRV, m_brdfLUTSRV);
-    m_displacementPSO->SetIBLTextures(m_diffuseCubemapSRV, m_specularCubemapSRV, m_brdfLUTSRV);
 }
 
 bool Ocean::LoadContent()
@@ -544,7 +352,8 @@ bool Ocean::LoadContent()
 
     m_oceanPlane = commandList->CreatePlane(OCEAN_PLANE_SIZE, OCEAN_PLANE_SIZE, OCEAN_SUBRES, OCEAN_SUBRES, false);
 
-    m_skybox = commandList->CreateCube(1.0f, true);
+    // The environment (systems/environment.h): its skybox cube goes on this copy list, plus its pipelines + textures.
+    m_environment.Initialize(*commandList);
     // Turned into the skybox cubemap and image based lighting by SetEnvironment, once the PSOs exist.
     auto skyPanorama = commandList->LoadTextureFromFile(std::filesystem::path(g_defaultSkybox).wstring(), true);
     // Linear data, not color.
@@ -613,20 +422,6 @@ bool Ocean::LoadContent()
     mipChainRootParameters[0].InitAsDescriptorTable(1, &mipChainRangeUAV); // u0-u19: slope, foam mips
     mipChainRootParameters[1].InitAsUnorderedAccessView(2 * OceanCompute::MipChainLevels); // u20: counter
 
-    // Convolution
-    CD3DX12_DESCRIPTOR_RANGE1 convolutionSRVRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0);
-    CD3DX12_DESCRIPTOR_RANGE1 convolutionUAVRange(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0);
-
-    CD3DX12_ROOT_PARAMETER1 convolutionRootParameters[3];
-    convolutionRootParameters[0].InitAsConstants(4, 0);                    
-    convolutionRootParameters[1].InitAsDescriptorTable(1, &convolutionSRVRange);   
-    convolutionRootParameters[2].InitAsDescriptorTable(1, &convolutionUAVRange);   
-
-    // brdf 
-    CD3DX12_DESCRIPTOR_RANGE1 brdfUAVRange(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0);
-    CD3DX12_ROOT_PARAMETER1 brdfLutRootParameters[1];
-    brdfLutRootParameters[0].InitAsDescriptorTable(1, &brdfUAVRange);
-
     // Engine shaders (EV-Engine/shaders/raster, ibl, post) are compiled at runtime since refactor step 1 (hot reload).
     ShaderLibrary& shaderLibrary = app.GetShaderLibrary();
     m_unlitPSO = std::make_shared<EffectPSO>(m_camera, shaderLibrary.LoadSource("vertex", L"vs_6_6"),
@@ -692,20 +487,6 @@ bool Ocean::LoadContent()
     m_pathTracerPSO = std::make_shared<ComputePSO>(app.GetShaderLibrary().LoadSource("path_tracer", L"cs_6_6"),
         ptDebugRootParameters, _countof(ptDebugRootParameters), ptSamplers, 2);
 
-    // The importance map's two shaders share one root signature (u0, u1, t3 + the same sampler at s0).
-    CD3DX12_DESCRIPTOR_RANGE1 envDestinationRange(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0); // u0
-    CD3DX12_DESCRIPTOR_RANGE1 envSourceRange(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 1);      // u1
-    CD3DX12_DESCRIPTOR_RANGE1 envCubeRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 3);        // t3, as in pt_common.hlsli
-    CD3DX12_ROOT_PARAMETER1 envImportanceRootParameters[EnvImportanceRoot::Count];
-    envImportanceRootParameters[EnvImportanceRoot::Destination].InitAsDescriptorTable(1, &envDestinationRange);
-    envImportanceRootParameters[EnvImportanceRoot::Source].InitAsDescriptorTable(1, &envSourceRange);
-    envImportanceRootParameters[EnvImportanceRoot::Environment].InitAsDescriptorTable(1, &envCubeRange);
-    m_envImportanceShader = app.GetShaderLibrary().LoadSource("env_importance", L"cs_6_6");
-    m_envImportancePSO = std::make_shared<ComputePSO>(m_envImportanceShader, envImportanceRootParameters,
-        _countof(envImportanceRootParameters), &ptLinearClamp, 1);
-    m_envImportanceMipsPSO = std::make_shared<ComputePSO>(
-        app.GetShaderLibrary().LoadSource("env_importance_mips", L"cs_6_6"), envImportanceRootParameters,
-        _countof(envImportanceRootParameters), &ptLinearClamp, 1);
     // SKY-1: the transmittance LUT. Only u0: the atmosphere's values are constants in sky_common.hlsli for now.
     CD3DX12_DESCRIPTOR_RANGE1 skyLutOutputRange(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0); // u0
     CD3DX12_ROOT_PARAMETER1 skyLutRootParameters[SkyLutRoot::Count];
@@ -795,10 +576,6 @@ bool Ocean::LoadContent()
     m_mipChainCounters = Application::Get().CreateBuffer(
         CD3DX12_RESOURCE_DESC::Buffer(m_oceanCascadesNumber * sizeof(uint32_t), D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS));
     m_mipChainCounters->SetName(L"Ocean Mip Chain Counters");
-    m_convolutionPSO = std::make_shared<ConvolutionCompute>(shaderLibrary.LoadSource("ibl_convolution", L"cs_6_6"), convolutionRootParameters, _countof(convolutionRootParameters));
-    m_specularConvolutionPSO = std::make_shared<ConvolutionCompute>(shaderLibrary.LoadSource("ibl_specular", L"cs_6_6"), convolutionRootParameters, _countof(convolutionRootParameters));
-    m_brdfLutPSO = std::make_shared<ConvolutionCompute>(shaderLibrary.LoadSource("brdf_lut", L"cs_6_6"), brdfLutRootParameters, _countof(brdfLutRootParameters));
-    m_skyboxPSO = std::make_shared<SkyboxPSO>(shaderLibrary.LoadSource("skybox_VS", L"vs_6_6"), shaderLibrary.LoadSource("skybox_PS", L"ps_6_6"));
     m_sdrPSO = std::make_shared<SDRPSO>(shaderLibrary.LoadSource("HDR_to_SDR_VS", L"vs_6_6"), shaderLibrary.LoadSource("HDR_to_SDR_PS", L"ps_6_6"));
 
 
@@ -808,7 +585,7 @@ bool Ocean::LoadContent()
     auto computeCommandList = computeQueue.GetCommandList();
 
     // The BRDF lookup table does not depend on the environment.
-    CreateBRDFLUT();
+    m_environment.CreateBRDFLUT();
 
     // Update Render params for the ocean.
     m_displacementPSO->m_oceanRenderParams.scatterColor = XMFLOAT4(20.0f / 255.0f, 11.0f / 255.0f, 1.0f / 255.0f, 1.0f); // #140B01
@@ -850,10 +627,6 @@ bool Ocean::LoadContent()
         D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
     m_ptAccumulation = Application::Get().CreateTexture(accumulationDesc);
     m_ptAccumulation->SetName(L"PT Accumulation");
-    auto envImportanceDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R32_FLOAT, g_envImportanceSize,
-        g_envImportanceSize, 1, g_envImportanceMips, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-    m_envImportance = Application::Get().CreateTexture(envImportanceDesc);
-    m_envImportance->SetName(L"Env Importance");
     // SKY-1: 32-bit floats like Hillaire's high-quality setting (transmittance along the horizon gets very small).
     auto skyTransmittanceDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R32G32B32A32_FLOAT, g_skyTransmittanceLutWidth,
         g_skyTransmittanceLutHeight, 1, 1, 1, 0, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
@@ -883,11 +656,18 @@ bool Ocean::LoadContent()
     auto convolutionFence = computeQueue.ExecuteCommandList(computeCommandList);
     computeQueue.WaitForFenceValue(convolutionFence);
 
-    // Skybox cubemap and image based lighting (also when an HDR file is dropped into the editor).
-    SetEnvironment(skyPanorama);
+    // Skybox cubemap and image based lighting (also when an HDR file is dropped into the editor). Every new environment
+    // hands its image based lighting to the two raster PSOs.
+    m_environment.SetChangedCallback([this](const std::shared_ptr<ShaderResourceView>& diffuse,
+        const std::shared_ptr<ShaderResourceView>& specular, const std::shared_ptr<ShaderResourceView>& brdfLut)
+    {
+        m_unlitPSO->SetIBLTextures(diffuse, specular, brdfLut);
+        m_displacementPSO->SetIBLTextures(diffuse, specular, brdfLut);
+    });
+    m_environment.SetEnvironment(skyPanorama);
     m_editor->SetEnvironmentPath(g_defaultSkybox);
     m_editor->SetDefaultEnvironmentPath(g_defaultSkybox); // File > New Scene starts with this sky
-    m_editor->SetEnvironmentCallback([this](const std::shared_ptr<Texture>& panorama) { SetEnvironment(panorama); });
+    m_editor->SetEnvironmentCallback([this](const std::shared_ptr<Texture>& panorama) { m_environment.SetEnvironment(panorama); });
     m_editor->SetRenderGraph(&m_renderGraph);
 
     // The sun (systems/sun.h): one directional light at the PC clock's sun. A "--preset" below sets its own sun.
@@ -942,24 +722,15 @@ void Ocean::OnUpdate(UpdateEventArgs& e)
 
     m_swapChain->WaitForSwapChain();
 
-    UpdateImageBasedLighting();
+    m_environment.UpdateImageBasedLighting();
     UpdatePhysicalSkyEnvironment();
 
     m_cameraController.Update(e.deltaTime);
     // Time of day, then the light's directions (view space needs the camera's new pose). Before the sky reads the sun.
     m_sun.Update(e.deltaTime, m_camera);
 
-    XMMATRIX viewMatrix = m_camera.GetViewMatrix();
-
-    // skybox 
-
-    // auto viewMatrix = XMMatrixTranspose(XMMatrixRotationQuaternion(m_camera.GetRotation()));
-    auto projMatrix = m_camera.GetProjectionMatrix();
-    auto viewProjMatrix = viewMatrix * projMatrix;
-
-    m_skyboxPSO->SetSkyboxSRV(m_skyboxCubemapSRV);
-    m_skyboxPSO->SetViewMatrix(viewMatrix);
-    m_skyboxPSO->SetProjectionMatrix(projMatrix);
+    // The Skybox pass's cube view + camera matrices (after UpdatePhysicalSkyEnvironment, which may swap the cube).
+    m_environment.Update(m_camera);
 
     // The ocean simulation runs in the render graph (RecordRenderGraph).
     m_oceanTime = oceanTime;
@@ -1055,7 +826,7 @@ bool Ocean::PathTracerSceneChanged()
     current.view = m_camera.GetViewMatrix();
     current.projection = m_camera.GetProjectionMatrix();
     current.instances = m_rtInstances; // filled by OnRender before RecordRenderGraph
-    current.environment = m_skyboxCubemapSRV.get();
+    current.environment = m_environment.GetCubemapSRV().get();
     current.shaderReloadCount = Application::Get().GetShaderLibrary().GetReloadCount();
     GetPtSunConstants(current.sun);
     current.pointLights = GetPtPointLights();
@@ -1116,10 +887,10 @@ void Ocean::BindPathTracingResources(CommandList& commandList, const std::shared
     // The depth buffer is R32_TYPELESS (Texture makes depth buffers readable), its SRV reads R32_FLOAT.
     commandList.SetShaderResourceView(PtDebugRoot::RasterDepth, 0, depth, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     // The skybox's own cube view (TextureCube, all mips), the same one the raster Skybox pass samples.
-    commandList.SetShaderResourceView(PtDebugRoot::Environment, 0, m_skyboxCubemapSRV,
+    commandList.SetShaderResourceView(PtDebugRoot::Environment, 0, m_environment.GetCubemapSRV(),
         D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     // The importance map, all mips.
-    commandList.SetShaderResourceView(PtDebugRoot::EnvImportance, 0, m_envImportance,
+    commandList.SetShaderResourceView(PtDebugRoot::EnvImportance, 0, m_environment.GetImportance(),
         D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
     // SKY-4b: T from the camera's height towards the sun (used only while "Physical sky" is on, see CameraAltitude).
     commandList.SetShaderResourceView(PtDebugRoot::TransmittanceLut, 0, m_skyTransmittanceLut,
@@ -1507,50 +1278,8 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
             });
     }
 
-    // The skybox and image based lighting come from SetEnvironment. Imported so the graph shows who reads them.
-    const RGTexture skyboxCubemap = rg.Import("Skybox Cubemap", m_skyboxCubemap);
-    const RGTexture diffuseIrradiance = rg.Import("Diffuse Irradiance", m_diffuseIrradianceMap);
-    const RGTexture specularIrradiance = rg.Import("Specular Irradiance", m_specularIrradianceMap);
-    const RGTexture brdfLUT = rg.Import("BRDF LUT", m_brdfLUT);
-
-    // The sky's importance map: rebuilt only when the sky changed or env_importance.hlsl was saved. Mip 0 from the
-    // cubemap, then each mip from the one above it (UAV barrier in between).
-    const RGTexture envImportance = rg.Import("Env Importance", m_envImportance);
-    const uint64_t envShaderSerial = m_envImportanceShader->GetReloadSerial();
-    if (m_envImportanceDirty || envShaderSerial != m_envImportanceShaderSerial)
-    {
-        rg.AddPass("Env Importance")
-            .Read(skyboxCubemap, RGAccess::NonPixelShaderRead)
-            .Write(envImportance)
-            .Execute([this, envImportance, envShaderSerial](RGPassContext& context)
-            {
-                CommandList& commandList = context.GetCommandList();
-                const auto& texture = context.GetTexture(envImportance);
-
-                m_envImportancePSO->SetPipelineState(commandList);
-                commandList.SetUnorderedAccessView(EnvImportanceRoot::Destination, 0, texture, 0);
-                commandList.SetUnorderedAccessView(EnvImportanceRoot::Source, 0, texture, 0); // unused by mip 0
-                commandList.SetShaderResourceView(EnvImportanceRoot::Environment, 0, m_skyboxCubemapSRV,
-                    D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-                commandList.Dispatch((g_envImportanceSize + 7) / 8, (g_envImportanceSize + 7) / 8, 1);
-
-                m_envImportanceMipsPSO->SetPipelineState(commandList);
-                for (uint32_t mip = 1; mip < g_envImportanceMips; ++mip)
-                {
-                    commandList.UAVBarrier(texture);
-                    const uint32_t size = g_envImportanceSize >> mip;
-                    commandList.SetUnorderedAccessView(EnvImportanceRoot::Destination, 0, texture, mip);
-                    commandList.SetUnorderedAccessView(EnvImportanceRoot::Source, 0, texture, mip - 1);
-                    commandList.SetShaderResourceView(EnvImportanceRoot::Environment, 0, m_skyboxCubemapSRV,
-                        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE); // unused here, but the table must be set
-                    commandList.Dispatch((size + 7) / 8, (size + 7) / 8, 1);
-                }
-
-                m_envImportanceDirty = false;
-                m_envImportanceShaderSerial = envShaderSerial;
-                ++m_envImportanceBuilds;
-            });
-    }
+    // The skybox cube, image based lighting and the importance map (+ "Env Importance" when the sky changed).
+    const EnvironmentFrame env = m_environment.AddPasses(rg);
 
     // SKY-1: the transmittance LUT, rebuilt only when sky_transmittance.hlsl or sky_common.hlsli was saved (the
     // atmosphere itself doesn't change yet). SKY-2's pass reads it.
@@ -1657,12 +1386,12 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
             }
 
             const uint64_t panoramaSerial = m_skyPanoramaShader->GetReloadSerial();
-            const bool outdated = !m_physicalSkyEnvironmentActive || panoramaSerial != m_skyPanoramaShaderSerial ||
+            const bool outdated = !m_environment.IsPhysicalSkyEnvironmentActive() || panoramaSerial != m_skyPanoramaShaderSerial ||
                 memcmp(&key, &m_skyPanoramaBakedKey, sizeof(key)) != 0;
             // SKY-6a: a playing time of day never stands still for 8 frames, so it bakes whenever the last build is
             // done (Fix B: builds run on the compute queue, so that's "as often as the GPU keeps up").
             const bool sunPlaying = sun.playing;
-            if (outdated && !m_skyPanoramaBakePending && m_pendingEnvironmentFence == 0 &&
+            if (outdated && !m_skyPanoramaBakePending && !m_environment.IsBuildPending() &&
                 (m_skyPanoramaStableCount >= g_skyPanoramaStableFrames || sunPlaying))
             {
                 SkyPanoramaConstants panoramaConstants = {};
@@ -1771,15 +1500,7 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
     }
     else
     {
-        rg.AddPass("Skybox")
-            .Read(skyboxCubemap, RGAccess::PixelShaderRead)
-            .RenderTarget(hdrColor, RGClear::Color(0.4f, 0.6f, 0.9f, 1.0f))
-            .DepthStencil(depth, RGClear::Depth(1.0f))
-            .Execute([this](RGPassContext& context)
-            {
-                SceneVisitor skyboxVisitor(context.GetCommandList(), m_camera, *m_skyboxPSO, false);
-                m_skybox->Accept(skyboxVisitor);
-            });
+        m_environment.AddSkyboxPass(rg, env, hdrColor, depth, m_camera);
     }
 
     // The ocean's vertex shader displaces the plane, its pixel shader shades it: both read the cascades.
@@ -1806,9 +1527,9 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
             }
         }
         oceanPass
-            .Read(diffuseIrradiance)
-            .Read(specularIrradiance)
-            .Read(brdfLUT)
+            .Read(env.diffuseIrradiance)
+            .Read(env.specularIrradiance)
+            .Read(env.brdfLut)
             .RenderTarget(hdrColor)
             .DepthStencil(depth)
             .Execute([this](RGPassContext& context)
@@ -1827,9 +1548,9 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
     }
 
     rg.AddPass("Objects")
-        .Read(diffuseIrradiance, RGAccess::PixelShaderRead)
-        .Read(specularIrradiance, RGAccess::PixelShaderRead)
-        .Read(brdfLUT, RGAccess::PixelShaderRead)
+        .Read(env.diffuseIrradiance, RGAccess::PixelShaderRead)
+        .Read(env.specularIrradiance, RGAccess::PixelShaderRead)
+        .Read(env.brdfLut, RGAccess::PixelShaderRead)
         .RenderTarget(hdrColor)
         .DepthStencil(depth)
         .Execute([this](RGPassContext& context)
@@ -1893,8 +1614,8 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
         rg.AddPass("PT Debug")
             .Read(tlas, RGAccess::AccelerationStructureRead) // UAV barrier after "Build TLAS"
             .Read(depth, RGAccess::NonPixelShaderRead)
-            .Read(skyboxCubemap, RGAccess::NonPixelShaderRead) // miss = sky (M3 step 1)
-            .Read(envImportance, RGAccess::NonPixelShaderRead) // shared root signature has t5
+            .Read(env.cubemap, RGAccess::NonPixelShaderRead) // miss = sky (M3 step 1)
+            .Read(env.importance, RGAccess::NonPixelShaderRead) // shared root signature has t5
             .Read(skyTransmittance, RGAccess::NonPixelShaderRead) // and t7 (SKY-4b)
             .Write(ptDebug)
             .SideEffects()
@@ -1927,8 +1648,8 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
         rg.AddPass("Path Tracer")
             .Read(tlas, RGAccess::AccelerationStructureRead)
             .Read(depth, RGAccess::NonPixelShaderRead) // only because the shared root signature has t1
-            .Read(skyboxCubemap, RGAccess::NonPixelShaderRead)
-            .Read(envImportance, RGAccess::NonPixelShaderRead)
+            .Read(env.cubemap, RGAccess::NonPixelShaderRead)
+            .Read(env.importance, RGAccess::NonPixelShaderRead)
             .Read(skyTransmittance, RGAccess::NonPixelShaderRead) // SKY-4b: the sun through the air
             .Write(ptAccumulation) // read-modify-write: UAV
             .SideEffects()
@@ -2308,13 +2029,12 @@ void Ocean::DrawPathTracingPanel()
         ImGui::Text("Instances: %u / %u", m_rtInstancesFound, g_maxRtInstances);
     }
     ImGui::Text("Emissive lights: %u (%u triangles)", m_ptEmissiveLightCount, m_ptEmissiveTriangleCount);
-    ImGui::Text("Env importance map: %u x %u, built %u x", g_envImportanceSize, g_envImportanceSize,
-        m_envImportanceBuilds);
+    m_environment.DrawPanel(); // "Env importance map: … built N x"
     // SKY-3c + 4: the sky from the LUTs (SKY-1 to 3) instead of the HDR file: the raster background + sun disk, and
     // (SKY-4) the environment = the baked panorama: skybox cube, image based lighting, path tracer + importance map.
     ImGui::Checkbox("Physical sky", &m_physicalSky);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Off = the HDR file. On = Hillaire's sky for the background, the ocean's reflections and the path tracer.");
-    ImGui::Text("Physical sky bakes: %u%s", m_skyPanoramaBakes, m_pendingEnvironmentFence != 0 ? " (building)" : "");
+    ImGui::Text("Physical sky bakes: %u%s", m_skyPanoramaBakes, m_environment.IsBuildPending() ? " (building)" : "");
     // SKY-5: the air between the camera and the ocean / models (raster only; the path tracer has none yet).
     ImGui::BeginDisabled(!m_physicalSky);
     ImGui::Checkbox("Aerial perspective", &m_skyAerialPerspectiveEnabled);
@@ -2356,11 +2076,9 @@ void Ocean::DrawPathTracingPanel()
 void Ocean::UnloadContent()
 {
     m_oceanPlane.reset();
-    m_skybox.reset();
 
     m_unlitPSO.reset();
     m_displacementPSO.reset();
-    m_skyboxPSO.reset();
     m_sdrPSO.reset();
     m_oceanPSO.reset();
     m_fftPSO.reset();
@@ -2380,11 +2098,7 @@ void Ocean::UnloadContent()
         m_oceanCascades[i].foamTexture.reset();
     }
     m_foamDetailTexture.reset();
-    m_skyboxTexture.reset();
-    m_skyboxCubemap.reset();
-    m_skyboxCubemapSRV.reset();
-    m_pendingEnvironment = {}; // Application::Run flushed every queue before UnloadContent, so the build is done
-    m_pendingEnvironmentFence = 0;
+    m_environment.Release();
     m_physicalSkyMaps[0] = {};
     m_physicalSkyMaps[1] = {};
 
