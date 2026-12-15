@@ -1,6 +1,4 @@
 #pragma once
-#include <future>
-
 
 #include "DirectXMath.h"
 #include "core/camera.h"
@@ -50,15 +48,6 @@ namespace EV
 	class Shader;
 	class PipelineShaders;
 }
-
-// struct DirectionalLight;
-// struct SpotLight;
-// struct PointLight;
-// class EffectPSO;
-// class PipelineStateObject;
-// class Scene;
-// class GUI;
-// class SwapChain;
 
 namespace EV
 {
@@ -115,7 +104,6 @@ public:
 	bool LoadContent() override;
 	void UnloadContent() override;
 
-	float InitPhillipsSpectrum(DirectX::XMFLOAT2 k, DirectX::XMFLOAT2 windDir, float windSpeed, float A = 0.05f);
 	float DirectionSpectrum(float theta, float omega);
 	float ShortWavesFade(float kLength);
 	void GenerateH0(std::shared_ptr<CommandList> commandList, UINT cascade);
@@ -183,17 +171,6 @@ protected:
 	void OnResize(ResizeEventArgs& e) override;
 
 private:
-	/// <summary>
-	/// Gets the file path of the currently running executable.
-	/// </summary>
-	/// <returns>A wide string containing the full path to the running executable.</returns>
-	static std::wstring GetModulePath();
-	bool LoadingProgress(float loadingProgress);
-	bool LoadScene(const std::wstring& sceneFile);
-
-	std::shared_ptr<EV::Scene> m_cubeMesh;
-
-	std::shared_ptr<EV::Scene> m_scene;
 	EV::BlasCache m_blasCache;              // M1 task 3: one BLAS per mesh
 	std::vector<D3D12_RAYTRACING_INSTANCE_DESC> m_rtInstances;     // per frame, input of the TLAS
 	std::vector<EV::RaytracingInstanceInfo>     m_rtInstanceTable; // InstanceID gives the mesh + material
@@ -201,18 +178,11 @@ private:
 	EV::Tlas m_tlas;                                               // rebuilt every frame
 	EV::TlasBuild m_tlasBuild;                                     // recorded by the "Build TLAS" pass
 	std::vector<EV::BlasBuild> m_blasBuilds;                       // this frame's new BLASes, "Build BLASes" pass
-	std::shared_ptr<EV::Scene> m_chessboard;
-	std::shared_ptr<EV::Scene> m_boat;
 
 	std::shared_ptr<EV::Scene> m_oceanPlane;
 	std::shared_ptr<EV::Scene> m_skybox;
 
 	// ImGUI
-	std::atomic_bool  m_isLoading;
-	bool m_cancelLoading;
-	std::string m_loadingText;
-	float m_loadingProgress;
-	bool m_showControls = false;
 	bool m_toggleFullscreen = false; // Applied at the start of the next OnRender.
 	double m_FPS;
 	bool m_showOceanParams = true;
@@ -226,13 +196,6 @@ private:
 	bool m_spectrumDirty = false; // the spectrum changed while no ocean was placed: rebuild H0 when one is
 	std::shared_ptr<RcToy> m_rcToy;
 
-	// TODO: add textures
-	std::shared_ptr<EV::Texture> m_defaultTexture;
-
-	std::shared_ptr<EV::RootSignature> m_rootSignature = nullptr;
-
-	std::shared_ptr<EV::PipelineStateObject> m_pipelineState;
-
 	static EV::Camera m_camera;
 
 	struct alignas(16) CameraData
@@ -242,9 +205,8 @@ private:
 	};
 	CameraData* m_pAlignedCameraData;
 
-	std::vector<EV::PointLight> m_pointLights;
-	// std::vector<SpotLight>  m_spotLights;
-	std::vector<EV::DirectionalLight> m_directionalLights;
+	std::vector<EV::PointLight> m_pointLights;             // one black light: pixel.hlsl reads PointLights[0] (OnUpdate)
+	std::vector<EV::DirectionalLight> m_directionalLights; // [0] = the sun
 
 	// Camera Controls
 	float m_forward;
@@ -259,34 +221,6 @@ private:
 
 	uint32_t m_width;
 	uint32_t m_height;
-
-
-	// void TransitionResource(Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList2> pCommandList, Microsoft::WRL::ComPtr<ID3D12Resource> pResource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after);
-	// void ClearRTV(Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList2> pCommandList, D3D12_CPU_DESCRIPTOR_HANDLE RTV, FLOAT* clearColor);
-	// void ClearDepth(Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList2> pCommandList, D3D12_CPU_DESCRIPTOR_HANDLE DSV, FLOAT depth = 1.0f);
-	// // Create GPU buffer
-	// void UpdateBufferResource(Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList2> pCommandList, ID3D12Resource** pDestination, ID3D12Resource** pIntermediate, size_t numElements, size_t elementSize, const void* pBufferData, D3D12_RESOURCE_FLAGS = D3D12_RESOURCE_FLAG_NONE);
-	// void ResizeDepthBuffer(uint32_t width, uint32_t height);
-
-	uint64_t m_fenceValues[EV::Window::BufferCount] = {};
-
-	Microsoft::WRL::ComPtr<ID3D12Resource> m_vertexBuffer = nullptr;
-	D3D12_VERTEX_BUFFER_VIEW m_vertexBufferView = {};
-
-	Microsoft::WRL::ComPtr<ID3D12Resource> m_indexBuffer = nullptr;
-	D3D12_INDEX_BUFFER_VIEW m_indexBufferView = {};
-
-	Microsoft::WRL::ComPtr<ID3D12Resource> m_depthBuffer = nullptr;
-	Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> m_depthDescriptorHeap = {};
-
-	// Microsoft::WRL::ComPtr<ID3D12RootSignature> m_rootSignature = {};
-	// Microsoft::WRL::ComPtr<ID3D12PipelineState> m_pipelineState = {};
-
-
-	// float m_fov = 0.0f;
-	// DirectX::XMMATRIX m_model = {};
-	// DirectX::XMMATRIX m_view = {};
-	// DirectX::XMMATRIX m_projection = {};
 
 	bool m_contentLoaded = false;
 	bool m_shift = false;
@@ -478,8 +412,6 @@ private:
 	std::shared_ptr<ConvolutionCompute> m_specularConvolutionPSO;
 	std::shared_ptr<ConvolutionCompute> m_brdfLutPSO;
 
-	std::future<bool> m_loadingTask;
-
 	// Ocean
 
 	// FFT and JONSWAP Implementation largely referenced from https://github.com/gasgiant/FFT-Ocean/
@@ -514,37 +446,18 @@ private:
 	std::shared_ptr<EV::ShaderResourceView> m_diffuseCubemapSRV; 
 	std::shared_ptr<EV::ShaderResourceView> m_specularCubemapSRV; 
 	std::shared_ptr<EV::ShaderResourceView> m_brdfLUTSRV;
-	std::shared_ptr<ShaderResourceView> m_skyboxTextureMip1; 
 	uint32_t m_iblShaderVersion = 0; // Sum of the IBL shaders' versions the maps were computed with.
-
-	// Root signatures
-	std::shared_ptr<RootSignature> m_skyboxSignature;
-	std::shared_ptr<RootSignature> m_HDRRootSignature;
-	std::shared_ptr<RootSignature> m_SDRRootSignature;
-
-	// Pipeline state object.
-	// Skybox PSO
-	std::shared_ptr<PipelineStateObject> m_HDRPSO;
-	// HDR -> SDR tone mapping PSO.
-	std::shared_ptr<PipelineStateObject> m_SDRPipelineState;
 
 	// IBL convolution
 	uint32_t m_convolutionPlaneSize = 32;
 	uint32_t m_convolutionSampleCount = 64;
 
-	struct OceanH0Values
-	{
-		std::complex<float> H0[OCEAN_SUBRES][OCEAN_SUBRES];
-		std::complex<float> heightMap[OCEAN_SUBRES][OCEAN_SUBRES];
-		std::complex<float> H0Conj[OCEAN_SUBRES][OCEAN_SUBRES];
-	};
 	struct OceanData
 	{
 		std::shared_ptr<Texture> H0Texture;
 		std::shared_ptr<Texture> slopeTexture;
 		std::shared_ptr<Texture> displacementTexture;
 		std::shared_ptr<Texture> foamTexture;
-		// OceanH0Values data;
 	};
 
 	static const UINT m_oceanCascadesNumber = 4;

@@ -2,7 +2,6 @@
 
 
 #include <iostream>
-#include <Shlwapi.h>
 
 #include "core/EV.h"
 
@@ -22,9 +21,6 @@
 #include "DX12/skybox_pso.h"
 #include "DX12/root_signature.h"
 #include "DX12/sdr_pso.h"
-#include "DX12/skybox_pso.h"
-
-#define PI 3.14159265359f
 
 namespace
 {
@@ -556,25 +552,6 @@ namespace
 
 Camera Ocean::m_camera; // Staticly defined in .h to get its position for the effectsPSO -> to shader
 
-XMMATRIX XM_CALLCONV LookAtMatrix(FXMVECTOR position, FXMVECTOR direction, FXMVECTOR up)
-{
-    assert(!XMVector3Equal(direction, XMVectorZero()));
-    assert(!XMVector3IsInfinite(direction));
-    assert(!XMVector3Equal(up, XMVectorZero()));
-    assert(!XMVector3IsInfinite(up));
-
-
-    XMVECTOR zAxis = XMVector3Normalize(direction);
-    XMVECTOR xAxis = XMVector3Cross(up, zAxis);
-    xAxis = XMVector3Normalize(xAxis);
-
-    XMVECTOR yAxis = XMVector3Cross(zAxis, xAxis);
-    yAxis = XMVector3Normalize(yAxis);
-
-    XMMATRIX matrix(xAxis, yAxis, zAxis, position);
-    return matrix;
-}
-
 // 32bit to 16bit precision helper
 static uint16_t FloatToHalf(float f) {
     uint32_t x;
@@ -608,15 +585,10 @@ Ocean::Ocean(const std::wstring& name, uint32_t width, uint32_t height, bool bVS
 {
     m_pWindow = Application::Get().CreateRenderWindow(name, width, height);
 
-    m_pWindow->Update += UpdateEvent::slot(&Ocean::OnUpdate, this);
-
-    // Hookup Window callbacks.
-    m_pWindow->Update += UpdateEvent::slot(&Ocean::OnUpdate, this);
+    // Hookup Window callbacks. Update, keys and the mouse reach the game through Window::RegisterCallbacks (the
+    // window calls Game::OnUpdate etc. directly); only Resize and DPIScaleChanged are fired as events.
     m_pWindow->Resize += ResizeEvent::slot(&Ocean::OnResize, this);
     m_pWindow->DPIScaleChanged += DPIScaleEvent::slot(&Ocean::OnDPIScaleChanged, this);
-    m_pWindow->KeyPressed += KeyboardEvent::slot(&Ocean::OnKeyPress, this);
-    m_pWindow->KeyReleased += KeyboardEvent::slot(&Ocean::OnKeyRelease, this);
-    m_pWindow->MouseMoved += MouseMotionEvent::slot(&Ocean::OnMouseMove, this);
 
     XMVECTOR cameraPos = XMVectorSet(0, 5, -20, 1);
     XMVECTOR cameraTarget = XMVectorSet(0, 5, 0, 1);
@@ -867,74 +839,6 @@ void Ocean::ApplyEnvironment(const EnvironmentMaps& maps)
     m_displacementPSO->SetIBLTextures(m_diffuseCubemapSRV, m_specularCubemapSRV, m_brdfLUTSRV);
 }
 
-std::wstring Ocean::GetModulePath()
-{
-    WCHAR buffer[MAX_PATH];
-    GetModuleFileNameW(nullptr, buffer, MAX_PATH);
-    PathRemoveFileSpecW(buffer);
-    return std::wstring(buffer);
-}
-
-bool Ocean::LoadingProgress(float loadingProgress)
-{
-    m_loadingProgress = loadingProgress;
-
-    // This function should return false to cancel the loading process.
-    return !m_cancelLoading;
-}
-
-bool Ocean::LoadScene(const std::wstring& sceneFile)
-{
-    using namespace std::placeholders;  // For _1 used to denote a placeholder argument for std::bind.
-
-    m_isLoading = true;
-    m_cancelLoading = false;
-
-    auto& commandQueue = Application::Get().GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COPY);
-    auto  commandList = commandQueue.GetCommandList();
-
-    // Load a scene, passing an optional function object for receiving loading progress events.
-    m_loadingText = std::string("Loading ") + ConvertString(sceneFile) + "...";
-    auto scene = commandList->LoadSceneFromFile(sceneFile, std::bind(&Ocean::LoadingProgress, this, _1));
-
-    if (scene)
-    {
-        // Scale the scene so it fits in the camera frustum.
-        DirectX::BoundingSphere s;
-        BoundingSphere::CreateFromBoundingBox(s, scene->GetAABB());
-        auto scale = 50.0f / (s.Radius * 2.0f);
-        s.Radius *= scale;
-
-        scene->GetRootNode()->SetLocalTransform(XMMatrixScaling(scale, scale, scale));
-
-        // Position the camera so that it is looking at the loaded scene.
-        auto cameraRotation = m_camera.GetRotation();
-        auto cameraFoV = m_camera.GetFov();
-        auto distanceToObject = s.Radius / std::tanf(XMConvertToRadians(cameraFoV) / 2.0f);
-
-        auto cameraPosition = XMVectorSet(0, 0, -distanceToObject, 1);
-        //        cameraPosition      = XMVector3Rotate( cameraPosition, cameraRotation );
-        auto focusPoint = XMVectorSet(s.Center.x * scale, s.Center.y * scale, s.Center.z * scale, 1.0f);
-        cameraPosition = cameraPosition + focusPoint;
-
-        // TODO: Make cam look a .
-        // m_camera.SetTranslation(cameraPosition);
-        // m_camera.SetLookAt(focusPoint);
-
-        m_scene = scene;
-    }
-
-    commandQueue.ExecuteCommandList(commandList);
-
-    // Ensure that the scene is completely loaded before rendering.
-    commandQueue.Flush();
-
-    // Loading is finished.
-    m_isLoading = false;
-
-    return scene != nullptr;
-}
-
 bool Ocean::LoadContent()
 {
     auto& app = Application::Get();
@@ -976,18 +880,6 @@ bool Ocean::LoadContent()
     m_volumetricFog = std::make_shared<VolumetricFog>();
     m_volumetricFog->Initialize();
 
-    // Start the loading task to perform async loading of the scene file.
-    // m_loadingTask = std::async(std::launch::async, std::bind(&Ocean::LoadScene, this,
-    //     L"assets/sponza/sponza_nobanner.obj"));    
-	
-	// m_loadingTask = std::async(std::launch::async, std::bind(&Ocean::LoadScene, this,
-	//        L"assets/dragon/DragonAttenuation.gltf"));
-
-    // Loading helmet to not load big ass sponza.
-    // m_loadingTask = std::async(std::launch::async, std::bind(&Ocean::LoadScene, this,
-    //     L"assets/damaged_helmet/DamagedHelmet.gltf"));
-
-
     auto& commandQueue = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COPY);
     auto commandList = commandQueue.GetCommandList();
 
@@ -998,11 +890,6 @@ bool Ocean::LoadContent()
     auto skyPanorama = commandList->LoadTextureFromFile(std::filesystem::path(g_defaultSkybox).wstring(), true);
     // Linear data, not color.
     m_foamDetailTexture = commandList->LoadTextureFromFile(L"assets/ocean/foam.png", false);
-
-    // m_cubeMesh = commandList->CreateCube();
-    m_chessboard = commandList->LoadSceneFromFile(L"assets/chess/ABeautifulGame.gltf");
-    m_boat = commandList->LoadSceneFromFile(L"assets/kenny/ship-large.obj");
-
 
     // The ocean is a built-in object: placed like a model (Assets panel, then "Ocean"), saved in scene files by type,
     // at most one (there is one wave simulation). m_oceanPlane only holds the plane's mesh; every placed ocean is a
@@ -1021,7 +908,6 @@ bool Ocean::LoadContent()
     }, 1);
     m_editor->PlaceBuiltInObject("Ocean");
 
-    // m_defaultTexture = commandList->LoadTextureFromFile(L"assets/Mona_Lisa.jpg", true);
     // Set the patch sizes for the cascades.
     m_oceanPatchSizes.resize(m_oceanCascadesNumber);
     m_oceanPatchSizes[0] = 1500.0f;
@@ -1344,7 +1230,7 @@ bool Ocean::LoadContent()
     m_editor->SetRenderGraph(&m_renderGraph);
 
     // The sun is part of the presets; OnUpdate fills in the directions every frame.
-    m_directionalLights.resize(3);
+    m_directionalLights.resize(1);
 
     // SKY-6a: the sun starts where it stands right now (PC clock + time zone; latitude/longitude from TimeOfDay's
     // defaults). A "--preset" below turns this off again, so its own sun wins.
@@ -1420,27 +1306,9 @@ void Ocean::OnUpdate(UpdateEventArgs& e)
 
     XMMATRIX viewMatrix = m_camera.GetViewMatrix();
 
-    const int numDirectionalLights = 3;
-
-    static const XMVECTORF32 LightColors[] = { DirectX::Colors::White, Colors::OrangeRed, Colors::Blue };
-
-    static float lightAnimTime = 0.0f;
-    // if (m_AnimateLights)
-    // {
-    //     lightAnimTime += static_cast<float>(e.DeltaTime) * 0.5f * XM_PI;
-    // }
-
-    const float radius = 1.0f;
-    float       directionalLightOffset = numDirectionalLights > 0 ? 2.0f * XM_PI / numDirectionalLights : 0;
-
-    m_directionalLights.resize(numDirectionalLights);
-    m_directionalLights[1].position = XMFLOAT3(0.0f, 30.0f, 0.0f);
-    for (int i = 0; i < numDirectionalLights; ++i)
+    // The sun is the only directional light: the raster shaders (pixel.hlsl, ocean_pixel.hlsl) read DirectionalLights[0].
+    for (DirectionalLight& l : m_directionalLights)
     {
-        DirectionalLight& l = m_directionalLights[i];
-
-        float angle = lightAnimTime + directionalLightOffset * i;
-
         XMVECTOR positionWS = XMLoadFloat3(&l.position);
 
         XMVECTOR directionWS = XMVector3Normalize(XMVectorNegate(positionWS));
@@ -1448,8 +1316,6 @@ void Ocean::OnUpdate(UpdateEventArgs& e)
 
         XMStoreFloat4(&l.directionWS, directionWS);
         XMStoreFloat4(&l.directionVS, directionVS);
-
-        // l.color = XMFLOAT4(LightColors[i]);
     }
 
     // skybox 
@@ -1476,24 +1342,11 @@ void Ocean::OnUpdate(UpdateEventArgs& e)
     // m_decalPSO->SetDirectionalLights(m_DirectionalLights);
 
 
-    // Initialize point lights BEFORE the scene visitor
+    // No raster point lights: pixel.hlsl still reads PointLights[0] through a root SRV (no bounds check), so one black
+    // light stays bound (refactor step 0 removed the blue test light that was here). Set every frame: the PSOs' dirty
+    // flags clear after each Apply.
     m_pointLights.resize(1);
-
-    // Populate the point light with valid data
-    PointLight& light = m_pointLights[0];
-    light.positionWS = XMFLOAT4(0.0f, 1.0f, 0.0f, 1.0f);
-    light.color = XMFLOAT4(0.0f, 0.4f, 0.8f, 1.0f);   // White light for testing
-    light.ambient = 0.1f;
-    light.constantAttenuation = 1.0f;
-    light.linearAttenuation = 0.0f;
-    light.quadraticAttenuation = 0.0f;
-
-    // Transform to view space
-    XMVECTOR posWS = XMLoadFloat4(&light.positionWS);
-    XMVECTOR posVS = XMVector3TransformCoord(posWS, viewMatrix);
-    XMStoreFloat4(&light.positionVS, posVS);
-
-    // Set lights ONCE before rendering
+    m_pointLights[0].color = XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
     m_unlitPSO->SetPointLights(m_pointLights);
     m_displacementPSO->SetPointLights(m_pointLights);
 
@@ -1523,12 +1376,6 @@ void Ocean::OnRender()
     auto& commandQueue = Application::Get().GetCommandQueue(D3D12_COMMAND_LIST_TYPE_DIRECT);
     auto commandList = commandQueue.GetCommandList();
 
-    if (m_isLoading)
-    {
-        FLOAT clearColor[] = { 0.9f, 0.2f, 0.4f, 1.0f };
-        commandList->ClearTexture(m_swapChain->GetRenderTarget().GetTexture(AttachmentPoint::Color0), clearColor);
-    }
-    else
     {
         // Ray tracing scene (M1): instances = everything the Objects pass draws. New meshes get a BLAS prepared here;
         // the graph passes "Build BLASes" and "Build TLAS" record the builds.
@@ -2547,7 +2394,7 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
 void Ocean::OnGUI(const std::shared_ptr<CommandList>& commandList, const RenderTarget& renderTarget)
 {
     m_editor->BeginFrame();
-    m_editor->SetSceneTexture(m_isLoading ? nullptr : m_viewportTexture);
+    m_editor->SetSceneTexture(m_viewportTexture);
 
     // "Path Tracing" and "RC-0" share a dock tab bar; ImGui selects the last tab added (RC-0) when it rebuilds the bar
     // at startup. Focusing the window once selects its tab. Frame 1, not 0: the window only exists after its first Begin.
@@ -2560,20 +2407,6 @@ void Ocean::OnGUI(const std::shared_ptr<CommandList>& commandList, const RenderT
     if (ImGui::GetTime() - m_cameraSpeedChangedTime < 1.5)
     {
         ImGui::SetTooltip("Camera speed: %.1f m/s", m_cameraSpeed);
-    }
-
-    if (m_isLoading)
-    {
-        ImGui::SetNextWindowPos(ImVec2(m_width / 2.0f, m_height / 2.0f), 0, ImVec2(0.5, 0.5));
-        ImGui::SetNextWindowSize(ImVec2(m_width / 2.0f, 0));
-        ImGui::Begin("Loading", nullptr,
-            ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-            ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar);
-        ImGui::ProgressBar(m_loadingProgress);
-        ImGui::Text(m_loadingText.c_str());
-        if (!m_cancelLoading) { if (ImGui::Button("Cancel")) m_cancelLoading = true; }
-        else ImGui::Text("Cancelling...");
-        ImGui::End();
     }
 
     m_editor->EndFrame(commandList, renderTarget);
@@ -2810,7 +2643,7 @@ void Ocean::DrawOceanPresets()
 
 void Ocean::RegenerateSpectrum()
 {
-    m_jonswapParams.angle = m_jonswapParams.windDirection / 180.0f * PI;
+    m_jonswapParams.angle = m_jonswapParams.windDirection / 180.0f * XM_PI;
     m_jonswapParams.alpha = JonswapAlpha(m_jonswapParams.fetch, m_jonswapParams.windSpeed);
     m_jonswapParams.peakOmega = JonswapPeakFequency(m_jonswapParams.fetch, m_jonswapParams.windSpeed);
 
@@ -3179,16 +3012,9 @@ void Ocean::DrawPathTracingPanel()
 
 void Ocean::UnloadContent()
 {
-    m_cubeMesh.reset();
-    m_scene.reset();
-    m_chessboard.reset();
-    m_boat.reset();
     m_oceanPlane.reset();
     m_skybox.reset();
 
-    m_defaultTexture.reset();
-    m_rootSignature.reset();
-    m_pipelineState.reset();
     m_unlitPSO.reset();
     m_displacementPSO.reset();
     m_skyboxPSO.reset();
@@ -3218,11 +3044,6 @@ void Ocean::UnloadContent()
     m_pendingEnvironmentFence = 0;
     m_physicalSkyMaps[0] = {};
     m_physicalSkyMaps[1] = {};
-    m_skyboxSignature.reset();
-    m_HDRRootSignature.reset();
-    m_SDRRootSignature.reset();
-    m_HDRPSO.reset();
-	m_SDRPipelineState.reset();
 
     m_editor.reset();
     m_viewportTexture.reset();
@@ -3234,28 +3055,6 @@ void Ocean::UnloadContent()
     }
     // m_GUI.reset();
     // m_swapChain.reset();
-
-}
-
-float Ocean::InitPhillipsSpectrum(XMFLOAT2 k, XMFLOAT2 windDir, float windSpeed, float A)
-{
-    // A * exp(-1/(magnitudeK * L)^2)/k^4 * dot(k,w)^2 * exp(-k^2 * L^2)
-    
-    const float l = 128 * 0.00001; // Patch size hardcoded because i dont want to remove this function yet.
-
-    float g = 9.81f;
-    float magnitudeK = sqrtf(k.x * k.x + k.y * k.y);
-    if (magnitudeK < 0.0001f) return 0.0f;
-    float V2 = windSpeed * windSpeed;
-    float L = V2 / g;   
-    float L2 = L * L;
-    float k2 = magnitudeK * magnitudeK;
-    float k4 = k2 * k2;
-
-    float kDotW = k.x * windDir.x + k.y * windDir.y;
-    float kDotW2 = kDotW * kDotW;
-
-    return 0.02f * (exp(-1.0f / (k2 * L2)) / k4) * kDotW2 * exp(-k2 * l*l);
 
 }
 
@@ -3310,7 +3109,7 @@ float Ocean::ShortWavesFade(float kLength)
 void Ocean::GenerateH0(std::shared_ptr<CommandList> commandList, const UINT cascade) {
 
     float patchSize = m_oceanPatchSizes[cascade];
-    float deltaK = 2.0f * PI / patchSize;
+    float deltaK = 2.0f * XM_PI / patchSize;
     float highestK = (OCEAN_SUBRES / 2.0f) * deltaK; // nyquist limit
 
     // moved to heap to avoid stack overflow
@@ -3321,7 +3120,7 @@ void Ocean::GenerateH0(std::shared_ptr<CommandList> commandList, const UINT casc
     // cascade (gasgiant's FFT-Ocean split). At the Nyquist limit the shortest waves were 2 texels long and their
     // derivatives (normals, Jacobian, foam) aliased.
     const float boundaryFactor = 6.0f;
-    auto boundaryK = [&](UINT i) { return boundaryFactor * 2.0f * PI / m_oceanPatchSizes[i + 1]; };
+    auto boundaryK = [&](UINT i) { return boundaryFactor * 2.0f * XM_PI / m_oceanPatchSizes[i + 1]; };
     const float lowCutoff = cascade == 0 ? 0.001f : boundaryK(cascade - 1);
     const float highCutoff = cascade + 1 < m_oceanCascadesNumber ? boundaryK(cascade) : highestK;
     for (int m = 0; m < OCEAN_SUBRES; m++) {
@@ -3343,11 +3142,6 @@ void Ocean::GenerateH0(std::shared_ptr<CommandList> commandList, const UINT casc
             // Generate two independent gaussian random numbers
             float xiR = GaussianRandom();
             float xiI = GaussianRandom();
-            //
-            // XMFLOAT2 windDir(0.7f, 0.7f); // diagonal wind
-            // float windSpeed = 30.0f;
-
-            // float Ph = InitPhillipsSpectrum(k, windDir,windSpeed);
 
             // Equation 42: h0(k) = (1/√2) * (gausRandom + i*gausRandomI) * sqrt(Ph(k))
             // H0[m][n] = (1.0f / sqrtf(2.0f)) * std::complex<float>(xiR, xiI) * sqrtf(Ph);
@@ -3479,7 +3273,7 @@ void Ocean::UpdateSpectrumParameters()
     m_jonswapParams.fetch = 100000.0f; // Distance over which Wind impacts Wave Formation [0.0f, 10000.0f]
     m_jonswapParams.windSpeed = 0.5f; // [0.0f, 100.0f]
 
-    m_jonswapParams.angle = m_jonswapParams.windDirection / 180.0f * PI;
+    m_jonswapParams.angle = m_jonswapParams.windDirection / 180.0f * XM_PI;
     m_jonswapParams.alpha = JonswapAlpha(m_jonswapParams.fetch, m_jonswapParams.windSpeed);
     m_jonswapParams.peakOmega = JonswapPeakFequency(m_jonswapParams.fetch, m_jonswapParams.windSpeed);
 }

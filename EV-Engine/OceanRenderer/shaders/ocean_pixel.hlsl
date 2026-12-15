@@ -260,7 +260,7 @@ float4 main(PixelShaderInput IN) : SV_Target
  
  
     float3 mainLightDirection = normalize(-DirectionalLights[0].DirectionWS.xyz);
-    // Glints from light 0 only: light 1 points straight down and adds a fake glint under the camera.
+    // Glints from light 0, the sun (the only directional light since refactor step 0).
     for (int i = 0; i < 1; ++i)
     {
 	    

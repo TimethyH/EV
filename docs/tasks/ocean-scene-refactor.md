@@ -248,15 +248,20 @@ VS-built SM 6.0 `.cso`, which can change code generation; (2) a moved function t
 
 **How it is measured (Claude, 2026-12-15):** Release, default window layout (viewport 1843 × 1065), the scene opened
 with `--scene`, **Default preset applied** (fixed sun 280 / 5 / 341, "Sun from time of day" off), Render Graph tab
-open, 10 s warm-up, then 6 readings 2 s apart of the Stats "Frame" line + the Render Graph "GPU" total; the pass
-list with the panel dragged up. Frame time is the gate (readings stay within ±2 %); the GPU total moves ±8 % with
-the laptop's clock, so it's only a hint. Start-up = launch to window (± 1 s between runs). Screenshots:
+open, 30 s warm-up (10 s for the "before" row), then 6 readings 2 s apart of the Stats "Frame" line + the Render
+Graph "GPU" total, each with the Stats "Viewport" line (must read 1843 × 1065); only then the panel is dragged up for
+the pass list (sorted by `#`), because a smaller viewport gives more fps. **Two gates:** the per-pass GPU times
+(GPU work; stable to ~0.002 ms) and the frame time in its steady state. The laptop's CPU flips between a ~2.6 ms and
+a ~3.05 ms state in the CPU-bound ocean scene (one build, step 0: 2.61, then 2.64 → 3.03 within a run, then 3.08) and
+settles in the warm state after ~20 s; a run that looks off gets 2 more runs and the median. The GPU total moves
+±8 % with the GPU clock, so it's only a hint. Start-up = launch to window (± 1 s between runs). Screenshots:
 `C:\Projects\DX12\Resources\Screenshots\Refactor\<step>\` (outside the repo). Scripts: Claude's scratchpad
 `measure.ps1` / `sample.ps1` / `evcap.ps1`.
 
 | Step | Ocean ms (GPU) | Atrium ms (GPU) | Cornell 2026 PT ms (GPU) | Start-up s | Passes (ocean / atrium / Cornell) | Notes |
 |---|---|---|---|---|---|---|
 | before (08ade08) | 3.04 (2.1–2.6) | 2.81 (1.1–1.2) | 7.31 (6.8–8.0) | 5–7.5 | 35 / 8 / 9 (1 skipped) | |
+| 0 | 3.08 steady (runs 2.61 / 2.64→3.03 / 3.08; per-pass GPU = before) | 2.79 (1.2) | 7.21 (6.8–7.0) | 1.4–1.8 | same, same order | chess + boat no longer loaded (live textures 79 → 46); the atrium's cyan glow on the plinth was the deleted test light at (0, 1, 0); Debug silent (ocean 30 s, atrium 45 s) |
 
 Before step 0 also screenshot the Render Graph window's pass list, the default scene, `check_cornell_2026` (PT) and
 each panel. Every step compares against these.
@@ -332,3 +337,4 @@ HERE" under the practice board, with:
 | `OceanPreset`, built-ins, JSON IO, `CaptureOceanPreset` / `ApplyOceanPreset` / `Load…` / `Save…`, `DrawOceanPresets` | `OceanPresets` (app); `ApplyPreset` in the App |
 | `FloatToHalf` | `utility/helpers.h` |
 | `m_fog*`, the Fog panel lines, `g_fogFroxelGridSize` | `VolumetricFog` |
+| **Deleted in step 0:** never-created members (`m_cubeMesh`, `m_defaultTexture`, `m_rootSignature`, `m_pipelineState`, `m_skyboxSignature`, `m_HDR/SDRRootSignature`, `m_HDRPSO`, `m_SDRPipelineState`, `m_skyboxTextureMip1`, vertex/index/depth buffers, `m_fenceValues`, `OceanH0Values`), `m_chessboard` + `m_boat`, `LoadScene` / `LoadingProgress` / `GetModulePath` / `m_loadingTask` / `m_scene` + the loading window, `LookAtMatrix`, `InitPhillipsSpectrum`, `#define PI` (now `XM_PI`), the 4 dead window subscriptions, directional lights 1 + 2, the raster test point light (one black light stays bound: `pixel.hlsl` reads `PointLights[0]` through a root SRV) | gone |
