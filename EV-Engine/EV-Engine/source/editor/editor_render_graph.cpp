@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
+#include <vector>
 
 #include "DX12/render_graph.h"
 #include "resources/texture.h"
@@ -22,6 +24,18 @@ namespace
     const ImU32 g_writeColor = IM_COL32(214, 120, 72, 255);
     const ImU32 g_readColor = IM_COL32(76, 150, 212, 255);
     const ImU32 g_lifetimeColor = IM_COL32(255, 255, 255, 18);
+
+    // Passes tab row order. GPU times jitter every frame, so sorting by them each frame shuffles the rows too fast to
+    // read: the order is redone once a second (by each pass's average over that second) or when a header is clicked.
+    struct PassSortState
+    {
+        std::vector<int> order;    // row → pass index
+        std::vector<double> sum;   // GPU ms per pass since the last sort
+        std::vector<int> count;    // frames with a time per pass since the last sort
+        double lastSortTime = -1.0;
+    };
+    PassSortState g_passSort;      // one Render Graph window, so one state
+    constexpr double g_passSortInterval = 1.0; // seconds between re-sorts
 
     const char* GetPassType(const RenderGraphDebugInfo::Pass& pass)
     {
@@ -200,17 +214,81 @@ void Editor::DrawRenderGraphPasses(const RenderGraphDebugInfo& info)
     const float tableHeight = m_selectedGraphPass >= 0 ? std::max(availableHeight * 0.55f, ImGui::GetFrameHeightWithSpacing() * 4.0f) : availableHeight;
 
     const ImGuiTableFlags tableFlags = ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable |
-        ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp;
+        ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_Sortable;
     if (ImGui::BeginTable("##passes", 4, tableFlags, ImVec2(0.0f, tableHeight)))
     {
+        // Sortable by "#" (the graph's pass order) or "GPU" (slowest first, the default, so the heavy passes are on
+        // top even when the panel is small). Click a header to switch; "#" keeps each pass's index in the graph.
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthFixed, ImGui::CalcTextSize("000").x);
-        ImGui::TableSetupColumn("Pass", ImGuiTableColumnFlags_WidthStretch, 3.0f);
-        ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthStretch, 0.8f);
-        ImGui::TableSetupColumn("GPU", ImGuiTableColumnFlags_WidthStretch, 2.0f);
+        ImGui::TableSetupColumn("Pass", ImGuiTableColumnFlags_WidthStretch | ImGuiTableColumnFlags_NoSort, 3.0f);
+        ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthStretch | ImGuiTableColumnFlags_NoSort, 0.8f);
+        ImGui::TableSetupColumn("GPU", ImGuiTableColumnFlags_WidthStretch | ImGuiTableColumnFlags_DefaultSort |
+            ImGuiTableColumnFlags_PreferSortDescending, 2.0f);
         ImGui::TableHeadersRow();
 
-        for (int i = 0; i < static_cast<int>(info.passes.size()); ++i)
+        // Row order: pass indices, sorted by the active column (skipped passes, -1 ms, end up last when slowest first).
+        // Each frame adds its times to the running sums; the order itself only changes once a second (g_passSort).
+        PassSortState& sortState = g_passSort;
+        const size_t passCount = info.passes.size();
+        if (sortState.sum.size() != passCount) // another graph (scene change): start over
+        {
+            sortState.sum.assign(passCount, 0.0);
+            sortState.count.assign(passCount, 0);
+            sortState.order.clear();
+        }
+        for (size_t i = 0; i < passCount; ++i)
+        {
+            if (info.passes[i].gpuMilliseconds >= 0.0f)
+            {
+                sortState.sum[i] += info.passes[i].gpuMilliseconds;
+                ++sortState.count[i];
+            }
+        }
+
+        ImGuiTableSortSpecs* sortSpecs = ImGui::TableGetSortSpecs();
+        const double now = ImGui::GetTime();
+        bool resort = sortState.order.size() != passCount || now - sortState.lastSortTime >= g_passSortInterval;
+        if (sortSpecs && sortSpecs->SpecsDirty) // a header was clicked
+        {
+            resort = true;
+            sortSpecs->SpecsDirty = false;
+        }
+        if (resort)
+        {
+            std::vector<float> averageMilliseconds(passCount);
+            for (size_t i = 0; i < passCount; ++i)
+            {
+                averageMilliseconds[i] = sortState.count[i] > 0
+                    ? static_cast<float>(sortState.sum[i] / sortState.count[i]) : info.passes[i].gpuMilliseconds;
+            }
+
+            sortState.order.resize(passCount);
+            std::iota(sortState.order.begin(), sortState.order.end(), 0);
+            if (sortSpecs && sortSpecs->SpecsCount > 0)
+            {
+                const ImGuiTableColumnSortSpecs& spec = sortSpecs->Specs[0];
+                const bool descending = spec.SortDirection == ImGuiSortDirection_Descending;
+                if (spec.ColumnIndex == 3)
+                {
+                    std::stable_sort(sortState.order.begin(), sortState.order.end(), [&](int a, int b)
+                    {
+                        return descending ? averageMilliseconds[a] > averageMilliseconds[b]
+                                          : averageMilliseconds[a] < averageMilliseconds[b];
+                    });
+                }
+                else if (descending)
+                {
+                    std::reverse(sortState.order.begin(), sortState.order.end());
+                }
+            }
+
+            std::fill(sortState.sum.begin(), sortState.sum.end(), 0.0);
+            std::fill(sortState.count.begin(), sortState.count.end(), 0);
+            sortState.lastSortTime = now;
+        }
+
+        for (const int i : sortState.order)
         {
             const auto& pass = info.passes[i];
             ImGui::PushID(i);
