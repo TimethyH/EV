@@ -24,99 +24,9 @@ using namespace EV;
 
 namespace
 {
-    // M2 "PT Debug" pass (pt_debug.hlsl).
-    namespace PtDebugRoot
-    {
-        enum { OutputUAV, Constants, Tlas, RasterDepth, InstanceVertices, InstanceIndices, InstanceData, Environment,
-            EmissiveLights, EnvImportance, PointLights, TransmittanceLut, MaterialTextures, Count };
-    }
-
-    // S0 1b: texture slots per instance in the MaterialTextures table (t0 space3): slot s of instance i sits at index
-    // i * g_ptTextureSlots + s. The root signature has no DWORD left for another table, so M3 6c added its slots here
-    // instead of new tables. 256 instances × 4 slots = 1024 views, copied whole every dispatch. Must match pt_common.hlsli.
-    constexpr uint32_t g_ptTextureSlots = 4;
-    constexpr uint32_t g_ptTextureSlotEmissive = 0;
-    constexpr uint32_t g_ptTextureSlotBaseColor = 1;         // M3 6c: sRGB view, reads as linear
-    constexpr uint32_t g_ptTextureSlotMetallicRoughness = 2; // M3 6c: linear; glTF G = roughness, B = metallic
-    constexpr uint32_t g_ptTextureSlotNormal = 3;            // M3 6c: linear; tangent-space normal, xyz in 0…1
-
-    // Per instance (index = InstanceID), for fetching a hit's vertices: a fixed-size SRV table until the bindless heap
-    // (M8a). Must match MaxRtInstances in pt_common.hlsli. 256 (was 128, 2026-12-11): the atrium showcase is 213
-    // meshes. Every slot is copied every frame, so its cost follows this number, not the scene.
-    constexpr uint32_t g_maxRtInstances = 256;
-
-    // StructuredBuffer<InstanceData> in pt_common.hlsli, one per instance.
-    struct PtInstanceData
-    {
-        uint32_t indexSize;    // 2 (R16_UINT) or 4 (R32_UINT)
-        uint32_t vertexStride; // bytes per vertex (60 for EV's VertexPositionNormalTangentBitangentTexture)
-        uint32_t emissiveTriangleCount; // M3 4d: its triangles when it is in the light list, else 0 (MIS: light pdf of a hit)
-        uint32_t doubleSided;  // S0 1a: 1 = its emission leaves both sides (glTF doubleSided), 0 = only the front
-        XMFLOAT4 baseColor;    // M3 3d: Lambert albedo (rgb; a unused)
-        XMFLOAT4 emission;     // M3 3d: light the surface gives off itself (rgb; a unused), 0 for most surfaces
-        float objectToWorld[3][4]; // M3 4b: the instance's transform (= its instance desc's rows), for points on lights
-        uint32_t hasEmissiveTexture; // S0 1b: 1 = slot g_ptTextureSlotEmissive holds its emissive texture, 0 = a null view
-        float metallic;        // M3 6a: glTF metallicFactor (0 = dielectric, 1 = metal)
-        float roughness;       // M3 6a: glTF roughnessFactor (the slider; the shader squares it into GGX's alpha)
-        uint32_t hasBaseColorTexture;         // M3 6c: 1 = slot g_ptTextureSlotBaseColor holds a texture
-        uint32_t hasMetallicRoughnessTexture; // M3 6c: 1 = slot g_ptTextureSlotMetallicRoughness holds a texture
-        uint32_t hasNormalTexture;            // M3 6c: 1 = slot g_ptTextureSlotNormal holds a texture
-        float transmission;    // M3 6d: glTF transmission factor (0 = opaque, 1 = glass)
-        float ior;             // M3 6d: glTF IOR of the material (glass 1.5); the outside is air, 1.0
-        XMFLOAT3 attenuationColor; // M3 6e: glTF volume: white light becomes this color after attenuationDistance
-        float attenuationDistance; // M3 6e: scene units inside the glass; 0 = no absorption (glTF's infinity)
-    };
-    static_assert(sizeof(PtInstanceData) == 144, "must match pt_common.hlsli's InstanceInfo");
-
-    // M3 4a: StructuredBuffer<EmissiveLight> in pt_common.hlsli: one entry per instance that gives off light, so NEE
-    // can pick a light without searching every instance.
-    struct PtEmissiveLight
-    {
-        uint32_t instanceID;    // index into InstanceData / the vertex + index tables
-        uint32_t triangleCount; // its triangles (NEE picks one uniformly)
-        uint32_t padding[2];
-    };
-    static_assert(sizeof(PtEmissiveLight) == 16, "must match pt_common.hlsli's EmissiveLight");
-
-    // A raw (ByteAddressBuffer) view of a whole buffer; nullptr gives a null view (reads return 0).
-    D3D12_SHADER_RESOURCE_VIEW_DESC RawBufferSrvDesc(uint64_t sizeInBytes)
-    {
-        D3D12_SHADER_RESOURCE_VIEW_DESC desc = {};
-        desc.Format = DXGI_FORMAT_R32_TYPELESS;
-        desc.ViewDimension = D3D12_SRV_DIMENSION_BUFFER;
-        desc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        desc.Buffer.NumElements = static_cast<UINT>(std::max<uint64_t>(sizeInBytes / 4, 1));
-        desc.Buffer.Flags = D3D12_BUFFER_SRV_FLAG_RAW;
-        return desc;
-    }
-
-    // Same layout as pt_debug.hlsl's cbuffer. The matrices go in untransposed, like EV's other shaders: HLSL's
-    // column-major packing + mul(matrix, vector) then equals DirectXMath's vector * matrix.
-    struct PtDebugConstants
-    {
-        XMMATRIX inverseView;       // from view to world
-        XMMATRIX inverseProjection; // from clip to view
-        uint32_t outputSize[2];
-        uint32_t viewMode;
-        uint32_t frameIndex;  // +1 every frame: seeds the random numbers (M3)
-        uint32_t sampleCount; // path tracer: samples already in the accumulation, 0 = reset (M3)
-        uint32_t emissiveLightCount; // entries in EmissiveLights (M3 4a); the buffer itself always has >= 1
-        uint32_t pointLightCount;    // entries in PointLights (M3 5d-3); the buffer itself always has >= 1
-        uint32_t padding;
-        float sun[8]; // M3 5d: SunDirection, SunCosThetaMax, SunRadiance, CameraAltitude (Ocean::GetPtSunConstants)
-    };
-    // 48 DWORDs of root constants; with the other root parameters the signature uses all 64 of its 64 DWORDs (S0 1b's
-    // MaterialTextures table took the last one: new data goes into existing buffers / tables from now on).
-    static_assert(sizeof(PtDebugConstants) == 192, "must match pt_common.hlsli's Constants");
-
     // What the Scene panel shows (Path Tracing panel).
     enum SceneView { SceneViewRaster, SceneViewPtDebug, SceneViewPathTracer };
     constexpr const char* g_sceneViews[] = { "Raster", "PT Debug", "Path tracer (M3)" };
-
-    // ViewMode values, in pt_debug.hlsl's order.
-    constexpr const char* g_ptDebugViews[] = { "UV", "Ray direction", "Hit / miss", "Depth", "Instance", "Barycentrics",
-        "Depth difference", "Normal", "Sky (M3 step 1)", "Env warp", "Env pdf check", "Env pdf round trip",
-        "Sun cone check" };
 }
 
 namespace
@@ -180,11 +90,7 @@ void Ocean::ResizeViewport(uint32_t width, uint32_t height)
     {
         m_viewportTexture->Resize(m_viewportWidth, m_viewportHeight);
     }
-    if (m_ptAccumulation)
-    {
-        m_ptAccumulation->Resize(m_viewportWidth, m_viewportHeight);
-        m_ptResetRequested = true; // new pixels: the old average doesn't belong to them
-    }
+    m_pathTracer.Resize(m_viewportWidth, m_viewportHeight); // its accumulation, which then starts over
 }
 
 bool Ocean::LoadContent()
@@ -308,59 +214,9 @@ bool Ocean::LoadContent()
     m_permutePSO = std::make_shared<OceanCompute>(L"/permute.cso", permuteRootParameters, _countof(permuteRootParameters));
     m_mipChainPSO = std::make_shared<OceanCompute>(L"/ocean_mips.cso", mipChainRootParameters, _countof(mipChainRootParameters));
 
-    // M2 path tracer debug view: u0 = "PT Debug" texture, b0 = PtDebugConstants, t0 = TLAS. No .cso.
-    CD3DX12_DESCRIPTOR_RANGE1 ptDebugOutputRange(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0); // u0
-    CD3DX12_ROOT_PARAMETER1 ptDebugRootParameters[PtDebugRoot::Count];
-    ptDebugRootParameters[PtDebugRoot::OutputUAV].InitAsDescriptorTable(1, &ptDebugOutputRange);
-    ptDebugRootParameters[PtDebugRoot::Constants].InitAsConstants(sizeof(PtDebugConstants) / sizeof(uint32_t), 0);
-    ptDebugRootParameters[PtDebugRoot::Tlas].InitAsShaderResourceView(0); // t0, root SRV = the TLAS's GPU address
-    CD3DX12_DESCRIPTOR_RANGE1 ptDebugDepthRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 1); // t1: raster depth (R32_FLOAT)
-    ptDebugRootParameters[PtDebugRoot::RasterDepth].InitAsDescriptorTable(1, &ptDebugDepthRange);
-    // t0 space1 / space2: per instance its vertex / index buffer (raw). Volatile: unused slots hold null views.
-    CD3DX12_DESCRIPTOR_RANGE1 ptVertexRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, g_maxRtInstances, 0, 1,
-        D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE);
-    CD3DX12_DESCRIPTOR_RANGE1 ptIndexRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, g_maxRtInstances, 0, 2,
-        D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE);
-    ptDebugRootParameters[PtDebugRoot::InstanceVertices].InitAsDescriptorTable(1, &ptVertexRange);
-    ptDebugRootParameters[PtDebugRoot::InstanceIndices].InitAsDescriptorTable(1, &ptIndexRange);
-    ptDebugRootParameters[PtDebugRoot::InstanceData].InitAsShaderResourceView(2); // t2: StructuredBuffer<InstanceData>
-    const auto nullBufferDesc = RawBufferSrvDesc(4);
-    m_ptNullBufferSrv = app.CreateShaderResourceView(nullptr, &nullBufferDesc);
-    // t3: the environment cubemap (the skybox's), s0: linear clamp like skybox_PS.hlsl. M3 step 1: miss = sky.
-    CD3DX12_DESCRIPTOR_RANGE1 ptEnvironmentRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 3);
-    ptDebugRootParameters[PtDebugRoot::Environment].InitAsDescriptorTable(1, &ptEnvironmentRange);
-    ptDebugRootParameters[PtDebugRoot::EmissiveLights].InitAsShaderResourceView(4); // t4: StructuredBuffer<EmissiveLight>
-    CD3DX12_DESCRIPTOR_RANGE1 ptEnvImportanceRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 5); // t5: importance map, all mips
-    ptDebugRootParameters[PtDebugRoot::EnvImportance].InitAsDescriptorTable(1, &ptEnvImportanceRange);
-    ptDebugRootParameters[PtDebugRoot::PointLights].InitAsShaderResourceView(6); // t6: StructuredBuffer<PointLight> (5d-3)
-    // t7: SKY-1's transmittance LUT (SKY-4b: the sun's light through the air), read with the same linear clamp s0.
-    CD3DX12_DESCRIPTOR_RANGE1 ptTransmittanceRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 7);
-    ptDebugRootParameters[PtDebugRoot::TransmittanceLut].InitAsDescriptorTable(1, &ptTransmittanceRange);
-    // S0 1b: t0 space3 = per instance g_ptTextureSlots material textures (emissive, M3 6c: base color, metal-rough,
-    // normal). Volatile: slots without a texture hold a null Texture2D view (reads return 0; InstanceInfo's has*Texture
-    // flags say whether to read).
-    CD3DX12_DESCRIPTOR_RANGE1 ptMaterialTextureRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, g_maxRtInstances * g_ptTextureSlots,
-        0, 3, D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE);
-    ptDebugRootParameters[PtDebugRoot::MaterialTextures].InitAsDescriptorTable(1, &ptMaterialTextureRange);
-    D3D12_SHADER_RESOURCE_VIEW_DESC nullTextureDesc = {};
-    nullTextureDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-    nullTextureDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-    nullTextureDesc.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    nullTextureDesc.Texture2D.MipLevels = 1;
-    m_ptNullTextureSrv = app.CreateShaderResourceView(nullptr, &nullTextureDesc);
-
-    // s0: linear clamp (sky, LUTs). s1 (S0 1b): linear WRAP for material textures, glTF's default sampler repeats uvs
-    // outside 0…1 (glTF 2.0 spec, "Samplers": wrapS/wrapT default 10497 = REPEAT).
-    const CD3DX12_STATIC_SAMPLER_DESC ptLinearClamp(0, D3D12_FILTER_MIN_MAG_MIP_LINEAR,
-        D3D12_TEXTURE_ADDRESS_MODE_CLAMP, D3D12_TEXTURE_ADDRESS_MODE_CLAMP, D3D12_TEXTURE_ADDRESS_MODE_CLAMP);
-    const CD3DX12_STATIC_SAMPLER_DESC ptSamplers[2] = { ptLinearClamp,
-        CD3DX12_STATIC_SAMPLER_DESC(1, D3D12_FILTER_MIN_MAG_MIP_LINEAR,
-            D3D12_TEXTURE_ADDRESS_MODE_WRAP, D3D12_TEXTURE_ADDRESS_MODE_WRAP, D3D12_TEXTURE_ADDRESS_MODE_WRAP) };
-    m_ptDebugPSO = std::make_shared<ComputePSO>(app.GetShaderLibrary().LoadSource("pt_debug", L"cs_6_6"),
-        ptDebugRootParameters, _countof(ptDebugRootParameters), ptSamplers, 2);
-    // M3: the path tracer uses the same bindings (u0 = its accumulation instead of the debug texture).
-    m_pathTracerPSO = std::make_shared<ComputePSO>(app.GetShaderLibrary().LoadSource("path_tracer", L"cs_6_6"),
-        ptDebugRootParameters, _countof(ptDebugRootParameters), ptSamplers, 2);
+    // The path tracer (systems/path_tracer.h): PT Debug + path tracer pipelines, null views, its accumulation (Scene
+    // panel sized: ResizeViewport below resizes it).
+    m_pathTracer.Initialize(m_width, m_height);
 
     // The physical sky (systems/physical_sky.h): its LUT, panorama, raster sky and aerial perspective pipelines + textures.
     m_physicalSky.Initialize();
@@ -414,11 +270,6 @@ bool Ocean::LoadContent()
         D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
     m_viewportTexture = Application::Get().CreateTexture(viewportDesc);
     m_viewportTexture->SetName(L"Scene Viewport (LDR)");
-    // M3: the path tracer's running average, also Scene panel sized (ResizeViewport resizes both).
-    auto accumulationDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R32G32B32A32_FLOAT, m_width, m_height, 1, 1, 1, 0,
-        D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
-    m_ptAccumulation = Application::Get().CreateTexture(accumulationDesc);
-    m_ptAccumulation->SetName(L"PT Accumulation");
     ResizeViewport(m_editor->GetViewportWidth(), m_editor->GetViewportHeight());
 
     auto convolutionFence = computeQueue.ExecuteCommandList(computeCommandList);
@@ -549,27 +400,9 @@ void Ocean::OnRender()
     auto commandList = commandQueue.GetCommandList();
 
     {
-        // Ray tracing scene (M1): instances = everything the Objects pass draws. New meshes get a BLAS prepared here;
-        // the graph passes "Build BLASes" and "Build TLAS" record the builds.
-        m_blasCache.CollectGarbage();
-        m_rtInstances.clear();
-        m_rtInstanceTable.clear();
-        RaytracingSceneVisitor rtVisitor(m_blasCache, m_rtInstances, m_rtInstanceTable);
-        for (const auto& scene : m_editor->GetSpawnedScenes())
-        {
-            scene->Accept(rtVisitor);
-        }
-        // The PT's per-instance tables hold g_maxRtInstances slots; an InstanceID past them would read outside the
-        // tables. Meshes over the limit are left out of the TLAS (the Path Tracing panel shows the count in red).
-        m_rtInstancesFound = static_cast<uint32_t>(m_rtInstances.size());
-        if (m_rtInstances.size() > g_maxRtInstances)
-        {
-            m_rtInstances.resize(g_maxRtInstances);
-            m_rtInstanceTable.resize(g_maxRtInstances);
-        }
-
-        m_blasBuilds = m_blasCache.TakePendingBuilds();
-        m_tlas = PrepareTlas(*commandList, m_rtInstances, m_tlasBuild); // last frame's TLAS is kept alive by its list
+        // Ray tracing scene (systems/raytracing_scene.cpp): instances = everything the Objects pass draws (the
+        // editor's spawned scenes), at most as many as the path tracer's per-instance tables hold.
+        m_rtScene.Gather(*commandList, m_editor->GetSpawnedScenes(), g_maxRtInstances);
 
         RecordRenderGraph(commandList);
     }
@@ -587,308 +420,13 @@ void Ocean::OnRender()
     m_swapChain->Present();
 }
 
-bool Ocean::PathTracerSceneChanged()
-{
-    // This frame's state, the same fields as m_ptLastSnapshot.
-    PtSceneSnapshot current;
-    current.view = m_camera.GetViewMatrix();
-    current.projection = m_camera.GetProjectionMatrix();
-    current.instances = m_rtInstances; // filled by OnRender before RecordRenderGraph
-    current.environment = m_environment.GetCubemapSRV().get();
-    current.shaderReloadCount = Application::Get().GetShaderLibrary().GetReloadCount();
-    GetPtSunConstants(current.sun);
-    current.pointLights = GetPtPointLights();
-    // S0 1a: the material values the path tracer reads (an instance without a material keeps the zero key).
-    current.materials.resize(m_rtInstanceTable.size());
-    for (size_t i = 0; i < m_rtInstanceTable.size(); ++i)
-    {
-        if (const auto& material = m_rtInstanceTable[i].material)
-        {
-            const EV::MaterialProperties& properties = material->GetMaterialProperties();
-            current.materials[i].baseColor = properties.diffuse;
-            current.materials[i].emissive = properties.emissive;
-            current.materials[i].emissiveStrength = properties.emissiveStrength;
-            current.materials[i].doubleSided = properties.doubleSided;
-            current.materials[i].hasEmissiveTexture = properties.hasEmissiveTexture;
-            current.materials[i].metallic = properties.metallic;
-            current.materials[i].roughness = properties.roughness;
-            // M3 6c: a texture added or removed in the Material panel resets the accumulation too.
-            current.materials[i].hasDiffuseTexture = properties.hasDiffuseTexture;
-            current.materials[i].hasMetallicRoughnessTexture = properties.hasMetallicRoughnessTexture;
-            current.materials[i].hasNormalTexture = properties.hasNormalTexture;
-            current.materials[i].transmission = properties.transmission;           // M3 6d
-            current.materials[i].indexOfRefraction = properties.indexOfRefraction; // M3 6d
-            current.materials[i].attenuationColor = properties.attenuationColor;       // M3 6e
-            current.materials[i].attenuationDistance = properties.attenuationDistance; // M3 6e
-        }
-    }
-
-    // Any byte different = changed. Matrices / instance descs have no ==, so memcmp; the instance bytes only when the
-    // counts match (else memcmp would read past the shorter vector). Always store the new state, also when changed.
-	bool changed = false;
-    changed |= memcmp(&current.view, &m_ptLastSnapshot.view, sizeof(current.view)) != 0;
-	changed |= memcmp(&current.projection, &m_ptLastSnapshot.projection, sizeof(current.projection)) != 0;
-	changed |= current.instances.size() != m_ptLastSnapshot.instances.size();
-    changed |= (changed == false) ? memcmp(current.instances.data(), m_ptLastSnapshot.instances.data(), current.instances.size() * sizeof(current.instances[0])) != 0 : changed;
-    changed |= current.environment != m_ptLastSnapshot.environment;
-    changed |= current.shaderReloadCount != m_ptLastSnapshot.shaderReloadCount;
-    changed |= memcmp(current.sun, m_ptLastSnapshot.sun, sizeof(current.sun)) != 0; // M3 5d: sun moved / resized
-    // M3 5d-3: a point light added, removed, moved or recolored (same count first, as for the instances).
-    changed |= current.pointLights.size() != m_ptLastSnapshot.pointLights.size() ||
-        memcmp(current.pointLights.data(), m_ptLastSnapshot.pointLights.data(),
-            current.pointLights.size() * sizeof(PtPointLight)) != 0;
-    // S0 1a: a material edited in the Material panel (same count first, as above).
-    changed |= current.materials.size() != m_ptLastSnapshot.materials.size() ||
-        memcmp(current.materials.data(), m_ptLastSnapshot.materials.data(),
-            current.materials.size() * sizeof(PtMaterialKey)) != 0;
-    m_ptLastSnapshot = std::move(current);
-
-    return changed;
-}
-
-void Ocean::BindPathTracingResources(CommandList& commandList, const std::shared_ptr<Texture>& output,
-    const std::shared_ptr<Texture>& depth, uint32_t sampleCount)
-{
-    // Everything "PT Debug" and "Path Tracer" share (PtDebugRoot, pt_common.hlsli). The caller set the PSO before.
-    commandList.SetUnorderedAccessView(PtDebugRoot::OutputUAV, 0, output, 0);
-    commandList.SetAccelerationStructure(PtDebugRoot::Tlas, m_tlas.result);
-    // The depth buffer is R32_TYPELESS (Texture makes depth buffers readable), its SRV reads R32_FLOAT.
-    commandList.SetShaderResourceView(PtDebugRoot::RasterDepth, 0, depth, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-    // The skybox's own cube view (TextureCube, all mips), the same one the raster Skybox pass samples.
-    commandList.SetShaderResourceView(PtDebugRoot::Environment, 0, m_environment.GetCubemapSRV(),
-        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-    // The importance map, all mips.
-    commandList.SetShaderResourceView(PtDebugRoot::EnvImportance, 0, m_environment.GetImportance(),
-        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-    // SKY-4b: T from the camera's height towards the sun (used only while "Physical sky" is on, see CameraAltitude).
-    commandList.SetShaderResourceView(PtDebugRoot::TransmittanceLut, 0, m_physicalSky.GetTransmittanceLut(),
-        D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-
-    // Slot i of both tables = the vertex / index buffer of InstanceID i (m_rtInstanceTable order). The table is copied
-    // whole, so every unused slot gets the null view. Views are made per frame: cheap for a handful of instances, and
-    // they never outlive a deleted mesh.
-    std::vector<PtInstanceData> instanceData;
-    std::vector<PtEmissiveLight> emissiveLights; // M3 4a
-    uint32_t emissiveTriangles = 0;
-    for (uint32_t i = 0; i < g_maxRtInstances; ++i)
-    {
-        // S0 1b: every texture slot starts as the null view (the table is copied whole); the material code below
-        // replaces the slots that have a texture.
-        for (uint32_t slot = 0; slot < g_ptTextureSlots; ++slot)
-        {
-            commandList.SetShaderResourceView(PtDebugRoot::MaterialTextures, i * g_ptTextureSlots + slot, m_ptNullTextureSrv);
-        }
-        const Mesh* mesh = i < m_rtInstanceTable.size() ? m_rtInstanceTable[i].mesh : nullptr;
-        if (!mesh)
-        {
-            commandList.SetShaderResourceView(PtDebugRoot::InstanceVertices, i, m_ptNullBufferSrv);
-            commandList.SetShaderResourceView(PtDebugRoot::InstanceIndices, i, m_ptNullBufferSrv);
-            continue;
-        }
-        const auto vertexBuffer = mesh->GetVertexBuffer(0);
-        const auto indexBuffer = mesh->GetIndexBuffer();
-        const auto vertexDesc = RawBufferSrvDesc(vertexBuffer->GetD3D12ResourceDesc().Width);
-        const auto indexDesc = RawBufferSrvDesc(indexBuffer->GetD3D12ResourceDesc().Width);
-        commandList.SetShaderResourceView(PtDebugRoot::InstanceVertices, i,
-            Application::Get().CreateShaderResourceView(vertexBuffer, &vertexDesc),
-            D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-        commandList.SetShaderResourceView(PtDebugRoot::InstanceIndices, i,
-            Application::Get().CreateShaderResourceView(indexBuffer, &indexDesc),
-            D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-        PtInstanceData data = {};
-        data.indexSize = indexBuffer->GetIndexFormat() == DXGI_FORMAT_R16_UINT ? 2u : 4u;
-        data.vertexStride = static_cast<uint32_t>(vertexBuffer->GetVertexStride());
-
-        // The instance's material (no material means mid grey). S0 1b: its emissive texture goes into its slot of
-        // MaterialTextures (else the null view stays); the shader multiplies it in (glTF: factor × texture × strength).
-		const auto& material = m_rtInstanceTable[i].material;
-        if (material && material->GetTexture(Material::TextureType::Emissive))
-        {
-			commandList.SetShaderResourceView(PtDebugRoot::MaterialTextures, i * g_ptTextureSlots + g_ptTextureSlotEmissive, material->GetTexture(Material::TextureType::Emissive), D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-            data.hasEmissiveTexture = 1u;
-        }
-        // M3 6c: the same for base color, metal-rough and normal map (each slot keeps the null view without one).
-        const auto bindMaterialTexture = [&](Material::TextureType type, uint32_t slot) -> uint32_t
-        {
-            const auto texture = material ? material->GetTexture(type) : nullptr;
-            if (!texture)
-            {
-                return 0u;
-            }
-            commandList.SetShaderResourceView(PtDebugRoot::MaterialTextures, i * g_ptTextureSlots + slot, texture,
-                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
-            return 1u;
-        };
-        data.hasBaseColorTexture = bindMaterialTexture(Material::TextureType::Diffuse, g_ptTextureSlotBaseColor);
-        data.hasMetallicRoughnessTexture = bindMaterialTexture(Material::TextureType::MetallicRoughness,
-            g_ptTextureSlotMetallicRoughness);
-        data.hasNormalTexture = bindMaterialTexture(Material::TextureType::Normal, g_ptTextureSlotNormal);
-		data.baseColor = material ? material->GetDiffuseColor() : XMFLOAT4(0.7f, 0.7f, 0.7f, 1.0f);
-		XMFLOAT4 emission = material ? material->GetEmissiveColor() : XMFLOAT4(0.0f, 0.0f, 0.0f, 1.0f);
-		const float emissionStrength = (material ? material->GetEmissiveStrength() : 1.0f);
-		data.emission =  XMFLOAT4(emission.x * emissionStrength, emission.y * emissionStrength,emission.z * emissionStrength, 1.0f);
-		data.doubleSided = (material ? (material->IsDoubleSided() ? 1u : 0u) : 0u);
-        // M3 6a: the GGX factors (6c: the shader multiplies the metal-rough texture in). No material = rough dielectric.
-        data.metallic = material ? material->GetMetallic() : 0.0f;
-        data.roughness = material ? material->GetRoughness() : 1.0f;
-        // M3 6d: glass. glTF's IOR default is 1.5 (KHR_materials_ior); 0 = not set (OBJ, no extension, or a .evscene
-        // saved before the loader fix), and anything outside 1 … 3 is treated the same way.
-        data.transmission = material ? material->GetTransmission() : 0.0f;
-        const float ior = material ? material->GetIndexOfRefraction() : 0.0f;
-        data.ior = (ior >= 1.0f && ior <= 3.0f) ? ior : 1.5f;
-        // M3 6e: the tint inside the glass (0 = no absorption, also without a material).
-        data.attenuationColor = material ? material->GetAttenuationColor() : XMFLOAT3(1.0f, 1.0f, 1.0f);
-        data.attenuationDistance = material ? material->GetAttenuationDistance() : 0.0f;
-        // S0 1a: glTF's emitted radiance = emissive color × strength (× the texture in the shader, S0 1b);
-        // doubleSided = the emitter shines from both sides.
-        // NEE samples points on lights without a ray hit, so the shader needs the transform itself (a hit gets it from
-        // RayQuery). m_rtInstances[i] is the same instance as m_rtInstanceTable[i] (RaytracingSceneVisitor).
-        if (i < m_rtInstances.size())
-        {
-            std::memcpy(data.objectToWorld, m_rtInstances[i].Transform, sizeof(data.objectToWorld));
-        }
-
-        // Any channel above 0 makes the instance a light: NEE (step 4) picks from this list.
-		if (data.emission.x > 0.0f || data.emission.y > 0.0f || data.emission.z > 0.0f)
-		{
-			PtEmissiveLight light = {};
-			light.instanceID = i;
-			light.triangleCount = mesh->GetIndexCount() / 3;
-			emissiveLights.push_back(light);
-			emissiveTriangles += light.triangleCount;
-			data.emissiveTriangleCount = light.triangleCount;
-		}
-        instanceData.push_back(data);
-    }
-    if (instanceData.empty())
-    {
-        instanceData.push_back({}); // a root SRV must point at something
-    }
-    commandList.SetComputeDynamicStructuredBuffer(PtDebugRoot::InstanceData, instanceData);
-
-    // The real count goes to the shader + panel BEFORE the placeholder entry is added.
-    m_ptEmissiveLightCount = static_cast<uint32_t>(emissiveLights.size());
-    m_ptEmissiveTriangleCount = emissiveTriangles;
-    if (emissiveLights.empty())
-    {
-        emissiveLights.push_back({}); // a root SRV must point at something; EmissiveLightCount = 0 keeps NEE off
-    }
-    commandList.SetComputeDynamicStructuredBuffer(PtDebugRoot::EmissiveLights, emissiveLights);
-
-    // M3 5d-3: the enabled point lights; the count goes to the shader before the placeholder is added (as above).
-    std::vector<PtPointLight> pointLights = GetPtPointLights();
-    const uint32_t pointLightCount = static_cast<uint32_t>(pointLights.size());
-    if (pointLights.empty())
-    {
-        pointLights.push_back({}); // a root SRV must point at something; PointLightCount = 0 skips the loop
-    }
-    commandList.SetComputeDynamicStructuredBuffer(PtDebugRoot::PointLights, pointLights);
-
-    // The same camera as the raster passes this frame, so traced and raster images line up.
-    PtDebugConstants constants = {};
-    constants.inverseView = m_camera.GetInverseViewMatrix();
-    constants.inverseProjection = m_camera.GetInverseProjectionMatrix();
-    constants.outputSize[0] = m_viewportWidth;
-    constants.outputSize[1] = m_viewportHeight;
-    constants.viewMode = static_cast<uint32_t>(m_ptDebugView);
-    constants.frameIndex = m_ptFrameIndex;
-    constants.sampleCount = sampleCount;
-    constants.emissiveLightCount = m_ptEmissiveLightCount;
-    constants.pointLightCount = pointLightCount;
-    GetPtSunConstants(constants.sun);
-    commandList.SetCompute32BitConstants(PtDebugRoot::Constants, constants);
-}
-
-std::vector<Ocean::PtPointLight> Ocean::GetPtPointLights() const
-{
-    // Color × intensity = I per channel; disabled lights are left out (the shader only loops over what it gets).
-    std::vector<PtPointLight> lights;
-    for (const PtPointLightSettings& settings : m_ptPointLights)
-    {
-        if (!settings.enabled)
-        {
-            continue;
-        }
-        PtPointLight light = {};
-        light.position = settings.position;
-        light.intensity = XMFLOAT3(settings.color.x * settings.intensity, settings.color.y * settings.intensity,
-            settings.color.z * settings.intensity);
-        lights.push_back(light);
-    }
-    return lights;
-}
-
-void Ocean::GetPtSunConstants(float sun[8]) const
-{
-    // Direction, cos θ_max and the disk's radiance: Sun::GetState (systems/sun.cpp).
-    const SunState state = m_sun.GetState();
-    // SKY-4b: [7] = the camera's height in km while "Physical sky" is on (the path tracer then dims the sun by the
-    // air's T from there, like the raster sun disk), −1 with the HDR sky (no atmosphere: T = 1). In the snapshot too,
-    // so ticking "Physical sky" or changing height restarts the average.
-    XMFLOAT3 cameraPosition;
-    XMStoreFloat3(&cameraPosition, m_camera.GetTranslation());
-    const float cameraAltitude = m_physicalSky.IsEnabled() ? std::max(cameraPosition.y, 0.0f) * 0.001f : -1.0f; // metres to km
-    const float values[8] = { state.direction.x, state.direction.y, state.direction.z, state.cosThetaMax,
-        state.diskRadiance.x, state.diskRadiance.y, state.diskRadiance.z, cameraAltitude };
-    std::copy(values, values + 8, sun);
-}
-
 void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
 {
     RenderGraph& rg = m_renderGraph;
-    ++m_ptFrameIndex; // new random numbers every frame (M3)
 
-    // This frame's new BLASes (first frame, Assets drops). Own scratch each, so no barriers between the builds.
-    std::vector<RGBuffer> builtBlases; // read by "Build TLAS"
-    if (!m_blasBuilds.empty())
-    {
-        auto blasPass = rg.AddPass("Build BLASes");
-        std::vector<RGBuffer> scratches; // scratches[i] belongs to m_blasBuilds[i]
-        for (size_t i = 0; i < m_blasBuilds.size(); ++i)
-        {
-            const BlasBuild& build = m_blasBuilds[i];
-            const std::string name = "BLAS " + std::to_string(i);
-
-            const RGBuffer result = rg.Import("BLAS " + std::to_string(i), m_blasBuilds[i].blas.result);
-			const RGBuffer scratch = rg.Create(name + " Scratch", RGBufferDesc::Raw(build.scratchSize));
-			const RGBuffer vb = rg.Import("VertexBuffer " + std::to_string(i), build.mesh->GetVertexBuffer(0));
-			const RGBuffer ib = rg.Import("IndexBuffer " + std::to_string(i), build.mesh->GetIndexBuffer());
-            blasPass.Write(result, RGAccess::AccelerationStructureWrite).Write(scratch).Read(vb, RGAccess::NonPixelShaderRead).Read(ib, RGAccess::NonPixelShaderRead);
-			builtBlases.push_back(result);
-            scratches.push_back(scratch);
-        }
-        blasPass.Execute([this, scratches](RGPassContext& context)
-        {
-            for (size_t i = 0; i < m_blasBuilds.size(); ++i)
-            {
-                RecordBlasBuild(context.GetCommandList(), m_blasBuilds[i], context.GetBuffer(scratches[i]));
-            }
-        });
-    }
-
-    // The TLAS build, every frame (OnRender ran PrepareTlas). The handle is read by "PT Debug" further down.
-    RGBuffer tlas;
-    if (m_tlas.result)
-    {
-        tlas = rg.Import("TLAS", m_tlas.result);
-		const RGBuffer scratch = rg.Create("TLAS Scratch", RGBufferDesc::Raw(m_tlasBuild.scratchSize));
-
-        auto tlasPass = rg.AddPass("Build TLAS");
-
-        // Reading this frame's new BLASes puts the UAV barrier after "Build BLASes"; cached ones need none.
-        for(auto& handle : builtBlases)
-        {
-            tlasPass.Read(handle, RGAccess::AccelerationStructureRead);
-        }
-
-        tlasPass.Write(tlas, RGAccess::AccelerationStructureWrite)
-            .Write(scratch)
-            .Execute([this, scratch](RGPassContext& context)
-        {
-                    RecordTlasBuild(context.GetCommandList(), this->m_tlas, this->m_tlasBuild, context.GetBuffer(scratch));
-        });
-
-    }
+    // "Build BLASes" (this frame's new meshes) + "Build TLAS" (every frame). The TLAS handle is read by the path
+    // tracer's passes further down; invalid when the scene has no meshes.
+    const RGBuffer tlas = m_rtScene.AddBuildPasses(rg);
 
     // No ocean placed (File > New Scene, or deleted): none of its passes are added, so the simulation costs nothing
     // and doesn't show up in the Render Graph timings of other systems.
@@ -1054,77 +592,26 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
     // FOG-1a: the volumetric fog on top of everything drawn (needs HDR Color + depth), before the tonemap.
     m_volumetricFog->AddPasses(rg);
 
-    // M2 path tracer debug view: one camera ray per Scene panel pixel, traced against the TLAS with RayQuery.
-    // SideEffects keeps it when the viewport doesn't show it; otherwise look at it in Render Graph, then Texture Viewer.
-    RGTexture ptDebug;
-    if (tlas.IsValid())
-    {
-        ptDebug = rg.Create("PT Debug",
-            RGTextureDesc::Tex2D(DXGI_FORMAT_R16G16B16A16_FLOAT, m_viewportWidth, m_viewportHeight));
-        // Reading the raster depth (for "Depth difference") puts the pass after "Objects" and keeps the raster passes
-        // alive even when the Scene panel shows "PT Debug" instead of HDR Color.
-        rg.AddPass("PT Debug")
-            .Read(tlas, RGAccess::AccelerationStructureRead) // UAV barrier after "Build TLAS"
-            .Read(depth, RGAccess::NonPixelShaderRead)
-            .Read(env.cubemap, RGAccess::NonPixelShaderRead) // miss = sky (M3 step 1)
-            .Read(env.importance, RGAccess::NonPixelShaderRead) // shared root signature has t5
-            .Read(sky.transmittance, RGAccess::NonPixelShaderRead) // and t7 (SKY-4b)
-            .Write(ptDebug)
-            .SideEffects()
-            .Execute([this, ptDebug, depth](RGPassContext& context)
-            {
-                CommandList& commandList = context.GetCommandList();
-                m_ptDebugPSO->SetPipelineState(commandList);
-                BindPathTracingResources(commandList, context.GetTexture(ptDebug), context.GetTexture(depth), 0);
-                commandList.Dispatch((m_viewportWidth + 7) / 8, (m_viewportHeight + 7) / 8, 1); // 8×8 threads per group
-            });
-    }
-
-    // M3 path tracer: one sample per pixel per frame, added to the running average in m_ptAccumulation (imported:
-    // it lives across frames). Runs while "Enable Path Tracing" is on.
-    RGTexture ptAccumulation;
-    if (tlas.IsValid() && m_pathTracingEnabled)
-    {
-        if (PathTracerSceneChanged())
-        {
-            m_ptResetRequested = true;
-        }
-        if (m_ptResetRequested)
-        {
-            m_ptSampleCount = 0;
-            m_ptResetRequested = false;
-        }
-        const uint32_t sampleCount = m_ptSampleCount++; // samples already in the average before this frame's
-
-        ptAccumulation = rg.Import("PT Accumulation", m_ptAccumulation);
-        rg.AddPass("Path Tracer")
-            .Read(tlas, RGAccess::AccelerationStructureRead)
-            .Read(depth, RGAccess::NonPixelShaderRead) // only because the shared root signature has t1
-            .Read(env.cubemap, RGAccess::NonPixelShaderRead)
-            .Read(env.importance, RGAccess::NonPixelShaderRead)
-            .Read(sky.transmittance, RGAccess::NonPixelShaderRead) // SKY-4b: the sun through the air
-            .Write(ptAccumulation) // read-modify-write: UAV
-            .SideEffects()
-            .Execute([this, ptAccumulation, depth, sampleCount](RGPassContext& context)
-            {
-                CommandList& commandList = context.GetCommandList();
-                m_pathTracerPSO->SetPipelineState(commandList);
-                BindPathTracingResources(commandList, context.GetTexture(ptAccumulation), context.GetTexture(depth),
-                    sampleCount);
-                commandList.Dispatch((m_viewportWidth + 7) / 8, (m_viewportHeight + 7) / 8, 1);
-            });
-    }
+    // "PT Debug" (one camera ray per pixel) + "Path Tracer" (one sample per pixel per frame into its running average,
+    // while "Enable Path Tracing" is on), systems/path_tracer.cpp. Both need the TLAS; both read the raster depth, so
+    // they come after "Objects".
+    const PathTracerFrame pt = m_pathTracer.AddPasses(rg, PathTracerInputs{
+        .scene = m_rtScene, .tlas = tlas,
+        .environment = m_environment, .env = env,
+        .physicalSky = m_physicalSky, .sky = sky,
+        .depth = depth, .camera = m_camera, .sun = m_sun.GetState(),
+        .viewportWidth = m_viewportWidth, .viewportHeight = m_viewportHeight });
 
     // HDR -> SDR into the image the editor's Scene panel shows (Path Tracing panel: raster / PT Debug / path tracer).
     const RGTexture viewport = rg.Import("Scene Viewport", m_viewportTexture);
     RGTexture shown = hdrColor;
-    if (m_sceneView == SceneViewPtDebug && ptDebug.IsValid())
+    if (m_sceneView == SceneViewPtDebug && pt.ptDebug.IsValid())
     {
-        shown = ptDebug;
+        shown = pt.ptDebug;
     }
-    else if (m_sceneView == SceneViewPathTracer && ptAccumulation.IsValid())
+    else if (m_sceneView == SceneViewPathTracer && pt.ptAccumulation.IsValid())
     {
-        shown = ptAccumulation; // the running average is already an HDR image
+        shown = pt.ptAccumulation; // the running average is already an HDR image
     }
     rg.AddPass("Tonemap")
         .Read(shown, RGAccess::PixelShaderRead)
@@ -1404,83 +891,25 @@ void Ocean::DrawLightParameters()
     // "Directional Light" + "Time of day": the sun's own sections (systems/sun.cpp).
     m_sun.DrawPanel();
 
-    // M3 5d-3: the path tracer's point lights (the raster doesn't use these). Any change restarts the accumulation
-    // (PathTracerSceneChanged).
-    if (ImGui::CollapsingHeader("  Point Lights (path tracer only)", ImGuiTreeNodeFlags_DefaultOpen))
-    {
-        ImGui::Indent();
-        if (ImGui::Button("Add point light"))
-        {
-            m_ptPointLights.push_back({});
-        }
-        for (size_t i = 0; i < m_ptPointLights.size(); ++i)
-        {
-            PtPointLightSettings& light = m_ptPointLights[i];
-            ImGui::PushID(static_cast<int>(i));
-            ImGui::Checkbox("##on", &light.enabled);
-            ImGui::SameLine();
-            ImGui::Text("Point light %zu", i);
-            ImGui::SameLine();
-            const bool remove = ImGui::SmallButton("Remove");
-            ImGui::DragFloat3("Position", &light.position.x, 0.01f);
-            ImGui::ColorEdit3("Colour", &light.color.x);
-            ImGui::DragFloat("Intensity", &light.intensity, 0.01f, 0.0f, 1000.0f);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("I in W/sr per unit of colour: a surface at distance d facing the light gets E = I / d^2.");
-            ImGui::PopID();
-            if (remove)
-            {
-                m_ptPointLights.erase(m_ptPointLights.begin() + static_cast<std::ptrdiff_t>(i));
-                break; // the list changed under the loop; the rest is drawn next frame
-            }
-        }
-        ImGui::Unindent();
-    }
+    // M3 5d-3: "Point Lights (path tracer only)" (systems/path_tracer.cpp).
+    m_pathTracer.DrawPointLightsPanel();
 }
 
 // ── Path Tracing ─────────────────────────────────────────────────────────
 void Ocean::DrawPathTracingPanel()
 {
-	const RenderCaps& caps = Application::Get().GetRenderCaps();
-	bool pathTracingSupported = caps.SupportsPathTracing();
-    ImGui::BeginDisabled(!pathTracingSupported);
-    // Ticking it also switches the Scene panel to the path tracer, unticking back to raster (one click instead of two).
-    if (ImGui::Checkbox("Enable Path Tracing", &m_pathTracingEnabled))
+    // The device lines + "Enable Path Tracing" (systems/path_tracer.cpp). Ticking it also switches the Scene panel to
+    // the path tracer, unticking back to raster (one click instead of two).
+    if (m_pathTracer.DrawEnablePanel())
     {
-        m_sceneView = m_pathTracingEnabled ? SceneViewPathTracer : SceneViewRaster;
+        m_sceneView = m_pathTracer.IsEnabled() ? SceneViewPathTracer : SceneViewRaster;
     }
-    ImGui::EndDisabled();
-    if (!pathTracingSupported)
-    {
-		ImGui::TextWrapped("Path tracing is not supported on this device. Reason: %s", caps.GetPathTracingUnsupportedReason());
-    }
-	ImGui::Text("Adapter: %ls", caps.adapterName.c_str());
-	ImGui::Text("Raytracing Tier: %d.%d", caps.raytracingTier / 10, caps.raytracingTier % 10);
-	ImGui::Text("Shader Model: %d.%d", caps.highestShaderModel >> 4, caps.highestShaderModel & 0xF);
 
-    // M2: what pt_debug.hlsl writes, and whether the Scene panel shows it instead of the raster image.
     // What the Scene panel shows: the raster image, the PT Debug view or the path tracer's running average.
     ImGui::Combo("Scene panel shows", &m_sceneView, g_sceneViews, IM_ARRAYSIZE(g_sceneViews));
 
-    ImGui::SeparatorText("PT Debug");
-    ImGui::Combo("View", &m_ptDebugView, g_ptDebugViews, IM_ARRAYSIZE(g_ptDebugViews));
-
-    // M3: samples in the running average, and starting it over by hand.
-    ImGui::SeparatorText("Path tracer");
-    if (!m_pathTracingEnabled)
-    {
-        ImGui::TextDisabled("Off: tick \"Enable Path Tracing\" above");
-    }
-    ImGui::Text("Samples per pixel: %u", m_ptSampleCount);
-    if (m_rtInstancesFound > g_maxRtInstances)
-    {
-        ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "Instances: %u / %u (%u left out of the TLAS)",
-            m_rtInstancesFound, g_maxRtInstances, m_rtInstancesFound - g_maxRtInstances);
-    }
-    else
-    {
-        ImGui::Text("Instances: %u / %u", m_rtInstancesFound, g_maxRtInstances);
-    }
-    ImGui::Text("Emissive lights: %u (%u triangles)", m_ptEmissiveLightCount, m_ptEmissiveTriangleCount);
+    // "PT Debug" view, "Path tracer" samples / instances / emissive lights (systems/path_tracer.cpp).
+    m_pathTracer.DrawPanel(m_rtScene);
     m_environment.DrawPanel(); // "Env importance map: … built N x"
     // SKY: "Physical sky", its bake counter, "Aerial perspective", "Distance scale" (systems/physical_sky.cpp).
     m_physicalSky.DrawPanel(m_environment);
@@ -1488,31 +917,10 @@ void Ocean::DrawPathTracingPanel()
     m_volumetricFog->DrawPanel();
     // M3 5d: the sun disk lines (systems/sun.cpp).
     m_sun.DrawSunDiskPanel();
-    if (ImGui::Button("Reset accumulation"))
-    {
-        m_ptResetRequested = true;
-    }
+    m_pathTracer.DrawResetButton(); // "Reset accumulation"
 
-    // M1 task 3: what the BLAS cache holds (stays useful when the visitor fills it in task 4).
-    const auto stats = m_blasCache.GetStats();
-    ImGui::SeparatorText("BLAS cache");
-    ImGui::Text("Entries %zu | retired %zu", stats.entries, stats.retired);
-    ImGui::Text("Builds %llu | hits %llu | freed %llu", stats.builds, stats.hits, stats.freed);
-    ImGui::Text("BLAS memory %.2f MB", stats.bytes / (1024.0 * 1024.0));
-
-    ImGui::SeparatorText("Instances");
-    ImGui::Text("Instances this frame: %zu", m_rtInstances.size());
-    ImGui::SeparatorText("TLAS");
-    if (m_tlas.result)
-    {
-        const auto address = m_tlas.result->GetD3D12Resource()->GetGPUVirtualAddress();
-        ImGui::Text("%u instances | result %llu B | VA %% 256 = %llu", m_tlas.numInstances,
-            m_tlas.result->GetD3D12ResourceDesc().Width, address % 256);
-    }
-    else
-    {
-        ImGui::Text("none this frame");
-    }
+    // "BLAS cache", "Instances", "TLAS" (systems/raytracing_scene.cpp).
+    m_rtScene.DrawPanel();
 }
 
 void Ocean::UnloadContent()
@@ -1542,6 +950,7 @@ void Ocean::UnloadContent()
     m_foamDetailTexture.reset();
     m_environment.Release();
     m_physicalSky.Release();
+    m_pathTracer.Release();
 
     m_editor.reset();
     m_viewportTexture.reset();

@@ -1,6 +1,6 @@
 // Shared by the path tracer shaders (pt_debug.hlsl, path_tracer.hlsl): the bindings both passes use (one root
-// signature, PtDebugRoot in ocean_scene.cpp), camera rays, the RayQuery trace, vertex fetch, the sky and random numbers.
-// Each shader declares its own u0 output. Saving this file hot reloads every shader that includes it.
+// signature, PtDebugRoot in systems/path_tracer.cpp), camera rays, the RayQuery trace, vertex fetch, the sky and
+// random numbers. Each shader declares its own u0 output. Saving this file hot reloads every shader that includes it.
 
 #ifndef PT_COMMON_HLSLI
 #define PT_COMMON_HLSLI
@@ -11,7 +11,7 @@
 RaytracingAccelerationStructure Scene : register(t0); // the TLAS from M1 (root SRV)
 
 // Per instance (index = InstanceID): its mesh's vertex and index buffer as raw bytes (fixed-size table until M8a's
-// bindless heap; unused slots are null views). Must match g_maxRtInstances in ocean_scene.cpp.
+// bindless heap; unused slots are null views). Must match g_maxRtInstances in systems/path_tracer.h.
 static const uint MaxRtInstances = 256;
 ByteAddressBuffer InstanceVertices[MaxRtInstances] : register(t0, space1);
 ByteAddressBuffer InstanceIndices[MaxRtInstances]  : register(t0, space2);
@@ -39,7 +39,7 @@ struct InstanceInfo
 StructuredBuffer<InstanceInfo> InstanceData : register(t2);
 
 // S0 1b: slot s of instance i = MaterialTextures[i * PtTextureSlots + s] (NonUniformResourceIndex; null view = 0).
-// sRGB textures read as linear. Same layout as g_ptTextureSlots in ocean_scene.cpp.
+// sRGB textures read as linear. Same layout as g_ptTextureSlots in systems/path_tracer.cpp.
 static const uint PtTextureSlots = 4;
 static const uint TextureSlotEmissive = 0;
 static const uint TextureSlotBaseColor = 1;         // M3 6c: rgb = base color (sRGB file, the view decodes it to linear)
@@ -52,13 +52,13 @@ SamplerState LinearWrapSampler : register(s1); // glTF's default: uvs outside 0�
 TextureCube<float4> Environment : register(t3);
 SamplerState LinearClampSampler : register(s0);
 
-// Same layout as PtDebugConstants in ocean_scene.cpp (192 bytes = 48 root DWORDs; the root signature has 64).
+// Same layout as PtDebugConstants in systems/path_tracer.cpp (192 bytes = 48 root DWORDs; the root signature has 64).
 cbuffer Constants : register(b0)
 {
     float4x4 InverseView;       // from view space to world space
     float4x4 InverseProjection; // from clip space to view space
     uint2    OutputSize;        // Scene panel size in pixels (= the output texture size)
-    uint     ViewMode;          // PT Debug: g_ptDebugViews in ocean_scene.cpp
+    uint     ViewMode;          // PT Debug: g_ptDebugViews in systems/path_tracer.cpp
     uint     FrameIndex;        // +1 every frame: seeds the random numbers
     uint     SampleCount;       // path tracer: samples already in the accumulation (0 right after a reset)
     uint     EmissiveLightCount; // M3 4a: entries in EmissiveLights (0 = no lights to sample)
@@ -71,7 +71,8 @@ cbuffer Constants : register(b0)
     float    CameraAltitude;    // SKY-4b: the camera's height in km while "Physical sky" is on; −1 = the HDR sky (no air: T = 1)
 };
 
-// M3 4a: every instance that gives off light (built on the CPU each frame, ocean_scene.cpp). NEE picks from this list.
+// M3 4a: every instance that gives off light (built on the CPU each frame, systems/path_tracer.cpp). NEE picks from
+// this list.
 struct EmissiveLight
 {
     uint  instanceID;    // index into InstanceData + the vertex/index tables
@@ -83,7 +84,7 @@ StructuredBuffer<EmissiveLight> EmissiveLights : register(t4);
 // The sky's importance map (env_importance.hlsl): 512² equirectangular, 10 mips, each texel = average of its 4 children.
 Texture2D<float> EnvImportance : register(t5);
 
-// M3 5d-3: the point lights (Light Parameters panel, Ocean::GetPtPointLights), enabled ones only. A point has no size:
+// M3 5d-3: the point lights (Light Parameters panel, PathTracer::GetPtPointLights), enabled ones only. A point has no size:
 // it sends I (W/sr) into every direction, so a surface at distance d that faces it gets E = I / d².
 struct PointLight
 {
@@ -124,7 +125,7 @@ struct HitInfo
 {
     bool   hit;            // false = the ray left the scene
     float  t;              // distance along ray.Direction (normalized, so in world units)
-    uint   instanceID;     // D3D12_RAYTRACING_INSTANCE_DESC::InstanceID = index in Ocean's m_rtInstanceTable (M1)
+    uint   instanceID;     // D3D12_RAYTRACING_INSTANCE_DESC::InstanceID = index in RaytracingScene's m_rtInstanceTable (M1)
     uint   primitiveIndex; // triangle index inside that instance's BLAS
     float2 barycentrics;   // (b1, b2) of the hit inside that triangle; b0 = 1 − b1 − b2
     float3x4 objectToWorld; // the instance's transform (from object space to world space), rows like the instance desc

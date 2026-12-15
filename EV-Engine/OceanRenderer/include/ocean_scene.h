@@ -6,11 +6,11 @@
 #include "core/window.h"
 #include "DX12/render_graph.h"
 #include "DX12/render_target.h"
-#include "raytracing/acceleration_structure.h"
-#include "raytracing/raytracing_scene_visitor.h"
 #include "systems/camera_controller.h"
 #include "systems/environment.h"
+#include "systems/path_tracer.h"
 #include "systems/physical_sky.h"
+#include "systems/raytracing_scene.h"
 #include "systems/sun.h"
 #include "ocean_presets.h"
 #include <complex>
@@ -100,13 +100,7 @@ protected:
 	void OnResize(ResizeEventArgs& e) override;
 
 private:
-	EV::BlasCache m_blasCache;              // M1 task 3: one BLAS per mesh
-	std::vector<D3D12_RAYTRACING_INSTANCE_DESC> m_rtInstances;     // per frame, input of the TLAS
-	std::vector<EV::RaytracingInstanceInfo>     m_rtInstanceTable; // InstanceID gives the mesh + material
-	uint32_t m_rtInstancesFound = 0; // meshes in the scene this frame, before the cap at g_maxRtInstances
-	EV::Tlas m_tlas;                                               // rebuilt every frame
-	EV::TlasBuild m_tlasBuild;                                     // recorded by the "Build TLAS" pass
-	std::vector<EV::BlasBuild> m_blasBuilds;                       // this frame's new BLASes, "Build BLASes" pass
+	EV::RaytracingScene m_rtScene; // BLAS cache, instances, TLAS (systems/raytracing_scene.h)
 
 	std::shared_ptr<EV::Scene> m_oceanPlane;
 
@@ -116,8 +110,6 @@ private:
 	bool m_showOceanParams = true;
 	bool m_showLightParams = true;
 	bool m_showPathTracingPanel = true;
-	// Not read yet (M2/M3). Must stay false when RenderCaps::SupportsPathTracing() is false.
-	bool m_pathTracingEnabled = false;
 	// RC-0, the 2D radiance cascades toy (GI track): its own "RC-0" panel and render-graph passes.
 	bool m_showRcToyPanel = true;
 	uint32_t m_guiFrameCount = 0; // first OnGUI calls (stops at 2): selects the "Path Tracing" tab once at startup
@@ -131,6 +123,7 @@ private:
 	EV::Sun m_sun; // the directional light, time of day, the sun disk (systems/sun.h)
 	EV::Environment m_environment; // skybox cube, image based lighting, importance map, Skybox pass (systems/environment.h)
 	EV::PhysicalSky m_physicalSky; // sky LUTs, raster sky, aerial perspective, panorama bake (systems/physical_sky.h)
+	EV::PathTracer m_pathTracer; // PT Debug + the path tracer, its point lights + accumulation (systems/path_tracer.h)
 
 	uint32_t m_width;
 	uint32_t m_height;
@@ -158,89 +151,11 @@ private:
 	std::shared_ptr<OceanCompute> m_fftPSO;
 	std::shared_ptr<OceanCompute> m_permutePSO;
 	std::shared_ptr<OceanCompute> m_mipChainPSO;   // ocean_mips.hlsl
-	std::shared_ptr<ComputePSO>   m_ptDebugPSO;    // M2: engine pt_debug.hlsl, compiled at runtime (no .cso)
-	int  m_ptDebugView = 1;                        // pt_debug.hlsl ViewMode (Path Tracing panel)
-	std::shared_ptr<EV::ShaderResourceView> m_ptNullBufferSrv; // fills unused instance slots in PT Debug's SRV tables
-	std::shared_ptr<EV::ShaderResourceView> m_ptNullTextureSrv; // S0 1b: fills MaterialTextures slots without a texture
 	int  m_sceneView = 0;                          // what Tonemap shows: SceneView in ocean_scene.cpp (raster / PT Debug / path tracer)
-
-	// M3 path tracer (path_tracer.hlsl): same root signature as PT Debug, its own output.
-	std::shared_ptr<ComputePSO>   m_pathTracerPSO;
-	std::shared_ptr<EV::Texture>  m_ptAccumulation;   // RGBA32F running average, Scene panel size, lives across frames
-	uint32_t m_ptSampleCount = 0;                     // samples in m_ptAccumulation; 0 = start over
-	uint32_t m_ptFrameIndex = 0;                      // +1 every frame (random seeds)
-	uint32_t m_ptEmissiveLightCount = 0;              // M3 4a: instances in the emissive light list (panel)
-	uint32_t m_ptEmissiveTriangleCount = 0;           // M3 4a: their triangles together (panel)
-	bool     m_ptResetRequested = true;               // set by resize / the Reset button; read once per frame
-
-	// M3 5d: the 8 floats of the shader's Sun* constants (direction, cos θ_max, radiance from m_sun.GetState(),
-	// SKY-4b camera altitude).
-	void GetPtSunConstants(float sun[8]) const;
-
-	// M3 5d-3: the path tracer's point lights (Light Parameters panel; the raster's m_pointLights are separate). Delta
-	// lights: zero size, so only NEE finds them; a bounce ray or the camera never hits one.
-	struct PtPointLightSettings
-	{
-		bool              enabled = true;
-		DirectX::XMFLOAT3 position = { -0.15f, 5.0f, -12.9f }; // the middle of cornellBox.evscene's box
-		DirectX::XMFLOAT3 color = { 1.0f, 1.0f, 1.0f };
-		float             intensity = 1.0f; // I in W/sr per unit of color (≈ the ceiling lamp's power at 0.76)
-	};
-	std::vector<PtPointLightSettings> m_ptPointLights;
-	// StructuredBuffer<PointLight> in pt_common.hlsli, one per ENABLED light (32 bytes).
-	struct PtPointLight
-	{
-		DirectX::XMFLOAT3 position;  // world space
-		float             padding0;
-		DirectX::XMFLOAT3 intensity; // I = color × intensity (W/sr): irradiance at distance d facing it = I / d²
-		float             padding1;
-	};
-	std::vector<PtPointLight> GetPtPointLights() const;
 
 	// FOG-1a: volumetric fog (fog.h). Its settings, textures and passes live in the class.
 	std::shared_ptr<VolumetricFog> m_volumetricFog;
 
-	// Everything the path tracer's image depends on, as of the last frame (M3 step 2b). A difference = start over.
-	// S0 1a: the material values the path tracer reads, per instance, so an edit in the Material panel resets the
-	// accumulation. Every byte is a named field (no hidden padding), so memcmp is safe; step 6 adds its fields here.
-	struct PtMaterialKey
-	{
-		DirectX::XMFLOAT4 baseColor = {};
-		DirectX::XMFLOAT4 emissive = {};
-		float emissiveStrength = 0.0f;
-		uint32_t doubleSided = 0;
-		uint32_t hasEmissiveTexture = 0;
-		float metallic = 0.0f;  // M3 6a
-		float roughness = 0.0f; // M3 6a
-		uint32_t hasDiffuseTexture = 0;           // M3 6c
-		uint32_t hasMetallicRoughnessTexture = 0; // M3 6c
-		uint32_t hasNormalTexture = 0;            // M3 6c
-		float transmission = 0.0f;                // M3 6d
-		float indexOfRefraction = 0.0f;           // M3 6d
-		DirectX::XMFLOAT3 attenuationColor = {};  // M3 6e
-		float attenuationDistance = 0.0f;         // M3 6e
-	};
-	static_assert(sizeof(PtMaterialKey) == 88, "PtMaterialKey must have no hidden padding (memcmp)");
-
-	struct PtSceneSnapshot
-	{
-		DirectX::XMMATRIX view = DirectX::XMMatrixIdentity();
-		DirectX::XMMATRIX projection = DirectX::XMMatrixIdentity();
-		std::vector<D3D12_RAYTRACING_INSTANCE_DESC> instances; // transforms + BLAS addresses of every instance
-		const void* environment = nullptr;                    // the skybox SRV object (SetEnvironment replaces it)
-		uint64_t shaderReloadCount = 0;                       // ShaderLibrary: +1 per recompile (path_tracer, pt_common)
-		float sun[8] = {};                                    // M3 5d: GetPtSunConstants
-		std::vector<PtPointLight> pointLights;                // M3 5d-3: GetPtPointLights
-		std::vector<PtMaterialKey> materials;                 // S0 1a: per m_rtInstanceTable entry
-	};
-	PtSceneSnapshot m_ptLastSnapshot;
-
-	// True when something the path tracer sees changed since the last call (and remembers the new state).
-	bool PathTracerSceneChanged();
-
-	// Binds everything "PT Debug" and "Path Tracer" share (one root signature); output = the pass's u0.
-	void BindPathTracingResources(EV::CommandList& commandList, const std::shared_ptr<EV::Texture>& output,
-		const std::shared_ptr<EV::Texture>& depth, uint32_t sampleCount);
 	std::shared_ptr<Buffer> m_mipChainCounters;    // one uint per cascade
 
 	// Ocean

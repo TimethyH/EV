@@ -204,7 +204,13 @@
     <ClCompile Include="source\systems\environment.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="source\systems\path_tracer.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="source\systems\physical_sky.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="source\systems\raytracing_scene.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="source\systems\sun.cpp">
@@ -446,7 +452,13 @@
     <ClInclude Include="header\systems\environment.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="header\systems\path_tracer.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="header\systems\physical_sky.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="header\systems\raytracing_scene.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="header\systems\sun.h">

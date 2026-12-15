@@ -30,7 +30,9 @@
     <ClCompile Include="source\core\camera.cpp" />
     <ClCompile Include="source\systems\camera_controller.cpp" />
     <ClCompile Include="source\systems\environment.cpp" />
+    <ClCompile Include="source\systems\path_tracer.cpp" />
     <ClCompile Include="source\systems\physical_sky.cpp" />
+    <ClCompile Include="source\systems\raytracing_scene.cpp" />
     <ClCompile Include="source\systems\sun.cpp" />
     <ClCompile Include="source\systems\sun_position.cpp" />
     <ClCompile Include="source\core\clock.cpp" />
@@ -99,7 +101,9 @@
     <ClInclude Include="header\DX12\convolution_pso.h" />
     <ClInclude Include="header\systems\camera_controller.h" />
     <ClInclude Include="header\systems\environment.h" />
+    <ClInclude Include="header\systems\path_tracer.h" />
     <ClInclude Include="header\systems\physical_sky.h" />
+    <ClInclude Include="header\systems\raytracing_scene.h" />
     <ClInclude Include="header\systems\sun.h" />
     <ClInclude Include="header\systems\sun_position.h" />
     <ClInclude Include="header\resources\buffer.h" />
