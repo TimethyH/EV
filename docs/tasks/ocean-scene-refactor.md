@@ -76,8 +76,8 @@ Render Graph window, same panel contents (until step 10's panel split, which the
 | Layer | Project / folder | What's in it | Depends on |
 |---|---|---|---|
 | **1 · Engine core** | `EV-Engine` (as now: `core/`, `DX12/`, `resources/`, `editor/`, `raytracing/`, `UI/`, `utility/`) | device, queues, render graph, textures, loaders, editor, BLAS cache + TLAS, `EffectPSO`, `SkyboxPSO`, `SDRPSO` | nothing above it |
-| **2 · Rendering systems** | `EV-Engine`, new folders `header/systems/` + `source/systems/`, shaders in `EV-Engine/shaders/` (`sky/`, `raytracing/` already there; new `ibl/`, `raster/`, `post/`, `fog/`) | `CameraController`, `Sun` (+ the time-of-day math), `Environment`, `PhysicalSky`, `RaytracingScene`, `PathTracer`, `VolumetricFog`, `Tonemap`, and the shared pieces: `FrameContext`, `ComputePipeline` (today's `OceanCompute`), `ConvolutionCompute`, small helpers (§10) | layer 1 only |
-| **3 · App** | `OceanRenderer` (or a new project next to it) | `OceanRendererApp` (the `Game`: window, swap chain, editor, its own frame recipe), `OceanSimulation` + `OceanPSO` + the spectrum + `OceanPresets`, `RcToy` | layers 1 + 2 |
+| **2 · Rendering systems** | `EV-Engine`, new folders `header/systems/` + `source/systems/`, shaders in `EV-Engine/shaders/` (`sky/`, `raytracing/` already there; new `ibl/`, `raster/`, `post/`, `fog/`) | `CameraController`, `Sun` (+ the time-of-day math), `Environment`, `PhysicalSky`, `RaytracingScene`, `PathTracer`, `VolumetricFog`, `Tonemap`, and the shared pieces: `FrameContext`, `ComputePSO` (today's `OceanCompute`), `ConvolutionCompute`, small helpers (§10) | layer 1 only |
+| **3 · App** | `OceanRenderer` (or a new project next to it) | `OceanApp` (the `Game`: window, swap chain, editor, its own frame recipe), `OceanSimulation` + `OceanPSO` + the spectrum + `OceanPresets`, `RcToy` | layers 1 + 2 |
 
 **Why layer 2 lives inside the EV-Engine library** and not in a new library: the engine already holds the sky and
 path tracer shaders and the `raytracing/` code; a second static library would add a project, include paths and a
@@ -118,8 +118,8 @@ what really repeats.
 | `VolumetricFog` (`systems/fog.*`, the developer's) | `m_fog*` settings + the Fog panel lines (Claude's, uncommitted), `g_fogFroxelGridSize` (the developer's) | `AddPasses(rg, frame, sky)` | Fog |
 | `Tonemap` (`systems/tonemap.*`) | `m_sdrPSO`, the Tonemap pass, `m_viewportTexture` stays the App's | `AddPass(rg, shown, target)` | none |
 | *(app)* `OceanSimulation` (`ocean_simulation.*` + `ocean_spectrum.cpp`) | cascades, H0, JONSWAP, ocean PSOs, foam, `m_jonswapParams`, the plane mesh + the built-in "Ocean" object, the ocean passes, Ocean Parameters panel | `Update(dt)`; `AddSimulationPasses(rg)`; `AddSurfacePass(rg, frame, env)` | Ocean Parameters |
-| *(app)* `OceanPresets` (`ocean_presets.*`) | `OceanPreset`, the built-ins, JSON IO, the presets block | none (`OceanRendererApp::ApplyPreset` hands each part to OceanSimulation / Environment / Sun) | inside Ocean Parameters |
-| *(app)* `OceanRendererApp` (`ocean_renderer_app.*`, today's `ocean_scene.*`) | window, swap chain, GUI, editor, render graph, the camera, viewport, `OnUpdate` / `OnRender` / `OnGUI` / `DrawMenu`, the Objects pass, the frame recipe | the frame recipe (§8) | menu, Scene view combo |
+| *(app)* `OceanPresets` (`ocean_presets.*`) | `OceanPreset`, the built-ins, JSON IO, the presets block | none (`OceanApp::ApplyPreset` hands each part to OceanSimulation / Environment / Sun) | inside Ocean Parameters |
+| *(app)* `OceanApp` (`ocean_app.*`, today's `ocean_scene.*`) | window, swap chain, GUI, editor, render graph, the camera, viewport, `OnUpdate` / `OnRender` / `OnGUI` / `DrawMenu`, the Objects pass, the frame recipe | the frame recipe (§8) | menu, Scene view combo |
 
 ## 7. Close to the origin (how the code is moved, rule 2)
 
@@ -142,7 +142,7 @@ what really repeats.
 ## 8. Frame context + the frame recipe
 
 ```cpp
-// What every system's Add…Passes gets this frame (filled by OceanRendererApp::RecordRenderGraph).
+// What every system's Add…Passes gets this frame (filled by OceanApp::RecordRenderGraph).
 struct FrameContext
 {
     const EV::Camera& camera;
@@ -159,7 +159,7 @@ struct SkyFrame { EV::RGTexture transmittance, multiScattering, skyView, aerialV
 Environment changes reach the raster PSOs through ONE callback the App sets (`Environment::SetChangedCallback`), so
 `Environment` never knows `EffectPSO` / `OceanPSO`.
 
-`OceanRendererApp::RecordRenderGraph` (~60 lines), in today's declaration order, so the Render Graph window shows
+`OceanApp::RecordRenderGraph` (~60 lines), in today's declaration order, so the Render Graph window shows
 the same passes in the same order:
 
 ```text
@@ -246,9 +246,17 @@ VS-built SM 6.0 `.cso`, which can change code generation; (2) a moved function t
 - Start-up time is expected to DROP at step 0 (the chess set and boat no longer load) and may rise slightly at step 1
   (shaders compiled at start-up instead of at build time); both recorded.
 
-| Step | Ocean ms | Atrium ms | Cornell 2026 PT ms | Start-up s | Notes |
-|---|---|---|---|---|---|
-| before | | | | | |
+**How it is measured (Claude, 2026-12-15):** Release, default window layout (viewport 1843 × 1065), the scene opened
+with `--scene`, **Default preset applied** (fixed sun 280 / 5 / 341, "Sun from time of day" off), Render Graph tab
+open, 10 s warm-up, then 6 readings 2 s apart of the Stats "Frame" line + the Render Graph "GPU" total; the pass
+list with the panel dragged up. Frame time is the gate (readings stay within ±2 %); the GPU total moves ±8 % with
+the laptop's clock, so it's only a hint. Start-up = launch to window (± 1 s between runs). Screenshots:
+`C:\Projects\DX12\Resources\Screenshots\Refactor\<step>\` (outside the repo). Scripts: Claude's scratchpad
+`measure.ps1` / `sample.ps1` / `evcap.ps1`.
+
+| Step | Ocean ms (GPU) | Atrium ms (GPU) | Cornell 2026 PT ms (GPU) | Start-up s | Passes (ocean / atrium / Cornell) | Notes |
+|---|---|---|---|---|---|---|
+| before (08ade08) | 3.04 (2.1–2.6) | 2.81 (1.1–1.2) | 7.31 (6.8–8.0) | 5–7.5 | 35 / 8 / 9 (1 skipped) | |
 
 Before step 0 also screenshot the Render Graph window's pass list, the default scene, `check_cornell_2026` (PT) and
 each panel. Every step compares against these.
@@ -264,7 +272,7 @@ each panel. Every step compares against these.
 | 6 | `PhysicalSky` | sky passes in the Render Graph window, sun drag rebakes, aerial perspective |
 | 7 | `RaytracingScene` + `PathTracer` | PT check scenes: UseNee A/B + white furnace as before; PT Debug views |
 | 8 | `OceanSimulation` + `ocean_spectrum.cpp` (app) | presets look the same; spectrum regenerates; no ocean placed = no ocean passes |
-| 9 | `OceanRendererApp` + `FrameContext` + the frame recipe; `ocean_scene.*` renamed | Render Graph pass list identical to the "before" screenshot |
+| 9 | `OceanApp` + `FrameContext` + the frame recipe; `ocean_scene.*` renamed | Render Graph pass list identical to the "before" screenshot |
 | 10 | Panels: split "Path Tracing" into Path Tracing / Sky / Fog (+ Sun into Light) **after the developer approves** | docking: new panels at `DockSlot::Right`; `imgui.ini` never committed |
 | 11 | Contract check (§5) per system; formatting pass (§10); docs: EV `CLAUDE.md` code map, `knowledge.md` §2.1 hook points, build log, Appendix A complete | grep: no system includes an OceanRenderer header |
 | 12 | The Patroni board (§12) | the developer can find every old function from the board |
@@ -288,18 +296,31 @@ HERE" under the practice board, with:
 
 ## 13. Questions for the developer before step 0
 
-1. The app class's name: `OceanRendererApp` (my pick), or another?
+1. The app class's name: `OceanApp` (my pick), or another?
 2. Indentation for the new files: 4 spaces (most of today's `.cpp`) or tabs (the header)?
 3. Delete `InitPhillipsSpectrum` and the raster test point light, or keep them?
 4. Panel split (step 10): Path Tracing / Sky / Fog / Light, OK?
 5. Rename `OceanCompute` to `ComputePipeline` when it moves into the engine (step 1), or keep the name?
 6. Do you want one step yourself, in the FOG plumbing style (e.g. step 4 `Sun` or step 9's frame recipe)?
+7. Root-parameter enums: today's `namespace SkyViewRoot { enum { … }; }` or nested in the class like `OceanCompute::RootParameters`?
+
+**Answers (developer, 2026-12-15, laptop):**
+1. **`OceanApp`** (files `ocean_app.h/.cpp`).
+2. **Tabs, size 4** for the new files, written into `.editorconfig` (the developer's own typing: `fog.h`, `main.cpp`, the headers).
+3. **Delete both** `InitPhillipsSpectrum` and the raster test point light (step 0).
+4. **Split the panels** into Path Tracing / Sky / Fog / Light (step 10).
+5. **`ComputePSO`** (matches `EffectPSO` / `SkyboxPSO` / `SDRPSO`), files `compute_pso.h/.cpp` in the engine.
+6. **The developer writes step 9** (`OceanApp` + `FrameContext` + the frame recipe), guided one step per chat
+   message like the FOG plumbing. Claude prepares the systems' `Add…Passes` so step 9 is only the wiring.
+7. **Nested in the class:** each system declares its Root enums in its header's private part
+   (`class PhysicalSky { enum SkyViewRoot { … }; }`), like the developer's `OceanCompute::RootParameters`. The
+   namespaces were only there to keep bare names apart in one big file. The enum's name and values stay.
 
 ## Appendix A: where did it go (planned; filled in per step)
 
 | Today (`ocean_scene.*`) | After |
 |---|---|
-| `Ocean` (class), `LoadContent`, `OnUpdate`, `OnRender`, `OnGUI`, `DrawMenu`, `ResizeViewport`, input handlers | `OceanRendererApp` (`ocean_renderer_app.*`) |
+| `Ocean` (class), `LoadContent`, `OnUpdate`, `OnRender`, `OnGUI`, `DrawMenu`, `ResizeViewport`, input handlers | `OceanApp` (`ocean_app.*`) |
 | WASD / pitch / yaw / speed, camera part of `OnUpdate`, `m_pAlignedCameraData` | `CameraController` |
 | `UpdateSunFromTimeOfDay`, `GetPtSunConstants`, time-of-day members, `m_ptSun*`, `DrawLightParameters` (sun + time) | `Sun` (`SunState`) |
 | `CreateBRDFLUT`, `UpdateImageBasedLighting`, `SetEnvironment`, `BuildEnvironment`, `StartEnvironmentBuild`, `ApplyEnvironment`, `EnvironmentMaps`, Env Importance pass, Skybox pass | `Environment` |
