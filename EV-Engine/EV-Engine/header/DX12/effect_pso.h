@@ -97,7 +97,7 @@ namespace EV
             NumRootParameters
         };
 
-        EffectPSO(EV::Camera& cam, const std::wstring& vertexpath, const std::wstring& pixelPath);
+        EffectPSO(EV::Camera& cam, std::shared_ptr<Shader> vertexShader, std::shared_ptr<Shader> pixelShader);
         virtual ~EffectPSO() override;
 
         const std::vector<PointLight>& GetPointLights() const

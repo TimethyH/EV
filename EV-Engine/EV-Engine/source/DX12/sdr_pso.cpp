@@ -62,10 +62,10 @@ TonemapParameters g_TonemapParameters;
 
 using namespace EV;
 
-EV::SDRPSO::SDRPSO(const std::wstring& vertexPath, const std::wstring& pixelPath)
+EV::SDRPSO::SDRPSO(std::shared_ptr<Shader> vertexShader, std::shared_ptr<Shader> pixelShader)
 {
     auto& app = Application::Get();
-    LoadShaders(vertexPath, pixelPath);
+    SetShaders(std::move(vertexShader), std::move(pixelShader));
 
     CD3DX12_DESCRIPTOR_RANGE1 descriptorRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0);
 

@@ -20,13 +20,13 @@
 using namespace Microsoft::WRL;
 using namespace EV;
 
-EffectPSO::EffectPSO(EV::Camera& cam, const std::wstring& vertexpath, const std::wstring& pixelPath)
+EffectPSO::EffectPSO(EV::Camera& cam, std::shared_ptr<Shader> vertexShader, std::shared_ptr<Shader> pixelShader)
 	: m_pPreviousCommandList(nullptr)
 	, m_camera(cam)
 {
     m_pAlignedMVP = (MVP*)_aligned_malloc(sizeof(MVP), 16);
 
-    LoadShaders(vertexpath, pixelPath);
+    SetShaders(std::move(vertexShader), std::move(pixelShader));
 
     // Create a root signature.
     // Allow input layout and deny unnecessary access to certain pipeline stages.

@@ -35,6 +35,8 @@ namespace EV
          * They are recompiled when their source is saved; UpdatePipelineState then creates the pipeline state again.
          */
         void LoadShaders(const std::wstring& vertexPath, const std::wstring& pixelPath);
+        // The same for shaders that are already loaded, e.g. ShaderLibrary::LoadSource (engine shaders, refactor step 1).
+        void SetShaders(std::shared_ptr<Shader> vertexShader, std::shared_ptr<Shader> pixelShader);
 
         // Create m_pipelineStateObject from the current bytecode of m_vertexShader and m_pixelShader.
         virtual void CreatePipelineState() = 0;

@@ -5,3 +5,10 @@ root = true
 
 [*]
 end_of_line = crlf
+
+# The rendering systems split out of ocean_scene.cpp (docs/tasks/ocean-scene-refactor.md): tabs, size 4 (the
+# developer's choice, 2026-12-15). Older files keep their own indentation until they're touched for another reason.
+[EV-Engine/EV-Engine/{header,source}/systems/**]
+indent_style = tab
+indent_size = 4
+tab_width = 4

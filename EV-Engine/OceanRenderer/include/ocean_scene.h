@@ -17,7 +17,6 @@
 #define CAMERA_FAR_PLANE 3000.0f  // metres: past the ocean's corners (724 m) + room to fly
 #define OCEAN_DEPTH 20.0f
 
-class ConvolutionCompute;
 class OceanCompute;
 class RcToy;
 class VolumetricFog;
@@ -47,6 +46,8 @@ namespace EV
 	class Texture;
 	class Shader;
 	class PipelineShaders;
+	class ComputePSO;
+	class ConvolutionCompute;
 }
 
 namespace EV
@@ -249,14 +250,14 @@ private:
 	std::shared_ptr<OceanCompute> m_fftPSO;
 	std::shared_ptr<OceanCompute> m_permutePSO;
 	std::shared_ptr<OceanCompute> m_mipChainPSO;   // ocean_mips.hlsl
-	std::shared_ptr<OceanCompute> m_ptDebugPSO;    // M2: engine pt_debug.hlsl, compiled at runtime (no .cso)
+	std::shared_ptr<ComputePSO>   m_ptDebugPSO;    // M2: engine pt_debug.hlsl, compiled at runtime (no .cso)
 	int  m_ptDebugView = 1;                        // pt_debug.hlsl ViewMode (Path Tracing panel)
 	std::shared_ptr<EV::ShaderResourceView> m_ptNullBufferSrv; // fills unused instance slots in PT Debug's SRV tables
 	std::shared_ptr<EV::ShaderResourceView> m_ptNullTextureSrv; // S0 1b: fills MaterialTextures slots without a texture
 	int  m_sceneView = 0;                          // what Tonemap shows: SceneView in ocean_scene.cpp (raster / PT Debug / path tracer)
 
 	// M3 path tracer (path_tracer.hlsl): same root signature as PT Debug, its own output.
-	std::shared_ptr<OceanCompute> m_pathTracerPSO;
+	std::shared_ptr<ComputePSO>   m_pathTracerPSO;
 	std::shared_ptr<EV::Texture>  m_ptAccumulation;   // RGBA32F running average, Scene panel size, lives across frames
 	uint32_t m_ptSampleCount = 0;                     // samples in m_ptAccumulation; 0 = start over
 	uint32_t m_ptFrameIndex = 0;                      // +1 every frame (random seeds)
@@ -292,8 +293,8 @@ private:
 	std::vector<PtPointLight> GetPtPointLights() const;
 
 	// The sky's importance map (t5 EnvImportance), built by the "Env Importance" pass from the skybox cubemap.
-	std::shared_ptr<OceanCompute> m_envImportancePSO;      // env_importance.hlsl: mip 0
-	std::shared_ptr<OceanCompute> m_envImportanceMipsPSO;  // env_importance_mips.hlsl: the other mips
+	std::shared_ptr<ComputePSO>   m_envImportancePSO;      // env_importance.hlsl: mip 0
+	std::shared_ptr<ComputePSO>   m_envImportanceMipsPSO;  // env_importance_mips.hlsl: the other mips
 	std::shared_ptr<EV::Shader>   m_envImportanceShader;   // its reload serial triggers a rebuild
 	std::shared_ptr<EV::Texture>  m_envImportance;         // 512 × 512 R32_FLOAT, 10 mips
 	bool     m_envImportanceDirty = true;                  // set by SetEnvironment
@@ -301,21 +302,21 @@ private:
 	uint32_t m_envImportanceBuilds = 0;                    // panel counter
 
 	// SKY milestone (Hillaire 2020): the sky's lookup tables. Shaders in EV-Engine/shaders/sky, compiled at runtime.
-	std::shared_ptr<OceanCompute> m_skyTransmittancePSO;    // sky_transmittance.hlsl
+	std::shared_ptr<ComputePSO>   m_skyTransmittancePSO;    // sky_transmittance.hlsl
 	std::shared_ptr<EV::Shader>   m_skyTransmittanceShader; // its reload serial triggers a rebuild
 	std::shared_ptr<EV::Texture>  m_skyTransmittanceLut;    // SKY-1: 256 × 64 RGBA32F, x = view zenith cos, y = height
 	bool     m_skyTransmittanceDirty = true;                // first frame
 	uint64_t m_skyTransmittanceShaderSerial = 0;            // reload serial at the last build
-	std::shared_ptr<OceanCompute> m_skyMultiScatPSO;        // sky_multiscattering.hlsl
+	std::shared_ptr<ComputePSO>   m_skyMultiScatPSO;        // sky_multiscattering.hlsl
 	std::shared_ptr<EV::Shader>   m_skyMultiScatShader;
 	std::shared_ptr<EV::Texture>  m_skyMultiScatLut;        // SKY-2: 32 × 32 RGBA32F, x = cos sun zenith, y = height
 	bool     m_skyMultiScatDirty = true;                    // first frame, or the transmittance LUT was rebuilt
 	uint64_t m_skyMultiScatShaderSerial = 0;
-	std::shared_ptr<OceanCompute> m_skyViewPSO;             // sky_view.hlsl (SKY-3), run every frame
+	std::shared_ptr<ComputePSO>   m_skyViewPSO;             // sky_view.hlsl (SKY-3), run every frame
 	std::shared_ptr<EV::Shader>   m_skyViewShader;
 	std::shared_ptr<EV::Texture>  m_skyViewLut;             // SKY-3: 192 × 108 RGBA32F, x = azimuth from the sun, y = view zenith
 	// SKY-4: the physical sky baked into a panorama (sky_panorama.hlsl), then BuildEnvironment like an HDR file.
-	std::shared_ptr<OceanCompute> m_skyPanoramaPSO;
+	std::shared_ptr<ComputePSO>   m_skyPanoramaPSO;
 	std::shared_ptr<EV::Shader>   m_skyPanoramaShader;
 	std::shared_ptr<EV::Texture>  m_skyPanorama;            // 2048 × 1024 RGBA16F, full mip chain, equirectangular
 	std::shared_ptr<EV::Texture>  m_hdrPanorama;            // the last HDR file, back when "Physical sky" is unticked
@@ -353,7 +354,7 @@ private:
 	void CreateSkyRasterPipelineState();
 	// SKY-5: aerial perspective. A 32³ froxel volume in front of the camera (sky_aerial_perspective.hlsl, every frame),
 	// put on top of the raster image by a full-screen pass (sky_raster_vs.hlsl + sky_aerial_apply.hlsl, hot reload).
-	std::shared_ptr<OceanCompute>            m_skyAerialPerspectivePSO;
+	std::shared_ptr<ComputePSO>              m_skyAerialPerspectivePSO;
 	std::shared_ptr<EV::Shader>              m_skyAerialPerspectiveShader;
 	std::shared_ptr<EV::Texture>             m_skyAerialPerspective;     // 32 × 32 × 32 RGBA16F: rgb = haze, a = 1 − mean T
 	std::shared_ptr<EV::Shader>              m_skyAerialApplyPS;

@@ -2,6 +2,7 @@
 
 #include "DX12/shader_library.h"
 
+#include <algorithm>
 #include <fstream>
 #include <stdexcept>
 
@@ -31,18 +32,34 @@ ShaderLibrary::ShaderLibrary()
     m_moduleDirectory = executable.parent_path();
 
     // Executables are built into <solution>/x64/Debug, the shaders are in <solution>/<project>/shaders. The engine's
-    // runtime-only shaders are in <solution>/EV-Engine/shaders/raytracing (path tracer, M2) and .../sky (SKY milestone).
+    // runtime-only shaders are in the subfolders of <solution>/EV-Engine/shaders: raytracing (path tracer, M2), sky
+    // (SKY milestone), ibl / raster / post (moved out of OceanRenderer in refactor step 1), ... The app's own folder
+    // comes first, so an app can replace an engine shader with one of the same name.
     std::filesystem::path directory = m_moduleDirectory;
     for (int depth = 0; depth <= g_sourceSearchDepth && !directory.empty(); ++depth)
     {
-        for (const auto& candidate : { directory / executable.stem() / L"shaders", directory / L"shaders",
-                 directory / L"EV-Engine" / L"shaders" / L"raytracing", directory / L"EV-Engine" / L"shaders" / L"sky" })
+        for (const auto& candidate : { directory / executable.stem() / L"shaders", directory / L"shaders" })
         {
             std::error_code error;
             if (std::filesystem::is_directory(candidate, error))
             {
                 m_defaultSourceDirectories.push_back(candidate);
             }
+        }
+        std::error_code error;
+        const std::filesystem::path engineShaders = directory / L"EV-Engine" / L"shaders";
+        if (std::filesystem::is_directory(engineShaders, error))
+        {
+            std::vector<std::filesystem::path> subfolders;
+            for (const auto& entry : std::filesystem::directory_iterator(engineShaders, error))
+            {
+                if (entry.is_directory(error))
+                {
+                    subfolders.push_back(entry.path());
+                }
+            }
+            std::sort(subfolders.begin(), subfolders.end()); // same search order on every PC
+            m_defaultSourceDirectories.insert(m_defaultSourceDirectories.end(), subfolders.begin(), subfolders.end());
         }
         if (directory == directory.parent_path())
         {

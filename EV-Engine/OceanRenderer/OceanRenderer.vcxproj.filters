@@ -18,13 +18,10 @@
     <ClInclude Include="include\ocean_scene.h">
       <Filter>Header Files</Filter>
     </ClInclude>
-    <ClInclude Include="include\compute_pso.h">
+    <ClInclude Include="include\ocean_compute.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="include\ocean_pso.h">
-      <Filter>Header Files</Filter>
-    </ClInclude>
-    <ClInclude Include="include\convolution_pso.h">
       <Filter>Header Files</Filter>
     </ClInclude>
     <ClInclude Include="include\fog.h">
@@ -41,13 +38,10 @@
     <ClCompile Include="source\ocean_scene.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="source\compute_pso.cpp">
+    <ClCompile Include="source\ocean_compute.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="source\ocean_pso.cpp">
-      <Filter>Source Files</Filter>
-    </ClCompile>
-    <ClCompile Include="source\convolution_pso.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="source\fog.cpp">
@@ -69,16 +63,6 @@
     <FxCompile Include="shaders\rc_cascade.hlsl" />
     <FxCompile Include="shaders\rc_fluence.hlsl" />
     <FxCompile Include="shaders\rc_view.hlsl" />
-    <FxCompile Include="shaders\HDR_to_SDR_PS.hlsl" />
-    <FxCompile Include="shaders\HDR_to_SDR_VS.hlsl" />
-    <FxCompile Include="shaders\pano_to_cubemap_CS.hlsl" />
-    <FxCompile Include="shaders\skybox_PS.hlsl" />
-    <FxCompile Include="shaders\skybox_VS.hlsl" />
-    <FxCompile Include="shaders\pixel.hlsl" />
-    <FxCompile Include="shaders\vertex.hlsl" />
-    <FxCompile Include="shaders\ibl_convolution.hlsl" />
-    <FxCompile Include="shaders\ibl_specular.hlsl" />
-    <FxCompile Include="shaders\brdf_lut.hlsl" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="..\EV-Engine\resources\app_icon.rc">

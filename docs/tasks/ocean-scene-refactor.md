@@ -76,7 +76,7 @@ Render Graph window, same panel contents (until step 10's panel split, which the
 | Layer | Project / folder | What's in it | Depends on |
 |---|---|---|---|
 | **1 · Engine core** | `EV-Engine` (as now: `core/`, `DX12/`, `resources/`, `editor/`, `raytracing/`, `UI/`, `utility/`) | device, queues, render graph, textures, loaders, editor, BLAS cache + TLAS, `EffectPSO`, `SkyboxPSO`, `SDRPSO` | nothing above it |
-| **2 · Rendering systems** | `EV-Engine`, new folders `header/systems/` + `source/systems/`, shaders in `EV-Engine/shaders/` (`sky/`, `raytracing/` already there; new `ibl/`, `raster/`, `post/`, `fog/`) | `CameraController`, `Sun` (+ the time-of-day math), `Environment`, `PhysicalSky`, `RaytracingScene`, `PathTracer`, `VolumetricFog`, `Tonemap`, and the shared pieces: `FrameContext`, `ComputePSO` (today's `OceanCompute`), `ConvolutionCompute`, small helpers (§10) | layer 1 only |
+| **2 · Rendering systems** | `EV-Engine`, new folders `header/systems/` + `source/systems/`, shaders in `EV-Engine/shaders/` (`sky/`, `raytracing/` already there; new `ibl/`, `raster/`, `post/`, `fog/`) | `CameraController`, `Sun` (+ the time-of-day math), `Environment`, `PhysicalSky`, `RaytracingScene`, `PathTracer`, `VolumetricFog`, `Tonemap`, and the shared pieces: `FrameContext`, small helpers (§10). (`ComputePSO` = the generic part of `OceanCompute`, and `ConvolutionCompute` went to layer 1, `DX12/`, next to the other PSO classes: step 1) | layer 1 only |
 | **3 · App** | `OceanRenderer` (or a new project next to it) | `OceanApp` (the `Game`: window, swap chain, editor, its own frame recipe), `OceanSimulation` + `OceanPSO` + the spectrum + `OceanPresets`, `RcToy` | layers 1 + 2 |
 
 **Why layer 2 lives inside the EV-Engine library** and not in a new library: the engine already holds the sky and
@@ -227,7 +227,8 @@ rg.Execute(commandList)
 **Branch + commits (developer, 2026-12-15):** the refactor runs on its own branch `refactor/systems`, made from
 `path-tracing`, so `path-tracing` stays safe. **One commit per step** (step 0, 1, 2 … each its own commit, message
 `Refactor step N: <what moved>` + what was checked, no co-author line), so the developer can review the process
-commit by commit. Push the branch after each step (never `path-tracing`, never `imgui.ini`). Before branching, ask
+commit by commit. **Commits stay local: Claude never pushes** (developer, 2026-12-15, after step 0 was pushed); the
+developer reviews the commits and pushes. Never `imgui.ini`. Before branching, ask
 what happens to `path-tracing`'s uncommitted work (this plan + the FOG docs: commit them on `path-tracing` first;
 the FOG-1a WIP bits `g_fogFroxelGridSize` + the Fog panel lines: commit, or carry them over as they are). Merging
 back into `path-tracing` only when the developer asks.
@@ -262,6 +263,7 @@ settles in the warm state after ~20 s; a run that looks off gets 2 more runs and
 |---|---|---|---|---|---|---|
 | before (08ade08) | 3.04 (2.1–2.6) | 2.81 (1.1–1.2) | 7.31 (6.8–8.0) | 5–7.5 | 35 / 8 / 9 (1 skipped) | |
 | 0 | 3.08 steady (runs 2.61 / 2.64→3.03 / 3.08; per-pass GPU = before) | 2.79 (1.2) | 7.21 (6.8–7.0) | 1.4–1.8 | same, same order | chess + boat no longer loaded (live textures 79 → 46); the atrium's cyan glow on the plinth was the deleted test light at (0, 1, 0); Debug silent (ocean 30 s, atrium 45 s) |
+| 1 | 2.56 (fast state; GPU 1.6–1.9) | 2.76–3.06 (1.2–1.3) | 7.30 median of 3 runs (7.26 / 7.30 / 7.08–7.67) | 1.7–1.9 | same, same order; Objects 0.404 (0.428), Tonemap 0.011 / 0.019 (same), Physical Sky 0.017 (0.018) | atrium picture = step 0 bit for bit (max diff 0 over 1.86 M pixels): the SM 6.6 runtime compile changes nothing visible; hot reload of a moved shader works (`pixel` ps_6_6 "Reloaded"); Debug silent (ocean 30 s, Cornell 45 s); start-up unchanged despite 10 more runtime compiles |
 
 Before step 0 also screenshot the Render Graph window's pass list, the default scene, `check_cornell_2026` (PT) and
 each panel. Every step compares against these.
@@ -284,7 +286,7 @@ each panel. Every step compares against these.
 
 Per step: Debug + Release build (the developer builds in VS; Claude compile-checks with `cl /Zs`), debug layer
 silent, the "before" screenshots compared, the performance row filled in, a ClaudeHighlights step per refactor
-step (cleared at its commit), then the step's commit on `refactor/systems` + push (never `imgui.ini`).
+step (cleared at its commit), then the step's commit on `refactor/systems`, local only (no push; never `imgui.ini`).
 
 ## 12. The Patroni board (step 12, after the refactor)
 
@@ -336,5 +338,9 @@ HERE" under the practice board, with:
 | spectrum functions, `GenerateH0`, cascades, ocean passes, `DrawOceanParameters`, `RegenerateSpectrum` | `OceanSimulation` (app) |
 | `OceanPreset`, built-ins, JSON IO, `CaptureOceanPreset` / `ApplyOceanPreset` / `Load…` / `Save…`, `DrawOceanPresets` | `OceanPresets` (app); `ApplyPreset` in the App |
 | `FloatToHalf` | `utility/helpers.h` |
+| **Step 1:** `OceanCompute` (constructors, `SetPipelineState`, `CreatePipelineState`, members) | `EV::ComputePSO` (`EV-Engine/header/DX12/compute_pso.h`, `source/DX12/compute_pso.cpp`, next to `EffectPSO` / `SkyboxPSO`); used by the sky, PT, env importance and RcToy |
+| **Step 1:** `OceanCompute`'s 4 ocean `Dispatch` helpers + `RootParameters` + `MipChainLevels` | `OceanCompute : EV::ComputePSO` (app, `ocean_compute.h/.cpp`), into `OceanSimulation` at step 8; the unused env-cubemap `Dispatch` overload (a copy of `ConvolutionCompute::Dispatch`) and the unused `m_phasePSO` / `m_fftPSO` members deleted |
+| **Step 1:** `ConvolutionCompute` | `EV::ConvolutionCompute` (`EV-Engine/header/DX12/convolution_pso.h`), constructor takes a loaded shader |
+| **Step 1:** 10 shaders from `OceanRenderer/shaders` | `EV-Engine/shaders/ibl/` (ibl_convolution, ibl_specular, brdf_lut, pano_to_cubemap_CS), `raster/` (vertex, pixel, skybox_VS/PS), `post/` (HDR_to_SDR_VS/PS); loaded with `LoadSource` at `cs/vs/ps_6_6`; `ShaderLibrary` now searches every subfolder of `EV-Engine/shaders`; `EffectPSO` / `SkyboxPSO` / `SDRPSO` take loaded shaders (`BasePSO::SetShaders`); `PanoToCubemapPSO` (engine) no longer reads the app's `.cso` |
 | `m_fog*`, the Fog panel lines, `g_fogFroxelGridSize` | `VolumetricFog` |
 | **Deleted in step 0:** never-created members (`m_cubeMesh`, `m_defaultTexture`, `m_rootSignature`, `m_pipelineState`, `m_skyboxSignature`, `m_HDR/SDRRootSignature`, `m_HDRPSO`, `m_SDRPipelineState`, `m_skyboxTextureMip1`, vertex/index/depth buffers, `m_fenceValues`, `OceanH0Values`), `m_chessboard` + `m_boat`, `LoadScene` / `LoadingProgress` / `GetModulePath` / `m_loadingTask` / `m_scene` + the loading window, `LookAtMatrix`, `InitPhillipsSpectrum`, `#define PI` (now `XM_PI`), the 4 dead window subscriptions, directional lights 1 + 2, the raster test point light (one black light stays bound: `pixel.hlsl` reads `PointLights[0]` through a root SRV) | gone |

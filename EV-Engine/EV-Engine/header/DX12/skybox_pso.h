@@ -13,7 +13,7 @@ namespace EV
 	{
 		public:
 		
-		SkyboxPSO(const std::wstring& vertexpath, const std::wstring& pixelPath);
+		SkyboxPSO(std::shared_ptr<Shader> vertexShader, std::shared_ptr<Shader> pixelShader);
 
 		void Apply(CommandList& commandList) override;
 		void SetMaterial(const std::shared_ptr<Material>& material) override;

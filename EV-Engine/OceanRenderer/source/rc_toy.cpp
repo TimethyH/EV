@@ -14,7 +14,7 @@
 #include <d3dx12.h>
 
 #include "core/EV.h"
-#include "compute_pso.h"
+#include "DX12/compute_pso.h"
 
 using namespace EV;
 
@@ -85,7 +85,7 @@ void RcToy::Initialize()
     CD3DX12_ROOT_PARAMETER1 paintRootParameters[2];
     paintRootParameters[PaintRoot::CanvasUAV].InitAsDescriptorTable(1, &canvasRange);
     paintRootParameters[PaintRoot::Brush].InitAsConstants(sizeof(PaintConstants) / sizeof(uint32_t), 0); // b0
-    m_paintPSO = std::make_shared<OceanCompute>(L"/rc_paint.cso", paintRootParameters,
+    m_paintPSO = std::make_shared<ComputePSO>(L"/rc_paint.cso", paintRootParameters,
         static_cast<uint32_t>(_countof(paintRootParameters)));
 
     // fp32: the running average moves by 1/n per frame, fp16 would stop changing after ~1000 frames.
@@ -100,7 +100,7 @@ void RcToy::Initialize()
     referenceRootParameters[ReferenceRoot::CanvasSRV].InitAsDescriptorTable(1, &referenceCanvasRange);
     referenceRootParameters[ReferenceRoot::ReferenceUAV].InitAsDescriptorTable(1, &referenceOutputRange);
     referenceRootParameters[ReferenceRoot::Constants].InitAsConstants(sizeof(ReferenceConstants) / sizeof(uint32_t), 0);
-    m_referencePSO = std::make_shared<OceanCompute>(L"/rc_reference.cso", referenceRootParameters,
+    m_referencePSO = std::make_shared<ComputePSO>(L"/rc_reference.cso", referenceRootParameters,
         static_cast<uint32_t>(_countof(referenceRootParameters)));
 
     // fp16 is enough: cascades are rewritten from scratch every frame.
@@ -121,7 +121,7 @@ void RcToy::Initialize()
     cascadeRootParameters[CascadeRoot::CascadeUAV].InitAsDescriptorTable(1, &cascadeOutputRange);
     cascadeRootParameters[CascadeRoot::Constants].InitAsConstants(sizeof(CascadeConstants) / sizeof(uint32_t), 0);
     cascadeRootParameters[CascadeRoot::UpperSRV].InitAsDescriptorTable(1, &cascadeUpperRange);
-    m_cascadePSO = std::make_shared<OceanCompute>(L"/rc_cascade.cso", cascadeRootParameters,
+    m_cascadePSO = std::make_shared<ComputePSO>(L"/rc_cascade.cso", cascadeRootParameters,
         static_cast<uint32_t>(_countof(cascadeRootParameters)));
 
     CD3DX12_DESCRIPTOR_RANGE1 viewSourceRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0); // t0
@@ -132,7 +132,7 @@ void RcToy::Initialize()
     viewRootParameters[ViewRoot::ViewUAV].InitAsDescriptorTable(1, &viewOutputRange);
     viewRootParameters[ViewRoot::Constants].InitAsConstants(sizeof(ViewConstants) / sizeof(uint32_t), 0);
     viewRootParameters[ViewRoot::SecondSRV].InitAsDescriptorTable(1, &viewSecondRange);
-    m_viewPSO = std::make_shared<OceanCompute>(L"/rc_view.cso", viewRootParameters,
+    m_viewPSO = std::make_shared<ComputePSO>(L"/rc_view.cso", viewRootParameters,
         static_cast<uint32_t>(_countof(viewRootParameters)));
 
     m_fluence = Application::Get().CreateTexture(cascadeDesc);
@@ -145,7 +145,7 @@ void RcToy::Initialize()
     fluenceRootParameters[FluenceRoot::Cascade0SRV].InitAsDescriptorTable(1, &fluenceCascadeRange);
     fluenceRootParameters[FluenceRoot::FluenceUAV].InitAsDescriptorTable(1, &fluenceOutputRange);
     fluenceRootParameters[FluenceRoot::CanvasSRV].InitAsDescriptorTable(1, &fluenceCanvasRange);
-    m_fluencePSO = std::make_shared<OceanCompute>(L"/rc_fluence.cso", fluenceRootParameters,
+    m_fluencePSO = std::make_shared<ComputePSO>(L"/rc_fluence.cso", fluenceRootParameters,
         static_cast<uint32_t>(_countof(fluenceRootParameters)));
 }
 

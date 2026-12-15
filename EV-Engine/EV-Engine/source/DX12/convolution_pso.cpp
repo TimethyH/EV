@@ -1,14 +1,16 @@
-#include "convolution_pso.h"
+#include "DX12/dx12_includes.h"
 
-#include <d3dcompiler.h>
+#include "DX12/convolution_pso.h"
+
 #include <d3dx12.h>
-#include <Shlwapi.h>
 #include <string>
 
 #include "core/application.h"
 #include "DX12/command_list.h"
 #include "DX12/root_signature.h"
 #include "utility/helpers.h"
+
+using namespace EV;
 
 // The min/max macros conflict with like-named member functions.
 // Only use std::min and std::max defined in <algorithm>.
@@ -20,10 +22,10 @@
 #undef max
 #endif
 
-ConvolutionCompute::ConvolutionCompute(const std::wstring& computePath, CD3DX12_ROOT_PARAMETER1* rootParams, uint32_t numRootParams)
+ConvolutionCompute::ConvolutionCompute(std::shared_ptr<Shader> computeShader, CD3DX12_ROOT_PARAMETER1* rootParams, uint32_t numRootParams)
 {
-    // Load the compute shader. It is recompiled when its source is saved.
-    m_computeShader = Application::Get().LoadShader(computePath);
+    // The compute shader is recompiled when its source is saved.
+    m_computeShader = std::move(computeShader);
     m_pipelineShaders = PipelineShaders({ m_computeShader });
 
     D3D12_ROOT_SIGNATURE_FLAGS computeFlags =

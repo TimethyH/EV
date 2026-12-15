@@ -195,6 +195,12 @@
     <ClCompile Include="source\DX12\pano_cubemap_pso.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="source\DX12\compute_pso.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="source\DX12\convolution_pso.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="source\DX12\skybox_pso.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
@@ -416,6 +422,12 @@
     <ClInclude Include="header\DX12\pano_cubemap_pso.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="header\DX12\compute_pso.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="header\DX12\convolution_pso.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="header\DX12\base_pso.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -474,6 +486,36 @@
       <Filter>Resource Files</Filter>
     </None>
     <None Include="shaders\sky\sky_aerial_apply.hlsl">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\ibl\ibl_convolution.hlsl">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\ibl\ibl_specular.hlsl">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\ibl\brdf_lut.hlsl">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\ibl\pano_to_cubemap_CS.hlsl">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\raster\vertex.hlsl">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\raster\pixel.hlsl">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\raster\skybox_VS.hlsl">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\raster\skybox_PS.hlsl">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\post\HDR_to_SDR_VS.hlsl">
+      <Filter>Resource Files</Filter>
+    </None>
+    <None Include="shaders\post\HDR_to_SDR_PS.hlsl">
       <Filter>Resource Files</Filter>
     </None>
   </ItemGroup>

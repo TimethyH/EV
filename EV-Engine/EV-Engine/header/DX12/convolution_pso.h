@@ -16,14 +16,13 @@ namespace EV
     class PipelineStateObject;
     class RootSignature;
     class CommandList;
-}
 
-using namespace EV;
+// The image based lighting's compute passes (diffuse irradiance, specular prefilter, BRDF lookup table), with a linear
+// wrap sampler at s0. Moved from OceanRenderer in refactor step 1; the shader comes loaded (ShaderLibrary::LoadSource).
 class ConvolutionCompute
 {
 public:
-    ConvolutionCompute(const std::wstring& computePath, CD3DX12_ROOT_PARAMETER1* rootParams, uint32_t numRootParams);
-    // ~OceanCompute();
+    ConvolutionCompute(std::shared_ptr<Shader> computeShader, CD3DX12_ROOT_PARAMETER1* rootParams, uint32_t numRootParams);
 
     void Dispatch(std::shared_ptr<CommandList> commandList, const std::shared_ptr<ShaderResourceView>& envCubemap, const std::shared_ptr<Texture>& irradianceMap, uint32_t cubemapSize, uint32_t sampleCount);
     void DispatchSpecular(std::shared_ptr<CommandList> commandList,
@@ -53,7 +52,5 @@ private:
     PipelineShaders m_pipelineShaders;
     std::shared_ptr<RootSignature> m_rootSignature;
     std::shared_ptr<PipelineStateObject> m_pipelineStateObject;
-
-    // Think about: h0 spectrum, phase update output, 
-    // FFT intermediate, final heightfield
 };
+}

@@ -14,12 +14,12 @@
 #include "utility/helpers.h"
 
 using namespace EV;
-EV::SkyboxPSO::SkyboxPSO(const std::wstring& vertexpath, const std::wstring& pixelPath)
+EV::SkyboxPSO::SkyboxPSO(std::shared_ptr<Shader> vertexShader, std::shared_ptr<Shader> pixelShader)
 {
     auto& app = Application::Get();
     m_pAlignedMVP = (MVP*)_aligned_malloc(sizeof(MVP), 16);
 
-    LoadShaders(vertexpath, pixelPath);
+    SetShaders(std::move(vertexShader), std::move(pixelShader));
 
     // Allow input layout and deny unnecessary access to certain pipeline stages.
     D3D12_ROOT_SIGNATURE_FLAGS rootSignatureFlags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT |

@@ -17,8 +17,8 @@ namespace EV
     class Editor;
     class RenderGraph;
     class Texture;
+    class ComputePSO;
 }
-class OceanCompute;
 
 class RcToy
 {
@@ -122,13 +122,13 @@ private:
     std::shared_ptr<EV::Texture> m_canvas;
 
     // Root: [0] canvas UAV table (u0), [1] 8 root constants (b0).
-    std::shared_ptr<OceanCompute> m_paintPSO;
+    std::shared_ptr<EV::ComputePSO> m_paintPSO;
 
     // R32G32B32A32_FLOAT running average, persistent.
     std::shared_ptr<EV::Texture> m_reference;
 
     // Root: [0] canvas SRV (t0), [1] reference UAV (u0), [2] 2 root constants (b0).
-    std::shared_ptr<OceanCompute> m_referencePSO;
+    std::shared_ptr<EV::ComputePSO> m_referencePSO;
 
     View     m_view = View::Canvas;
     bool     m_runReference = false;    // Off: no reference pass (frozen); restarts when turned back on.
@@ -144,12 +144,12 @@ private:
     static uint32_t CascadeSlot(uint32_t k) { return (CascadeCount - 1 - k) & 1u; }
 
     // Root: [0] canvas SRV (t0), [1] cascade UAV (u0), [2] 5 root constants (b0), [3] upper cascade SRV (t1).
-    std::shared_ptr<OceanCompute> m_cascadePSO;
+    std::shared_ptr<EV::ComputePSO> m_cascadePSO;
 
     // rc_view.hlsl writes alpha 1 (ImGui would draw beta = 0 texels transparent).
     // Root: [0] source SRV (t0), [1] view UAV (u0), [2] 3 root constants (b0), [3] reference SRV (t1).
     std::shared_ptr<EV::Texture>  m_viewTexture;
-    std::shared_ptr<OceanCompute> m_viewPSO;
+    std::shared_ptr<EV::ComputePSO> m_viewPSO;
 
     int  m_shownCascade = 0;
     bool m_showBeta = false;
@@ -162,7 +162,7 @@ private:
     std::shared_ptr<EV::Texture> m_fluence;
 
     // Root: [0] merged c0 SRV (t0), [1] fluence UAV (u0), [2] canvas SRV (t1).
-    std::shared_ptr<OceanCompute> m_fluencePSO;
+    std::shared_ptr<EV::ComputePSO> m_fluencePSO;
 
     bool  m_tonemap = true;
     float m_differenceScale = 4.0f;

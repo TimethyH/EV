@@ -22,6 +22,8 @@
     <ClCompile Include="source\DX12\sdr_pso.cpp" />
     <ClCompile Include="source\DX12\skybox_pso.cpp" />
     <ClCompile Include="source\DX12\pano_cubemap_pso.cpp" />
+    <ClCompile Include="source\DX12\compute_pso.cpp" />
+    <ClCompile Include="source\DX12\convolution_pso.cpp" />
     <ClCompile Include="source\resources\buffer.cpp" />
     <ClCompile Include="source\raytracing\acceleration_structure.cpp" />
     <ClCompile Include="source\raytracing\raytracing_scene_visitor.cpp" />
@@ -88,6 +90,8 @@
     <ClInclude Include="header\DX12\sdr_pso.h" />
     <ClInclude Include="header\DX12\skybox_pso.h" />
     <ClInclude Include="header\DX12\pano_cubemap_pso.h" />
+    <ClInclude Include="header\DX12\compute_pso.h" />
+    <ClInclude Include="header\DX12\convolution_pso.h" />
     <ClInclude Include="header\resources\buffer.h" />
     <ClInclude Include="header\raytracing\acceleration_structure.h" />
     <ClInclude Include="header\raytracing\raytracing_scene_visitor.h" />
@@ -177,6 +181,17 @@
     <None Include="shaders\sky\sky_panorama.hlsl" />
     <None Include="shaders\sky\sky_aerial_perspective.hlsl" />
     <None Include="shaders\sky\sky_aerial_apply.hlsl" />
+    <!-- Refactor step 1: moved here from OceanRenderer (were built to .cso there). -->
+    <None Include="shaders\ibl\ibl_convolution.hlsl" />
+    <None Include="shaders\ibl\ibl_specular.hlsl" />
+    <None Include="shaders\ibl\brdf_lut.hlsl" />
+    <None Include="shaders\ibl\pano_to_cubemap_CS.hlsl" />
+    <None Include="shaders\raster\vertex.hlsl" />
+    <None Include="shaders\raster\pixel.hlsl" />
+    <None Include="shaders\raster\skybox_VS.hlsl" />
+    <None Include="shaders\raster\skybox_PS.hlsl" />
+    <None Include="shaders\post\HDR_to_SDR_VS.hlsl" />
+    <None Include="shaders\post\HDR_to_SDR_PS.hlsl" />
   </ItemGroup>
   <PropertyGroup Label="Globals">
     <VCProjectVersion>18.0</VCProjectVersion>

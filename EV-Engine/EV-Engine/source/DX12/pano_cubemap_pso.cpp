@@ -5,22 +5,11 @@
 #include <DX12/root_signature.h>
 
 #include <d3dx12.h>
-#include <Shlwapi.h>
 
 #include "core/application.h"
-
-// Compiled shader
-// #include <PanoToCubemap_CS.h>
+#include "DX12/shader_library.h"
 
 using namespace EV;
-
-std::wstring GetModulePath()
-{
-    WCHAR buffer[MAX_PATH];
-    GetModuleFileNameW(nullptr, buffer, MAX_PATH);
-    PathRemoveFileSpecW(buffer);
-    return std::wstring(buffer);
-}
 
 PanoToCubemapPSO::PanoToCubemapPSO()
 {
@@ -54,13 +43,12 @@ PanoToCubemapPSO::PanoToCubemapPSO()
         CD3DX12_PIPELINE_STATE_STREAM_CS CS;
     } pipelineStateStream;
 
-    std::wstring parentPath = GetModulePath();
-    Microsoft::WRL::ComPtr<ID3DBlob> csBlob;
-    std::wstring path = parentPath + L"/pano_to_cubemap_CS.cso";
-    ThrowIfFailed(D3DReadFileToBlob(path.c_str(), &csBlob));
+    // Engine shader (EV-Engine/shaders/ibl), compiled at runtime; was the app's pano_to_cubemap_CS.cso until refactor
+    // step 1. Created once: a hot reload is used by the next PanoToCubemapPSO, not this one.
+    const std::shared_ptr<Shader> computeShader = app.GetShaderLibrary().LoadSource("pano_to_cubemap_CS", L"cs_6_6");
 
     pipelineStateStream.pRootSignature = m_rootSignature->GetRootSignature().Get();
-    pipelineStateStream.CS = CD3DX12_SHADER_BYTECODE(csBlob.Get());
+    pipelineStateStream.CS = computeShader->GetBytecode();
 
     m_pipelineState = app.CreatePipelineStateObject(pipelineStateStream);
 

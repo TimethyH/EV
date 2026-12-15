@@ -13,8 +13,10 @@
 
 #include "nlohmann/json.hpp"
 
-#include "compute_pso.h"
-#include "convolution_pso.h"
+#include "ocean_compute.h"
+#include "DX12/compute_pso.h"
+#include "DX12/convolution_pso.h"
+#include "DX12/shader_library.h"
 #include "ocean_pso.h"
 #include "rc_toy.h"
 #include "fog.h"
@@ -968,7 +970,10 @@ bool Ocean::LoadContent()
     CD3DX12_ROOT_PARAMETER1 brdfLutRootParameters[1];
     brdfLutRootParameters[0].InitAsDescriptorTable(1, &brdfUAVRange);
 
-    m_unlitPSO = std::make_shared<EffectPSO>(m_camera, L"/vertex.cso", L"/pixel.cso");
+    // Engine shaders (EV-Engine/shaders/raster, ibl, post) are compiled at runtime since refactor step 1 (hot reload).
+    ShaderLibrary& shaderLibrary = app.GetShaderLibrary();
+    m_unlitPSO = std::make_shared<EffectPSO>(m_camera, shaderLibrary.LoadSource("vertex", L"vs_6_6"),
+        shaderLibrary.LoadSource("pixel", L"ps_6_6"));
     m_displacementPSO = std::make_shared<OceanPSO>(m_camera, L"/ocean_vertex.cso", L"/ocean_pixel.cso", m_oceanCascadesNumber, m_oceanPatchSizes);
     m_displacementPSO->SetFoamDetailTexture(m_foamDetailTexture);
     m_oceanPSO = std::make_shared<OceanCompute>(L"/animate_waves.cso", H0RootParameters, _countof(H0RootParameters));
@@ -1024,10 +1029,10 @@ bool Ocean::LoadContent()
     const CD3DX12_STATIC_SAMPLER_DESC ptSamplers[2] = { ptLinearClamp,
         CD3DX12_STATIC_SAMPLER_DESC(1, D3D12_FILTER_MIN_MAG_MIP_LINEAR,
             D3D12_TEXTURE_ADDRESS_MODE_WRAP, D3D12_TEXTURE_ADDRESS_MODE_WRAP, D3D12_TEXTURE_ADDRESS_MODE_WRAP) };
-    m_ptDebugPSO = std::make_shared<OceanCompute>(app.GetShaderLibrary().LoadSource("pt_debug", L"cs_6_6"),
+    m_ptDebugPSO = std::make_shared<ComputePSO>(app.GetShaderLibrary().LoadSource("pt_debug", L"cs_6_6"),
         ptDebugRootParameters, _countof(ptDebugRootParameters), ptSamplers, 2);
     // M3: the path tracer uses the same bindings (u0 = its accumulation instead of the debug texture).
-    m_pathTracerPSO = std::make_shared<OceanCompute>(app.GetShaderLibrary().LoadSource("path_tracer", L"cs_6_6"),
+    m_pathTracerPSO = std::make_shared<ComputePSO>(app.GetShaderLibrary().LoadSource("path_tracer", L"cs_6_6"),
         ptDebugRootParameters, _countof(ptDebugRootParameters), ptSamplers, 2);
 
     // The importance map's two shaders share one root signature (u0, u1, t3 + the same sampler at s0).
@@ -1039,9 +1044,9 @@ bool Ocean::LoadContent()
     envImportanceRootParameters[EnvImportanceRoot::Source].InitAsDescriptorTable(1, &envSourceRange);
     envImportanceRootParameters[EnvImportanceRoot::Environment].InitAsDescriptorTable(1, &envCubeRange);
     m_envImportanceShader = app.GetShaderLibrary().LoadSource("env_importance", L"cs_6_6");
-    m_envImportancePSO = std::make_shared<OceanCompute>(m_envImportanceShader, envImportanceRootParameters,
+    m_envImportancePSO = std::make_shared<ComputePSO>(m_envImportanceShader, envImportanceRootParameters,
         _countof(envImportanceRootParameters), &ptLinearClamp, 1);
-    m_envImportanceMipsPSO = std::make_shared<OceanCompute>(
+    m_envImportanceMipsPSO = std::make_shared<ComputePSO>(
         app.GetShaderLibrary().LoadSource("env_importance_mips", L"cs_6_6"), envImportanceRootParameters,
         _countof(envImportanceRootParameters), &ptLinearClamp, 1);
     // SKY-1: the transmittance LUT. Only u0: the atmosphere's values are constants in sky_common.hlsli for now.
@@ -1049,7 +1054,7 @@ bool Ocean::LoadContent()
     CD3DX12_ROOT_PARAMETER1 skyLutRootParameters[SkyLutRoot::Count];
     skyLutRootParameters[SkyLutRoot::Output].InitAsDescriptorTable(1, &skyLutOutputRange);
     m_skyTransmittanceShader = app.GetShaderLibrary().LoadSource("sky_transmittance", L"cs_6_6");
-    m_skyTransmittancePSO = std::make_shared<OceanCompute>(m_skyTransmittanceShader, skyLutRootParameters,
+    m_skyTransmittancePSO = std::make_shared<ComputePSO>(m_skyTransmittanceShader, skyLutRootParameters,
         _countof(skyLutRootParameters));
     // SKY-2: u0 = the multiple scattering LUT, t0 = the transmittance LUT, s0 = linear clamp (the LUT is filtered).
     CD3DX12_DESCRIPTOR_RANGE1 skyMultiScatTransmittanceRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0); // t0
@@ -1057,7 +1062,7 @@ bool Ocean::LoadContent()
     skyMultiScatRootParameters[SkyMultiScatRoot::Output].InitAsDescriptorTable(1, &skyLutOutputRange);
     skyMultiScatRootParameters[SkyMultiScatRoot::TransmittanceLut].InitAsDescriptorTable(1, &skyMultiScatTransmittanceRange);
     m_skyMultiScatShader = app.GetShaderLibrary().LoadSource("sky_multiscattering", L"cs_6_6");
-    m_skyMultiScatPSO = std::make_shared<OceanCompute>(m_skyMultiScatShader, skyMultiScatRootParameters,
+    m_skyMultiScatPSO = std::make_shared<ComputePSO>(m_skyMultiScatShader, skyMultiScatRootParameters,
         _countof(skyMultiScatRootParameters), &ptLinearClamp, 1);
     // SKY-3: u0 = the sky view LUT, t0 = transmittance, t1 = multiple scattering, b0 = SkyViewConstants, s0 = linear clamp.
     CD3DX12_DESCRIPTOR_RANGE1 skyViewMultiScatRange(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 1); // t1
@@ -1067,7 +1072,7 @@ bool Ocean::LoadContent()
     skyViewRootParameters[SkyViewRoot::MultiScatLut].InitAsDescriptorTable(1, &skyViewMultiScatRange);
     skyViewRootParameters[SkyViewRoot::Constants].InitAsConstants(sizeof(SkyViewConstants) / sizeof(uint32_t), 0);
     m_skyViewShader = app.GetShaderLibrary().LoadSource("sky_view", L"cs_6_6");
-    m_skyViewPSO = std::make_shared<OceanCompute>(m_skyViewShader, skyViewRootParameters,
+    m_skyViewPSO = std::make_shared<ComputePSO>(m_skyViewShader, skyViewRootParameters,
         _countof(skyViewRootParameters), &ptLinearClamp, 1);
     // SKY-4: u0 = the panorama, t0 = the sky view LUT, b0 = SkyPanoramaConstants, s0 = linear clamp.
     CD3DX12_ROOT_PARAMETER1 skyPanoramaRootParameters[SkyPanoramaRoot::Count];
@@ -1075,7 +1080,7 @@ bool Ocean::LoadContent()
     skyPanoramaRootParameters[SkyPanoramaRoot::SkyViewLut].InitAsDescriptorTable(1, &skyMultiScatTransmittanceRange); // t0
     skyPanoramaRootParameters[SkyPanoramaRoot::Constants].InitAsConstants(sizeof(SkyPanoramaConstants) / sizeof(uint32_t), 0);
     m_skyPanoramaShader = app.GetShaderLibrary().LoadSource("sky_panorama", L"cs_6_6");
-    m_skyPanoramaPSO = std::make_shared<OceanCompute>(m_skyPanoramaShader, skyPanoramaRootParameters,
+    m_skyPanoramaPSO = std::make_shared<ComputePSO>(m_skyPanoramaShader, skyPanoramaRootParameters,
         _countof(skyPanoramaRootParameters), &ptLinearClamp, 1);
     // SKY-3c: the raster sky. b0 (vertex) = SkyRasterVsConstants, b1 (pixel) = SkyRasterConstants, t0 = the sky view
     // LUT, t1 = transmittance, s0 = linear clamp. Both shaders are source-only (hot reload, like the LUT passes).
@@ -1107,7 +1112,7 @@ bool Ocean::LoadContent()
     skyAerialRootParameters[SkyAerialPerspectiveRoot::Constants].InitAsConstants(
         sizeof(SkyAerialPerspectiveConstants) / sizeof(uint32_t), 0);
     m_skyAerialPerspectiveShader = app.GetShaderLibrary().LoadSource("sky_aerial_perspective", L"cs_6_6");
-    m_skyAerialPerspectivePSO = std::make_shared<OceanCompute>(m_skyAerialPerspectiveShader, skyAerialRootParameters,
+    m_skyAerialPerspectivePSO = std::make_shared<ComputePSO>(m_skyAerialPerspectiveShader, skyAerialRootParameters,
         _countof(skyAerialRootParameters), &ptLinearClamp, 1);
     // SKY-5: applying it. The vertex shader is the raster sky's full-screen triangle (same b0).
     m_skyAerialApplyPS = app.GetShaderLibrary().LoadSource("sky_aerial_apply", L"ps_6_6");
@@ -1133,12 +1138,11 @@ bool Ocean::LoadContent()
     m_mipChainCounters = Application::Get().CreateBuffer(
         CD3DX12_RESOURCE_DESC::Buffer(m_oceanCascadesNumber * sizeof(uint32_t), D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS));
     m_mipChainCounters->SetName(L"Ocean Mip Chain Counters");
-    m_convolutionPSO = std::make_shared<ConvolutionCompute>(L"/ibl_convolution.cso", convolutionRootParameters, _countof(convolutionRootParameters));
-    m_specularConvolutionPSO = std::make_shared<ConvolutionCompute>(L"/ibl_specular.cso", convolutionRootParameters, _countof(convolutionRootParameters));
-    m_brdfLutPSO = std::make_shared<ConvolutionCompute>(L"/brdf_lut.cso", brdfLutRootParameters, _countof(brdfLutRootParameters));
-    m_skyboxPSO = std::make_shared<SkyboxPSO>(L"/skybox_VS.cso", L"/skybox_PS.cso");
-    m_sdrPSO = std::make_shared<SDRPSO>(L"/HDR_to_SDR_VS.cso", L"/HDR_to_SDR_PS.cso");
-    // m_permuteSlopePSO = std::make_shared<OceanCompute>(L"/permute_slopemap.cso", FFTRootParameters, _countof(FFTRootParameters));
+    m_convolutionPSO = std::make_shared<ConvolutionCompute>(shaderLibrary.LoadSource("ibl_convolution", L"cs_6_6"), convolutionRootParameters, _countof(convolutionRootParameters));
+    m_specularConvolutionPSO = std::make_shared<ConvolutionCompute>(shaderLibrary.LoadSource("ibl_specular", L"cs_6_6"), convolutionRootParameters, _countof(convolutionRootParameters));
+    m_brdfLutPSO = std::make_shared<ConvolutionCompute>(shaderLibrary.LoadSource("brdf_lut", L"cs_6_6"), brdfLutRootParameters, _countof(brdfLutRootParameters));
+    m_skyboxPSO = std::make_shared<SkyboxPSO>(shaderLibrary.LoadSource("skybox_VS", L"vs_6_6"), shaderLibrary.LoadSource("skybox_PS", L"ps_6_6"));
+    m_sdrPSO = std::make_shared<SDRPSO>(shaderLibrary.LoadSource("HDR_to_SDR_VS", L"vs_6_6"), shaderLibrary.LoadSource("HDR_to_SDR_PS", L"ps_6_6"));
 
 
     commandQueue.WaitForFenceValue(fence);
