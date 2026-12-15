@@ -1,6 +1,6 @@
 # Task: split `ocean_scene.cpp` into reusable systems (three layers)
 
-Status: **IN PROGRESS** (planned 2026-12-15 by Claude, laptop; v2 after the developer's review). Steps 0–7 done
+Status: **IN PROGRESS** (planned 2026-12-15 by Claude, laptop; v2 after the developer's review). Steps 0–8 done
 (table in §11). Claude
 does the refactor in the next sessions; the developer reviews each step's diff. FOG-1a is paused until this lands,
 so `VolumetricFog` is built in the new shape from the start.
