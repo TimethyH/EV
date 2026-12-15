@@ -244,19 +244,9 @@ namespace
     constexpr const char* g_defaultSkybox = "assets/sky4k.hdr";
 }
 
-Camera Ocean::m_camera; // Staticly defined in .h to get its position for the effectsPSO -> to shader
-
-
 Ocean::Ocean(const std::wstring& name, uint32_t width, uint32_t height, bool bVSync)
     : super(name, width, height, bVSync)
-    , m_forward(0)
-    , m_backward(0)
-    , m_left(0)
-    , m_right(0)
-    , m_up(0)
-    , m_down(0)
-    , m_pitch(0)
-    , m_yaw(0)
+    , m_cameraController(m_camera)
     , m_width(width)
     , m_height(height)
     , m_vSync(bVSync)
@@ -274,17 +264,13 @@ Ocean::Ocean(const std::wstring& name, uint32_t width, uint32_t height, bool bVS
     XMVECTOR cameraUp = XMVectorSet(0, 1, 0, 0);
 
     m_camera.SetLookAt(cameraPos, cameraTarget, cameraUp);
+    m_cameraController.Initialize(); // remembers this pose for R
 
-    m_pAlignedCameraData = (CameraData*)_aligned_malloc(sizeof(CameraData), 16);
-    m_pAlignedCameraData->m_initialPosition = m_camera.GetTranslation();
-    m_pAlignedCameraData->m_initialRotation = m_camera.GetRotation();
-
-    // Init();     
+    // Init();
 }
 
 Ocean::~Ocean()
 {
-    _aligned_free(m_pAlignedCameraData);
 }
 
 void Ocean::OnDPIScaleChanged(DPIScaleEventArgs& e)
@@ -538,13 +524,7 @@ bool Ocean::LoadContent()
     m_editor->SetCameraClipPlanes(CAMERA_NEAR_PLANE, CAMERA_FAR_PLANE);
     // OnUpdate rebuilds the camera rotation from pitch and yaw, so follow the editor when it moves the camera
     // (a scene file was opened or play mode stopped).
-    m_editor->SetCameraChangedCallback([this]()
-    {
-        XMFLOAT3 forward;
-        XMStoreFloat3(&forward, XMVector3Rotate(XMVectorSet(0.0f, 0.0f, 1.0f, 0.0f), m_camera.GetRotation()));
-        m_pitch = XMConvertToDegrees(std::asin(std::clamp(-forward.y, -1.0f, 1.0f)));
-        m_yaw = XMConvertToDegrees(std::atan2(forward.x, forward.z));
-    });
+    m_editor->SetCameraChangedCallback([this]() { m_cameraController.SyncFromCamera(); });
     m_editor->AddMenuCallback([this]() { DrawMenu(); });
     m_editor->AddPanel("Ocean Parameters", [this]() { DrawOceanParameters(); }, Editor::DockSlot::Right, m_showOceanParams);
     m_editor->AddPanel("Light Parameters", [this]() { DrawLightParameters(); }, Editor::DockSlot::Right, m_showLightParams);
@@ -970,14 +950,7 @@ void Ocean::OnUpdate(UpdateEventArgs& e)
     UpdateImageBasedLighting();
     UpdatePhysicalSkyEnvironment();
 
-    // Update Camera
-    float speedMultiplier = m_cameraSpeed * (m_shift ? 4.0f : 1.0f);
-    XMVECTOR cameraTranslate = XMVectorSet(m_right - m_left, 0.0f, m_forward - m_backward, 1.0f) * speedMultiplier * static_cast<float>(e.deltaTime);
-    XMVECTOR cameraPan = XMVectorSet(0.0f, m_up - m_down, 0.0f, 1.0f) * speedMultiplier * static_cast<float>(e.deltaTime);
-    m_camera.Translate(cameraTranslate, Space::LOCAL);
-    m_camera.Translate(cameraPan, Space::LOCAL);
-    XMVECTOR cameraRotation = XMQuaternionRotationRollPitchYaw(XMConvertToRadians(m_pitch), XMConvertToRadians(m_yaw), 0.0f);
-    m_camera.SetRotation(cameraRotation);
+    m_cameraController.Update(e.deltaTime);
 
     XMMATRIX viewMatrix = m_camera.GetViewMatrix();
 
@@ -2078,11 +2051,7 @@ void Ocean::OnGUI(const std::shared_ptr<CommandList>& commandList, const RenderT
         ImGui::SetWindowFocus("Path Tracing");
     }
 
-    // Shows the new camera speed next to the mouse for 1.5 s after a Ctrl + scroll.
-    if (ImGui::GetTime() - m_cameraSpeedChangedTime < 1.5)
-    {
-        ImGui::SetTooltip("Camera speed: %.1f m/s", m_cameraSpeed);
-    }
+    m_cameraController.DrawSpeedTooltip();
 
     m_editor->EndFrame(commandList, renderTarget);
 }
@@ -2838,118 +2807,37 @@ void Ocean::OnKeyPress(KeyEventArgs& e)
     case KeyCode::V:
         m_pWindow->ToggleVSync();
         break;
-    case KeyCode::R:
-        // Reset camera transform
-        m_camera.SetTranslation(m_pAlignedCameraData->m_initialPosition);
-        m_camera.SetRotation(m_pAlignedCameraData->m_initialRotation);
-        m_pitch = 0.0f;
-        m_yaw = 0.0f;
-        break;
-    case KeyCode::Up:
-    case KeyCode::W:
-        // m_camera // TODO: switch to camera class movement.
-        m_forward = 1.0f;
-        break;
-    case KeyCode::Left:
-    case KeyCode::A:
-        m_left = 1.0f;
-        break;
-    case KeyCode::Down:
-    case KeyCode::S:
-        m_backward = 1.0f;
-        break;
-    case KeyCode::Right:
-    case KeyCode::D:
-        m_right = 1.0f;
-        break;
-    case KeyCode::Q:
-        m_down = 1.0f;
-        break;
-    case KeyCode::E:
-        m_up = 1.0f;
-        break;
     case KeyCode::Space:
         // m_animateLights = !m_AnimateLights;
         break;
-    case KeyCode::ShiftKey:
-        m_shift = true;
-        break;
     }
+
+    // Movement keys + R (reset camera transform).
+    m_cameraController.OnKeyPress(e);
 }
 
 void Ocean::OnKeyRelease(KeyEventArgs& e)
 {
     super::OnKeyRelease(e);
 
-    switch (e.key)
-    {
-    case KeyCode::Up:
-    case KeyCode::W:
-        m_forward = 0.0f;
-        break;
-    case KeyCode::Left:
-    case KeyCode::A:
-        m_left = 0.0f;
-        break;
-    case KeyCode::Down:
-    case KeyCode::S:
-        m_backward = 0.0f;
-        break;
-    case KeyCode::Right:
-    case KeyCode::D:
-        m_right = 0.0f;
-        break;
-    case KeyCode::Q:
-        m_down = 0.0f;
-        break;
-    case KeyCode::E:
-        m_up = 0.0f;
-        break;
-    case KeyCode::ShiftKey:
-        m_shift = false;
-        break;
-    }
+    m_cameraController.OnKeyRelease(e);
 }
 
 void Ocean::OnMouseMove(MouseMotionEventArgs& e)
 {
     Game::OnMouseMove(e);
 
-    const float mouseSpeed = 0.1f;
-
     if (m_editor && m_editor->IsViewportMouseActive())
     {
-        if (e.rightButton)
-        {
-            m_pitch += e.deltaY * mouseSpeed;
-
-            m_pitch = std::clamp(m_pitch, -90.0f, 90.0f);
-
-            m_yaw += e.deltaX * mouseSpeed;
-        }
+        m_cameraController.OnMouseMove(e);
     }
 }
 
 void Ocean::OnMouseWheel(MouseWheelEventArgs& e)
 {
-    if (m_editor && m_editor->IsViewportMouseActive() && e.controlButton)
+    if (m_editor && m_editor->IsViewportMouseActive())
     {
-        // Ctrl + scroll: camera speed, ×1.25 per notch (multiplying keeps each step the same feel at any speed).
-        m_cameraSpeed = std::clamp(m_cameraSpeed * std::pow(1.25f, e.wheelDelta), 0.1f, 1000.0f);
-        m_cameraSpeedChangedTime = ImGui::GetTime();
-    }
-    else if (m_editor && m_editor->IsViewportMouseActive())
-    {
-        auto fov = m_camera.GetFov();
-
-        fov -= e.wheelDelta;
-        fov = std::clamp(fov, 12.0f, 90.0f);
-
-        m_camera.SetFov(fov);
-
-        char buffer[256];
-        sprintf_s(buffer, "FoV: %f\n", fov);
-        OutputDebugStringA(buffer);
+        m_cameraController.OnMouseWheel(e); // Ctrl + scroll: speed; scroll: field of view
     }
 }
 

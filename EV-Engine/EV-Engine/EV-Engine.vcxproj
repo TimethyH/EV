@@ -28,6 +28,7 @@
     <ClCompile Include="source\raytracing\acceleration_structure.cpp" />
     <ClCompile Include="source\raytracing\raytracing_scene_visitor.cpp" />
     <ClCompile Include="source\core\camera.cpp" />
+    <ClCompile Include="source\systems\camera_controller.cpp" />
     <ClCompile Include="source\core\clock.cpp" />
     <ClCompile Include="source\DX12\command_list.cpp" />
     <ClCompile Include="source\DX12\command_queue.cpp" />
@@ -92,6 +93,7 @@
     <ClInclude Include="header\DX12\pano_cubemap_pso.h" />
     <ClInclude Include="header\DX12\compute_pso.h" />
     <ClInclude Include="header\DX12\convolution_pso.h" />
+    <ClInclude Include="header\systems\camera_controller.h" />
     <ClInclude Include="header\resources\buffer.h" />
     <ClInclude Include="header\raytracing\acceleration_structure.h" />
     <ClInclude Include="header\raytracing\raytracing_scene_visitor.h" />

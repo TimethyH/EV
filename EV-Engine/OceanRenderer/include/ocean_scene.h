@@ -8,6 +8,7 @@
 #include "DX12/render_target.h"
 #include "raytracing/acceleration_structure.h"
 #include "raytracing/raytracing_scene_visitor.h"
+#include "systems/camera_controller.h"
 #include "sun_position.h"
 #include "ocean_presets.h"
 #include <complex>
@@ -153,37 +154,17 @@ private:
 	bool m_spectrumDirty = false; // the spectrum changed while no ocean was placed: rebuild H0 when one is
 	std::shared_ptr<RcToy> m_rcToy;
 
-	static EV::Camera m_camera;
-
-	struct alignas(16) CameraData
-	{
-		DirectX::XMVECTOR m_initialPosition;
-		DirectX::XMVECTOR m_initialRotation;
-	};
-	CameraData* m_pAlignedCameraData;
+	EV::Camera m_camera;                      // EffectPSO / OceanPSO / the editor keep a reference to it
+	EV::CameraController m_cameraController; // WASD, mouse look, speed, R (systems/camera_controller.h)
 
 	std::vector<EV::PointLight> m_pointLights;             // one black light: pixel.hlsl reads PointLights[0] (OnUpdate)
 	std::vector<EV::DirectionalLight> m_directionalLights; // [0] = the sun
-
-	// Camera Controls
-	float m_forward;
-	float m_backward;
-	float m_left;
-	float m_right;
-	float m_up;
-	float m_down;
-
-	float m_pitch;
-	float m_yaw;
 
 	uint32_t m_width;
 	uint32_t m_height;
 
 	bool m_contentLoaded = false;
-	bool m_shift = false;
 	bool m_vSync = false;
-	float m_cameraSpeed = 16.0f;             // m/s for WASD/QE (Shift = 4×); Ctrl + scroll changes it
-	double m_cameraSpeedChangedTime = -10.0; // ImGui time of the last change: shows the speed for a moment
 
 
 	std::shared_ptr<EV::Window> m_pWindow = nullptr;
