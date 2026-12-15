@@ -29,7 +29,7 @@ struct OceanPreset
 	std::string name;
 	bool builtIn = false;
 
-	// Wind and spectrum (Ocean::JonswapParameters).
+	// Wind and spectrum (OceanSimulation::JonswapParameters).
 	float windSpeed = 0.0f;     // m/s
 	float windDirection = 0.0f; // degrees
 	float fetch = 0.0f;         // m
@@ -46,7 +46,7 @@ struct OceanPreset
 	float peakScatterIntensity = 0.0f;
 	float IBLIntensity = 0.0f;
 
-	// Foam (Ocean::m_foamParameters and OceanPSO::OceanRenderParams).
+	// Foam (OceanSimulation::m_foamParameters and OceanPSO::OceanRenderParams).
 	float foamDecay = 0.0f;
 	float foamBias = 0.0f;
 	float foamTrailingIntensity = 0.0f;

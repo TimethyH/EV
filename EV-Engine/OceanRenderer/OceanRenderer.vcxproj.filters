@@ -24,6 +24,9 @@
     <ClInclude Include="include\ocean_presets.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="include\ocean_simulation.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="include\ocean_pso.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -45,6 +48,12 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="source\ocean_presets.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="source\ocean_simulation.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="source\ocean_spectrum.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="source\ocean_pso.cpp">

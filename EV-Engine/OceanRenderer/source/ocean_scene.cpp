@@ -8,9 +8,7 @@
 #include <DirectXColors.h>
 #include <cstring>
 #include <filesystem>
-#include <random>
 
-#include "ocean_compute.h"
 #include "DX12/compute_pso.h"
 #include "DX12/shader_library.h"
 #include "ocean_pso.h"
@@ -131,88 +129,21 @@ bool Ocean::LoadContent()
     auto& commandQueue = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COPY);
     auto commandList = commandQueue.GetCommandList();
 
-    m_oceanPlane = commandList->CreatePlane(OCEAN_PLANE_SIZE, OCEAN_PLANE_SIZE, OCEAN_SUBRES, OCEAN_SUBRES, false);
+    // The ocean (ocean_simulation.h): the plane mesh, its foam texture and H0 per cascade go on this copy list; it
+    // registers + places the built-in "Ocean" object and makes its pipelines and the Default look.
+    m_oceanSimulation.Initialize(commandList, *m_editor, m_camera);
 
     // The environment (systems/environment.h): its skybox cube goes on this copy list, plus its pipelines + textures.
     m_environment.Initialize(*commandList);
     // Turned into the skybox cubemap and image based lighting by SetEnvironment, once the PSOs exist.
     auto skyPanorama = commandList->LoadTextureFromFile(std::filesystem::path(g_defaultSkybox).wstring(), true);
-    // Linear data, not color.
-    m_foamDetailTexture = commandList->LoadTextureFromFile(L"assets/ocean/foam.png", false);
-
-    // The ocean is a built-in object: placed like a model (Assets panel, then "Ocean"), saved in scene files by type,
-    // at most one (there is one wave simulation). m_oceanPlane only holds the plane's mesh; every placed ocean is a
-    // new Scene sharing that mesh, so placing one costs no GPU work. The default scene starts with one.
-    m_editor->RegisterBuiltInObject("Ocean", [this]()
-    {
-        auto root = std::make_shared<SceneNode>();
-        root->SetName("Ocean");
-        for (const auto& mesh : m_oceanPlane->GetRootNode()->GetMeshes())
-        {
-            root->AddMesh(mesh);
-        }
-        auto scene = std::make_shared<Scene>();
-        scene->SetRootNode(root);
-        return scene;
-    }, 1);
-    m_editor->PlaceBuiltInObject("Ocean");
-
-    // Set the patch sizes for the cascades.
-    m_oceanPatchSizes.resize(m_oceanCascadesNumber);
-    m_oceanPatchSizes[0] = 1500.0f;
-    m_oceanPatchSizes[1] = 250.0f;
-    m_oceanPatchSizes[2] = 17.0f;
-    m_oceanPatchSizes[3] = 5.0f;
-    UpdateSpectrumParameters();
-    for (UINT i = 0; i < m_oceanCascadesNumber; ++i)
-    {
-    	GenerateH0(commandList, i);
-    }
 
     auto fence = commandQueue.ExecuteCommandList(commandList);
-
-    // RootParams to update H0 each frame
-    CD3DX12_DESCRIPTOR_RANGE1 h0DescriptorRangeSRV(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 0, 0,
-        D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE);
-    CD3DX12_DESCRIPTOR_RANGE1 h0DescriptorRangeUAV(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 2, 0, 0,
-        D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE); // Volatile was needed because fft shader would have varying shaders. Sometimes SRV sometimes not, which causes UAV to be bound to SRV.
-
-    CD3DX12_ROOT_PARAMETER1 H0RootParameters[OceanCompute::RootParameters::NumRootParameters];
-    H0RootParameters[OceanCompute::RootParameters::ReadTextures].InitAsDescriptorTable(1, &h0DescriptorRangeSRV); // SRV t0
-    H0RootParameters[OceanCompute::RootParameters::WriteTextures].InitAsDescriptorTable(1, &h0DescriptorRangeUAV); // UAV u0
-    H0RootParameters[OceanCompute::RootParameters::Constants].InitAsConstants(2, 0); // CBV b0
-
-    // FFT 
-    CD3DX12_DESCRIPTOR_RANGE1 FFTDescriptorRangeUAV(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0, 0,
-        D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE);
-
-    CD3DX12_ROOT_PARAMETER1 FFTRootParameters[2];
-    FFTRootParameters[0].InitAsDescriptorTable(1, &FFTDescriptorRangeUAV); // UAV u0
-    FFTRootParameters[1].InitAsConstants(1, 0); // CBV b0
-
-    // Permute
-    CD3DX12_DESCRIPTOR_RANGE1 permuteDescriptorRangeUAV(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 3, 0);
-    CD3DX12_ROOT_PARAMETER1 permuteRootParameters[2];
-    permuteRootParameters[0].InitAsDescriptorTable(1, &permuteDescriptorRangeUAV); // UAV
-    permuteRootParameters[1].InitAsConstants(5, 0); // foam parameters + delta time, b0
-
-    // Mip chains (ocean_mips.hlsl)
-    CD3DX12_DESCRIPTOR_RANGE1 mipChainRangeUAV(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 2 * OceanCompute::MipChainLevels, 0, 0,
-        D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE);
-    CD3DX12_ROOT_PARAMETER1 mipChainRootParameters[2];
-    mipChainRootParameters[0].InitAsDescriptorTable(1, &mipChainRangeUAV); // u0-u19: slope, foam mips
-    mipChainRootParameters[1].InitAsUnorderedAccessView(2 * OceanCompute::MipChainLevels); // u20: counter
 
     // Engine shaders (EV-Engine/shaders/raster, ibl, post) are compiled at runtime since refactor step 1 (hot reload).
     ShaderLibrary& shaderLibrary = app.GetShaderLibrary();
     m_unlitPSO = std::make_shared<EffectPSO>(m_camera, shaderLibrary.LoadSource("vertex", L"vs_6_6"),
         shaderLibrary.LoadSource("pixel", L"ps_6_6"));
-    m_displacementPSO = std::make_shared<OceanPSO>(m_camera, L"/ocean_vertex.cso", L"/ocean_pixel.cso", m_oceanCascadesNumber, m_oceanPatchSizes);
-    m_displacementPSO->SetFoamDetailTexture(m_foamDetailTexture);
-    m_oceanPSO = std::make_shared<OceanCompute>(L"/animate_waves.cso", H0RootParameters, _countof(H0RootParameters));
-    m_fftPSO = std::make_shared<OceanCompute>(L"/fft.cso", FFTRootParameters, _countof(FFTRootParameters));
-    m_permutePSO = std::make_shared<OceanCompute>(L"/permute.cso", permuteRootParameters, _countof(permuteRootParameters));
-    m_mipChainPSO = std::make_shared<OceanCompute>(L"/ocean_mips.cso", mipChainRootParameters, _countof(mipChainRootParameters));
 
     // The path tracer (systems/path_tracer.h): PT Debug + path tracer pipelines, null views, its accumulation (Scene
     // panel sized: ResizeViewport below resizes it).
@@ -220,10 +151,6 @@ bool Ocean::LoadContent()
 
     // The physical sky (systems/physical_sky.h): its LUT, panorama, raster sky and aerial perspective pipelines + textures.
     m_physicalSky.Initialize();
-    // Committed resources start zeroed, as the shader expects.
-    m_mipChainCounters = Application::Get().CreateBuffer(
-        CD3DX12_RESOURCE_DESC::Buffer(m_oceanCascadesNumber * sizeof(uint32_t), D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS));
-    m_mipChainCounters->SetName(L"Ocean Mip Chain Counters");
     m_sdrPSO = std::make_shared<SDRPSO>(shaderLibrary.LoadSource("HDR_to_SDR_VS", L"vs_6_6"), shaderLibrary.LoadSource("HDR_to_SDR_PS", L"ps_6_6"));
 
 
@@ -235,36 +162,6 @@ bool Ocean::LoadContent()
     // The BRDF lookup table does not depend on the environment.
     m_environment.CreateBRDFLUT();
 
-    // Update Render params for the ocean.
-    m_displacementPSO->m_oceanRenderParams.scatterColor = XMFLOAT4(20.0f / 255.0f, 11.0f / 255.0f, 1.0f / 255.0f, 1.0f); // #140B01
-    m_displacementPSO->m_oceanRenderParams.oceanrColor = XMFLOAT4(0.0f, 0.15f, 0.3f, 1.0f);
-    m_displacementPSO->m_oceanRenderParams.IBLIntensity = 0.9f;
-    m_displacementPSO->m_oceanRenderParams.heightMod = 2.0f;
-    m_displacementPSO->m_oceanRenderParams.peakScatterIntensity = 0.6f;
-    // Trailing foam per cascade (1500 m, 250 m, 17 m, 5 m): the small ones only hold ripples and tile visibly.
-    m_displacementPSO->m_oceanRenderParams.foamCascadeWeights = XMFLOAT4(1.0f, 1.0f, 0.5f, 0.25f);
-    m_displacementPSO->m_oceanRenderParams.foamTextureSize = 6.0f;
-    m_displacementPSO->m_oceanRenderParams.foamSharpness = 4.0f;
-    m_displacementPSO->m_oceanRenderParams.foamAlbedo = 0.9f;
-    m_displacementPSO->m_oceanRenderParams.foamDebugView = 0.0f;
-
-    // permute.hlsl b0. Per second, so frame-rate independent.
-    struct Constants
-    {
-        float foamDecay; // per second
-        float foamBias;  // foam forms below this Jacobian
-        float foamAdd;   // per second at full strength
-        float foamRange; // ramp width below foamBias
-        float deltaTime; // set in OnUpdate
-    } cbv;
-    cbv.foamDecay = 0.4f;
-    cbv.foamBias = 0.3f;
-    cbv.foamAdd = 5.0f;
-    cbv.foamRange = 0.3f;
-    cbv.deltaTime = 0.0f;
-
-    m_foamParameters = { cbv.foamDecay, cbv.foamBias, cbv.foamAdd, cbv.foamRange, cbv.deltaTime };
-    
     // Tonemapped output shown in the editor's Scene panel (same format as the swapchain for the SDR pass).
     auto viewportDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R8G8B8A8_UNORM, m_width, m_height, 1, 1, 1, 0,
         D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
@@ -281,7 +178,7 @@ bool Ocean::LoadContent()
         const std::shared_ptr<ShaderResourceView>& specular, const std::shared_ptr<ShaderResourceView>& brdfLut)
     {
         m_unlitPSO->SetIBLTextures(diffuse, specular, brdfLut);
-        m_displacementPSO->SetIBLTextures(diffuse, specular, brdfLut);
+        m_oceanSimulation.GetDisplacementPSO()->SetIBLTextures(diffuse, specular, brdfLut);
     });
     m_environment.SetEnvironment(skyPanorama);
     m_editor->SetEnvironmentPath(g_defaultSkybox);
@@ -319,12 +216,10 @@ void Ocean::OnUpdate(UpdateEventArgs& e)
 {
     static uint64_t frameCount = 0;
     static double totalTime = 0.0;
-    static double oceanTime = 0.0;
 
     // super::OnUpdate(e);
 
     totalTime += e.deltaTime;
-    oceanTime += e.deltaTime;
     frameCount++;
 
     if (totalTime > 1.0)
@@ -351,16 +246,11 @@ void Ocean::OnUpdate(UpdateEventArgs& e)
     // The Skybox pass's cube view + camera matrices (after UpdatePhysicalSkyEnvironment, which may swap the cube).
     m_environment.Update(m_camera);
 
-    // The ocean simulation runs in the render graph (RecordRenderGraph).
-    m_oceanTime = oceanTime;
-    // Clamped: a hitch (breakpoint, window drag) would add or remove all foam at once.
-    m_foamParameters[4] = static_cast<float>(std::min(e.deltaTime, 0.1));
-    // Crest foam in the pixel shader uses the same thresholds.
-    m_displacementPSO->m_oceanRenderParams.foamBias = m_foamParameters[1];
-    m_displacementPSO->m_oceanRenderParams.foamRange = m_foamParameters[3];
+    // The ocean's clock + foam time step (ocean_simulation.cpp); the simulation itself runs in the render graph.
+    m_oceanSimulation.Update(e.deltaTime);
 
     m_unlitPSO->SetDirectionalLights(m_sun.GetDirectionalLights());
-    m_displacementPSO->SetDirectionalLights(m_sun.GetDirectionalLights());
+    m_oceanSimulation.GetDisplacementPSO()->SetDirectionalLights(m_sun.GetDirectionalLights());
     // m_lightingPSO->SetDirectionalLights(m_DirectionalLights);
     // m_decalPSO->SetDirectionalLights(m_DirectionalLights);
 
@@ -371,7 +261,7 @@ void Ocean::OnUpdate(UpdateEventArgs& e)
     m_pointLights.resize(1);
     m_pointLights[0].color = XMFLOAT4(0.0f, 0.0f, 0.0f, 0.0f);
     m_unlitPSO->SetPointLights(m_pointLights);
-    m_displacementPSO->SetPointLights(m_pointLights);
+    m_oceanSimulation.GetDisplacementPSO()->SetPointLights(m_pointLights);
 
     // Update heightmap
     // UpdateSpectrum(time);
@@ -428,79 +318,9 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
     // tracer's passes further down; invalid when the scene has no meshes.
     const RGBuffer tlas = m_rtScene.AddBuildPasses(rg);
 
-    // No ocean placed (File > New Scene, or deleted): none of its passes are added, so the simulation costs nothing
-    // and doesn't show up in the Render Graph timings of other systems.
-    const bool oceanPlaced = !m_editor->GetBuiltInObjects("Ocean").empty();
-    if (oceanPlaced && m_spectrumDirty)
-    {
-        RegenerateSpectrum(); // a slider/preset changed the spectrum while there was no ocean
-    }
-
-    // Ocean simulation, per cascade: animate the spectrum, inverse FFT (horizontal, then vertical) the displacement
-    // and slope, then permute and accumulate foam. The cascade textures are simulation state that lives across
-    // frames, so they are imported. The graph adds the UAV barriers between the passes.
-    struct CascadeTextures
-    {
-        RGTexture h0, slope, displacement, foam;
-    } cascades[m_oceanCascadesNumber];
-
-    const uint32_t phaseGroups = OCEAN_SUBRES / 16;
-    const UINT simulatedCascades = oceanPlaced ? m_oceanCascadesNumber : 0;
-    for (UINT i = 0; i < simulatedCascades; ++i)
-    {
-        const std::string cascade = " " + std::to_string(i);
-        CascadeTextures& c = cascades[i];
-        c.h0 = rg.Import("H0" + cascade, m_oceanCascades[i].H0Texture);
-        c.slope = rg.Import("Slope" + cascade, m_oceanCascades[i].slopeTexture);
-        c.displacement = rg.Import("Displacement" + cascade, m_oceanCascades[i].displacementTexture);
-        c.foam = rg.Import("Foam" + cascade, m_oceanCascades[i].foamTexture);
-
-        rg.AddPass("Ocean Spectrum" + cascade)
-            .Read(c.h0, RGAccess::NonPixelShaderRead)
-            .Write(c.slope)
-            .Write(c.displacement)
-            .Execute([this, i, c, phaseGroups](RGPassContext& context)
-            {
-                m_oceanPSO->Dispatch(context.GetCommandListPtr(), context.GetTexture(c.h0), context.GetTexture(c.slope),
-                    context.GetTexture(c.displacement), static_cast<float>(m_oceanTime), m_oceanPatchSizes[i],
-                    XMUINT3(phaseGroups, phaseGroups, 1));
-            });
-
-        const std::pair<const char*, RGTexture> ffts[] = { { "Displacement", c.displacement }, { "Slope", c.slope } };
-        for (const auto& fft : ffts)
-        {
-            const RGTexture texture = fft.second;
-            for (uint32_t direction = 0; direction < 2; ++direction)
-            {
-                rg.AddPass(std::string("FFT ") + fft.first + (direction == 0 ? " Horizontal" : " Vertical") + cascade)
-                    .Write(texture)
-                    .Execute([this, texture, direction](RGPassContext& context)
-                    {
-                        m_fftPSO->Dispatch(context.GetCommandListPtr(), context.GetTexture(texture), XMUINT3(OCEAN_SUBRES, 1, 1), direction);
-                    });
-            }
-        }
-
-        rg.AddPass("Ocean Permute" + cascade)
-            .Write(c.slope)
-            .Write(c.displacement)
-            .Write(c.foam)
-            .Execute([this, c, phaseGroups](RGPassContext& context)
-            {
-                m_permutePSO->Dispatch(context.GetCommandListPtr(), context.GetTexture(c.slope), context.GetTexture(c.displacement),
-                    context.GetTexture(c.foam), m_foamParameters, XMUINT3(phaseGroups, phaseGroups, 1));
-            });
-
-        // The pixel shader samples slope and foam with mips; the passes above only write mip 0.
-        rg.AddPass("Ocean Mips" + cascade)
-            .Write(c.slope)
-            .Write(c.foam)
-            .Execute([this, c, i](RGPassContext& context)
-            {
-                m_mipChainPSO->DispatchMipChain(context.GetCommandList(), context.GetTexture(c.slope),
-                    context.GetTexture(c.foam), m_mipChainCounters, i);
-            });
-    }
+    // The ocean simulation per cascade: spectrum, 4 FFTs, permute + foam, mips (ocean_simulation.cpp). Nothing while
+    // no ocean is placed.
+    const OceanSimulation::SimulationFrame ocean = m_oceanSimulation.AddSimulationPasses(rg);
 
     // The skybox cube, image based lighting and the importance map (+ "Env Importance" when the sky changed).
     const EnvironmentFrame env = m_environment.AddPasses(rg);
@@ -524,49 +344,8 @@ void Ocean::RecordRenderGraph(const std::shared_ptr<CommandList>& commandList)
         m_environment.AddSkyboxPass(rg, env, hdrColor, depth, m_camera);
     }
 
-    // The ocean's vertex shader displaces the plane, its pixel shader shades it: both read the cascades.
-    if (oceanPlaced)
-    {
-        auto oceanPass = rg.AddPass("Ocean Surface");
-        for (const auto& c : cascades)
-        {
-            oceanPass.Read(c.displacement).Read(c.slope).Read(c.foam);
-        }
-        // The plane's geometry, so its vertices and indices can be inspected in the editor (Render Graph > Buffer).
-        for (const auto& mesh : m_oceanPlane->GetRootNode()->GetMeshes())
-        {
-            for (const auto& [slot, vertexBuffer] : mesh->GetVertexBuffers())
-            {
-                // Captures find resources by name, so every slot gets its own.
-                const std::string name = slot == 0 ? "Ocean Plane Vertices" : "Ocean Plane Vertices " + std::to_string(slot);
-                oceanPass.Read(rg.Import(name, vertexBuffer, static_cast<uint32_t>(vertexBuffer->GetVertexStride())), RGAccess::VertexBuffer);
-            }
-            if (const auto indexBuffer = mesh->GetIndexBuffer())
-            {
-                const uint32_t indexSize = indexBuffer->GetIndexFormat() == DXGI_FORMAT_R16_UINT ? 2 : 4;
-                oceanPass.Read(rg.Import("Ocean Plane Indices", indexBuffer, indexSize), RGAccess::IndexBuffer);
-            }
-        }
-        oceanPass
-            .Read(env.diffuseIrradiance)
-            .Read(env.specularIrradiance)
-            .Read(env.brdfLut)
-            .RenderTarget(hdrColor)
-            .DepthStencil(depth)
-            .Execute([this](RGPassContext& context)
-            {
-                for (UINT i = 0; i < m_oceanCascadesNumber; ++i)
-                {
-                    m_displacementPSO->SetOceanTextures(m_oceanCascades[i].displacementTexture, m_oceanCascades[i].slopeTexture,
-                        m_oceanCascades[i].foamTexture, i);
-                }
-                SceneVisitor oceanVisitor(context.GetCommandList(), m_camera, *m_displacementPSO, false);
-                for (const auto& ocean : m_editor->GetBuiltInObjects("Ocean"))
-                {
-                    ocean->Accept(oceanVisitor);
-                }
-            });
-    }
+    // "Ocean Surface": the displaced plane, shaded (only when an ocean is placed).
+    m_oceanSimulation.AddSurfacePass(rg, ocean, env, hdrColor, depth, m_camera);
 
     rg.AddPass("Objects")
         .Read(env.diffuseIrradiance, RGAccess::PixelShaderRead)
@@ -667,27 +446,9 @@ void Ocean::DrawMenu()
 // ── Ocean Parameters ─────────────────────────────────────────────────────
 void Ocean::DrawOceanParameters()
 {
-    bool paramsChanged = false;
-
-    auto Slider = [&](const char* label, float* v, float vmin, float vmax, const char* tooltip = nullptr,
-                      const char* format = "%.3f", ImGuiSliderFlags flags = 0) -> bool
-        {
-            bool changed = ImGui::SliderFloat(label, v, vmin, vmax, format, flags);
-            if (tooltip && ImGui::IsItemHovered())
-                ImGui::SetTooltip("%s", tooltip);
-            return ImGui::IsItemDeactivatedAfterEdit();
-        };
-
-    auto SectionHeader = [](const char* label, ImVec4 color)
-        {
-            ImGui::Spacing();
-            ImGui::TextColored(color, label);
-            ImGui::Separator();
-        };
-
     // Every setting here can be changed without a placed ocean; the simulation (and a spectrum rebuild) only runs
     // once one is placed (RecordRenderGraph).
-    if (m_editor->GetBuiltInObjects("Ocean").empty())
+    if (!m_oceanSimulation.IsPlaced())
     {
         ImGui::TextDisabled("No ocean in the scene: add one from the Assets panel (\"Ocean\").");
         ImGui::TextDisabled("These settings apply to it once it's placed.");
@@ -695,49 +456,10 @@ void Ocean::DrawOceanParameters()
 
     m_presets.DrawOceanPresets();
 
-    // ── Wind ──
-    if (ImGui::CollapsingHeader("  Wind", ImGuiTreeNodeFlags_DefaultOpen))
+    // Wind, Spectrum, Lighting, Foam (ocean_simulation.cpp). "Object IBL" is the models' pipeline, so the app adds it
+    // to the Lighting section.
+    m_oceanSimulation.DrawPanel([this]()
     {
-        ImGui::Indent();
-        // Logarithmic: every factor 10 gets a third of the slider, so calm values are fine-grained but storms still reachable.
-        paramsChanged |= Slider("Speed (m/s)", &m_jonswapParams.windSpeed, 0.1f, 100.0f, "Wind speed in metres per second",
-                                "%.2f", ImGuiSliderFlags_Logarithmic);
-        paramsChanged |= Slider("Direction (deg)", &m_jonswapParams.windDirection, 0.0f, 360.0f, "Wind direction in degrees");
-        paramsChanged |= Slider("Fetch (m)", &m_jonswapParams.fetch, 1000.0f, 1000000.0f, "Distance over which wind acts on the surface",
-                                "%.0f", ImGuiSliderFlags_Logarithmic);
-        ImGui::Unindent();
-    }
-
-    // ── Spectrum ──
-    if (ImGui::CollapsingHeader("  Spectrum", ImGuiTreeNodeFlags_DefaultOpen))
-    {
-        ImGui::Indent();
-        paramsChanged |= Slider("Scale", &m_jonswapParams.scale, 0.0f, 5.0f, "Overall wave amplitude scale");
-        paramsChanged |= Slider("Gamma", &m_jonswapParams.gamma, 0.0f, 7.0f, "Peak sharpness of the JONSWAP spectrum");
-        paramsChanged |= Slider("Swell", &m_jonswapParams.swell, 0.0f, 1.0f, "Swell influence on wave choppiness");
-        paramsChanged |= Slider("Spread Blend", &m_jonswapParams.spreadBlend, 0.0f, 1.0f, "Blend between directional and isotropic spreading");
-        paramsChanged |= Slider("Short Wave Fade", &m_jonswapParams.shortWavesFade, 0.0f, 1.0f, "Fade out short high-frequency waves");
-
-        ImGui::Spacing();
-        ImGui::TextDisabled("Alpha:      %.6f", m_jonswapParams.alpha);
-        ImGui::TextDisabled("Peak Omega: %.4f", m_jonswapParams.peakOmega);
-        ImGui::Unindent();
-    }
-
-    // ── Lighting ──
-    if (ImGui::CollapsingHeader("  Lighting", ImGuiTreeNodeFlags_DefaultOpen))
-    {
-        ImGui::Indent();
-        ImGui::ColorEdit4("Ocean Color", &m_displacementPSO->m_oceanRenderParams.oceanrColor.x,
-            ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_PickerHueWheel);
-        ImGui::ColorEdit4("Scatter Color", &m_displacementPSO->m_oceanRenderParams.scatterColor.x,
-            ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_PickerHueWheel);
-
-        ImGui::Spacing();
-        Slider("Height Modifier", &m_displacementPSO->m_oceanRenderParams.heightMod, 0.0f, 5.0f, "Vertical scale of SSS wave height proxy");
-        Slider("Peak Scatter", &m_displacementPSO->m_oceanRenderParams.peakScatterIntensity, 0.0f, 1.0f, "Subsurface scatter intensity at wave crests");
-        Slider("IBL Intensity", &m_displacementPSO->m_oceanRenderParams.IBLIntensity, 0.0f, 1.0f, "Image-based lighting contribution");
-
         float objectIBL = m_unlitPSO->GetIBLIntensity();
         if (ImGui::SliderFloat("Object IBL", &objectIBL, 0.0f, 2.0f))
         {
@@ -747,97 +469,16 @@ void Ocean::DrawOceanParameters()
         {
             ImGui::SetTooltip("Image-based lighting strength of the objects (models), 1 = physically based");
         }
-        ImGui::Unindent();
-    }
-
-    // ── Foam ──
-    if (ImGui::CollapsingHeader("  Foam", ImGuiTreeNodeFlags_DefaultOpen))
-    {
-        ImGui::Indent();
-        ImGui::SliderFloat("Decay", &m_foamParameters[0], 0.0f, 2.0f);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("How quickly foam fades, per second (lower = longer lasting)");
-        ImGui::SliderFloat("Bias", &m_foamParameters[1], -1.0f, 1.0f);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Foam forms where the Jacobian drops below this, for both crest and trailing foam (higher = more foam)");
-        ImGui::SliderFloat("Trailing Intensity", &m_foamParameters[2], 0.0f, 10.0f);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Trailing foam added per second where a wave breaks (crest foam ignores this)");
-        ImGui::SliderFloat("Softness", &m_foamParameters[3], 0.01f, 1.0f);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Jacobian range below Bias over which foam forming ramps up (lower = harder onset)");
-
-        auto& params = m_displacementPSO->m_oceanRenderParams;
-        ImGui::Spacing();
-        ImGui::SliderFloat4("Cascade Weights", &params.foamCascadeWeights.x, 0.0f, 2.0f);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Foam contribution of each cascade (1500 m, 250 m, 17 m, 5 m)");
-        ImGui::SliderFloat("Texture Size (m)", &params.foamTextureSize, 0.5f, 30.0f);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Metres covered by one repeat of the foam texture (assets/ocean/foam.png)");
-        ImGui::SliderFloat("Sharpness", &params.foamSharpness, 1.0f, 20.0f);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("How hard the edge between foam and water is");
-        ImGui::SliderFloat("Albedo", &params.foamAlbedo, 0.0f, 1.0f);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Foam reflectance (real foam is about 0.8-0.9)");
-        int debugView = static_cast<int>(params.foamDebugView);
-        if (ImGui::Combo("Debug View", &debugView, "Off\0Foam amount\0Foam coverage\0Crest foam only\0"))
-        {
-            params.foamDebugView = static_cast<float>(debugView);
-        }
-        ImGui::Unindent();
-    }
-
-    if (paramsChanged)
-    {
-        RegenerateSpectrum();
-    }
-}
-
-void Ocean::RegenerateSpectrum()
-{
-    m_jonswapParams.angle = m_jonswapParams.windDirection / 180.0f * XM_PI;
-    m_jonswapParams.alpha = JonswapAlpha(m_jonswapParams.fetch, m_jonswapParams.windSpeed);
-    m_jonswapParams.peakOmega = JonswapPeakFequency(m_jonswapParams.fetch, m_jonswapParams.windSpeed);
-
-    // Rebuilding H0 is the hitch you feel after a slider/preset change. Without an ocean it waits until one is
-    // placed (RecordRenderGraph checks m_spectrumDirty).
-    if (m_editor->GetBuiltInObjects("Ocean").empty())
-    {
-        m_spectrumDirty = true;
-        return;
-    }
-    m_spectrumDirty = false;
-
-    auto& cq = Application::Get().GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COPY);
-    auto cl = cq.GetCommandList();
-    for (UINT i = 0; i < m_oceanCascadesNumber; ++i)
-        GenerateH0(cl, i);
-    cq.ExecuteCommandList(cl);
+    });
 }
 
 OceanPreset Ocean::CaptureOceanPreset(const std::string& name) const
 {
-    const auto& params = m_displacementPSO->m_oceanRenderParams;
     OceanPreset preset;
     preset.name = name;
 
-    preset.windSpeed = m_jonswapParams.windSpeed;
-    preset.windDirection = m_jonswapParams.windDirection;
-    preset.fetch = m_jonswapParams.fetch;
-    preset.scale = m_jonswapParams.scale;
-    preset.gamma = m_jonswapParams.gamma;
-    preset.swell = m_jonswapParams.swell;
-    preset.spreadBlend = m_jonswapParams.spreadBlend;
-    preset.shortWavesFade = m_jonswapParams.shortWavesFade;
-
-    preset.oceanColor = params.oceanrColor;
-    preset.scatterColor = params.scatterColor;
-    preset.heightMod = params.heightMod;
-    preset.peakScatterIntensity = params.peakScatterIntensity;
-    preset.IBLIntensity = params.IBLIntensity;
-
-    preset.foamDecay = m_foamParameters[0];
-    preset.foamBias = m_foamParameters[1];
-    preset.foamTrailingIntensity = m_foamParameters[2];
-    preset.foamSoftness = m_foamParameters[3];
-    preset.foamCascadeWeights = params.foamCascadeWeights;
-    preset.foamTextureSize = params.foamTextureSize;
-    preset.foamSharpness = params.foamSharpness;
-    preset.foamAlbedo = params.foamAlbedo;
+    // Wind, spectrum, lighting, foam (ocean_simulation.cpp).
+    m_oceanSimulation.CapturePreset(preset);
 
     preset.skybox = ConvertString(m_editor->GetEnvironmentPath().generic_wstring());
     preset.sunPosition = m_sun.GetPosition();
@@ -847,36 +488,10 @@ OceanPreset Ocean::CaptureOceanPreset(const std::string& name) const
 
 void Ocean::ApplyOceanPreset(const OceanPreset& preset)
 {
-    auto& params = m_displacementPSO->m_oceanRenderParams;
-
-    m_jonswapParams.windSpeed = preset.windSpeed;
-    m_jonswapParams.windDirection = preset.windDirection;
-    m_jonswapParams.fetch = preset.fetch;
-    m_jonswapParams.scale = preset.scale;
-    m_jonswapParams.gamma = preset.gamma;
-    m_jonswapParams.swell = preset.swell;
-    m_jonswapParams.spreadBlend = preset.spreadBlend;
-    m_jonswapParams.shortWavesFade = preset.shortWavesFade;
-
-    params.oceanrColor = preset.oceanColor;
-    params.scatterColor = preset.scatterColor;
-    params.heightMod = preset.heightMod;
-    params.peakScatterIntensity = preset.peakScatterIntensity;
-    params.IBLIntensity = preset.IBLIntensity;
-
-    m_foamParameters[0] = preset.foamDecay;
-    m_foamParameters[1] = preset.foamBias;
-    m_foamParameters[2] = preset.foamTrailingIntensity;
-    m_foamParameters[3] = preset.foamSoftness;
-    params.foamCascadeWeights = preset.foamCascadeWeights;
-    params.foamTextureSize = preset.foamTextureSize;
-    params.foamSharpness = preset.foamSharpness;
-    params.foamAlbedo = preset.foamAlbedo;
+    // Wind, spectrum, lighting, foam, then a new H0 (ocean_simulation.cpp).
+    m_oceanSimulation.ApplyPreset(preset);
 
     m_sun.ApplyPreset(preset.sunPosition, preset.sunColor); // also turns "Sun from time of day" off
-
-    // The wind and spectrum parameters only take effect in a new H0, like when their sliders are released.
-    RegenerateSpectrum();
 
     // Loaded in the background like a skybox dropped into the Scene, which also bakes the image based lighting again.
     if (!preset.skybox.empty() && std::filesystem::path(preset.skybox) != m_editor->GetEnvironmentPath())
@@ -925,29 +540,15 @@ void Ocean::DrawPathTracingPanel()
 
 void Ocean::UnloadContent()
 {
-    m_oceanPlane.reset();
+    m_oceanSimulation.Release();
 
     m_unlitPSO.reset();
-    m_displacementPSO.reset();
     m_sdrPSO.reset();
-    m_oceanPSO.reset();
-    m_fftPSO.reset();
-    m_permutePSO.reset();
-    m_mipChainPSO.reset();
-    m_mipChainCounters.reset();
     if (m_rcToy)
     {
         m_rcToy->Release();
         m_rcToy.reset();
     }
-    for (UINT i = 0; i < m_oceanCascadesNumber; ++i)
-    {
-    	m_oceanCascades[i].H0Texture.reset();
-        m_oceanCascades[i].slopeTexture.reset();
-        m_oceanCascades[i].displacementTexture.reset();
-        m_oceanCascades[i].foamTexture.reset();
-    }
-    m_foamDetailTexture.reset();
     m_environment.Release();
     m_physicalSky.Release();
     m_pathTracer.Release();
@@ -963,226 +564,6 @@ void Ocean::UnloadContent()
     // m_GUI.reset();
     // m_swapChain.reset();
 
-}
-
-float DispersionRelation(float kMag)
-{
-    return sqrt(9.81f * kMag * tanh(std::min(kMag * OCEAN_DEPTH, 20.0f)));
-}
-
-float DispersionDerivative(float kMag)
-{
-    float th = tanh(std::min(kMag * OCEAN_DEPTH, 20.0f));
-    float ch = cosh(kMag * 20.0f);
-    return 9.81f * (OCEAN_DEPTH * kMag / ch / ch + th) / DispersionRelation(kMag) / 2.0f;
-}
-
-float NormalizationFactor(float s)
-{
-    float s2 = s * s;
-    float s3 = s2 * s;
-    float s4 = s3 * s;
-    if (s < 5) return -0.000564f * s4 + 0.00776f * s3 - 0.044f * s2 + 0.192f * s + 0.163f;
-    else return -4.80e-08f * s4 + 1.07e-05f * s3 - 9.53e-04f * s2 + 5.90e-02f * s + 3.93e-01f;
-}
-
-float Cosine2s(float theta, float s)
-{
-    return NormalizationFactor(s) * pow(abs(cos(0.5f * theta)), 2.0f * s);
-}
-
-float SpreadPower(float omega, float peakOmega)
-{
-    if (omega > peakOmega)
-        return 9.77f * pow(abs(omega / peakOmega), -2.5f);
-    else
-        return 6.97f * pow(abs(omega / peakOmega), 5.0f);
-}
-
-float Ocean::DirectionSpectrum(float theta, float omega)
-{
-    float s = SpreadPower(omega, m_jonswapParams.peakOmega) + 16 * tanh(std::min(omega / m_jonswapParams.peakOmega, 20.0f)) * m_jonswapParams.swell * m_jonswapParams.swell;
-
-    return std::lerp(2.0f / 3.1415f * cos(theta - m_jonswapParams.angle) * cos(theta - m_jonswapParams.angle),
-                     Cosine2s(theta - m_jonswapParams.angle, s), m_jonswapParams.spreadBlend);
-}
-
-float Ocean::ShortWavesFade(float kLength)
-{
-    return exp(-m_jonswapParams.shortWavesFade * m_jonswapParams.shortWavesFade * kLength * kLength);
-}
-
-
-void Ocean::GenerateH0(std::shared_ptr<CommandList> commandList, const UINT cascade) {
-
-    float patchSize = m_oceanPatchSizes[cascade];
-    float deltaK = 2.0f * XM_PI / patchSize;
-    float highestK = (OCEAN_SUBRES / 2.0f) * deltaK; // nyquist limit
-
-    // moved to heap to avoid stack overflow
-    std::vector<std::complex<float>> H0(OCEAN_SUBRES * OCEAN_SUBRES, { 0,0 });
-    std::vector<std::complex<float>> H0Conj(OCEAN_SUBRES * OCEAN_SUBRES, { 0,0 });
-
-    // Boundary between cascades i and i+1 at 6 wavelengths per patch of i+1: every wave is >= ~6 texels long in its
-    // cascade (gasgiant's FFT-Ocean split). At the Nyquist limit the shortest waves were 2 texels long and their
-    // derivatives (normals, Jacobian, foam) aliased.
-    const float boundaryFactor = 6.0f;
-    auto boundaryK = [&](UINT i) { return boundaryFactor * 2.0f * XM_PI / m_oceanPatchSizes[i + 1]; };
-    const float lowCutoff = cascade == 0 ? 0.001f : boundaryK(cascade - 1);
-    const float highCutoff = cascade + 1 < m_oceanCascadesNumber ? boundaryK(cascade) : highestK;
-    for (int m = 0; m < OCEAN_SUBRES; m++) {
-        for (int n = 0; n < OCEAN_SUBRES; n++) {
-            // Get wave vector for this frequency
-            float kx = (n - OCEAN_SUBRES / 2.0f) * deltaK;
-            float ky = (m - OCEAN_SUBRES / 2.0f) * deltaK;
-            float k(sqrtf(kx * kx + ky * ky));
-
-            if (k >= lowCutoff && k <= highCutoff)
-            {
-	            
-            float kAngle = atan2(ky, kx);
-            float omega = DispersionRelation(k);
-            float dOmegadk = DispersionDerivative(k);
-
-            float spectrum = JONSWAP(omega) * DirectionSpectrum(kAngle, omega) * ShortWavesFade(k);
-            
-            // Generate two independent gaussian random numbers
-            float xiR = GaussianRandom();
-            float xiI = GaussianRandom();
-
-            // Equation 42: h0(k) = (1/√2) * (gausRandom + i*gausRandomI) * sqrt(Ph(k))
-            // H0[m][n] = (1.0f / sqrtf(2.0f)) * std::complex<float>(xiR, xiI) * sqrtf(Ph);
-            float amplitude = sqrtf(2.0f * spectrum * fabsf(dOmegadk) / k * deltaK * deltaK);
-            H0[m * OCEAN_SUBRES + n] = std::complex<float>(xiR * amplitude, xiI * amplitude);
-            }
-        }
-    }
-
-    // Needs its own loop since the conjugate needs all data of H0 to be valid
-    for (int m = 0; m < OCEAN_SUBRES; m++) {
-        for (int n = 0; n < OCEAN_SUBRES; n++) {
-            int m_minus = (OCEAN_SUBRES - m) % OCEAN_SUBRES;
-            int n_minus = (OCEAN_SUBRES - n) % OCEAN_SUBRES;
-            H0Conj[m * OCEAN_SUBRES + n] = std::conj(H0[m_minus * OCEAN_SUBRES + n_minus]);
-        }
-    }
-	
-    // TODO: the tex formats can probably be 16bit rather than 32
-    // Input texture SRV
-    DXGI_FORMAT H0Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
-    auto H0Desc = CD3DX12_RESOURCE_DESC::Tex2D(H0Format, OCEAN_SUBRES, OCEAN_SUBRES);
-    
-    // output phase texture UAV
-    DXGI_FORMAT phaseFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
-    auto phaseDesc = CD3DX12_RESOURCE_DESC::Tex2D(phaseFormat, OCEAN_SUBRES, OCEAN_SUBRES);
-    phaseDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-
-    // r = foam, g = lambda * Dxz. Needs typed UAV loads of R32G32_FLOAT (TypedUAVLoadAdditionalFormats).
-    DXGI_FORMAT foamFormat = DXGI_FORMAT_R32G32_FLOAT;
-    auto foamDesc = CD3DX12_RESOURCE_DESC::Tex2D(foamFormat, OCEAN_SUBRES, OCEAN_SUBRES);
-    foamDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-
-
-	// Copy H0 texture data
-    m_oceanCascades[cascade].H0Texture = Application::Get().CreateTexture(H0Desc);
-    m_oceanCascades[cascade].H0Texture->SetName(L"H0 Texture" + std::to_wstring(cascade));
-
-    std::vector<uint16_t> combinedData(OCEAN_SUBRES * OCEAN_SUBRES * 4);
-
-    for (int m = 0; m < OCEAN_SUBRES; m++) {
-        for (int n = 0; n < OCEAN_SUBRES; n++) {
-            int index = (m * OCEAN_SUBRES + n) * 4;
-            combinedData[index + 0] = FloatToHalf(H0[m * OCEAN_SUBRES + n].real());       // R: H0 real
-            combinedData[index + 1] = FloatToHalf(H0[m * OCEAN_SUBRES + n].imag());       // G: H0 imaginary
-            combinedData[index + 2] = FloatToHalf(H0Conj[m * OCEAN_SUBRES + n].real());   // B: H0_conj real
-            combinedData[index + 3] = FloatToHalf(H0Conj[m * OCEAN_SUBRES + n].imag());   // A: H0_conj imaginary
-        }
-    }
-
-    D3D12_SUBRESOURCE_DATA subData = {};
-    subData.pData = combinedData.data();
-    subData.RowPitch = OCEAN_SUBRES * 4 * sizeof(uint16_t); // 4 channels * 2 bytes
-    subData.SlicePitch = subData.RowPitch * OCEAN_SUBRES;
-
-
-    // TODO clean this up... separate the jobs properly
-    // TODO also use one application get rather than keep calling it
-
-    // Create slope output texture
-    m_oceanCascades[cascade].slopeTexture = Application::Get().CreateTexture(phaseDesc);
-    m_oceanCascades[cascade].slopeTexture->SetName(L"Slope Output Texture" + std::to_wstring(cascade));
-
-    // Create phase output texture
-    m_oceanCascades[cascade].displacementTexture = Application::Get().CreateTexture(phaseDesc);
-    m_oceanCascades[cascade].displacementTexture->SetName(L"Displacement Output Texture" + std::to_wstring(cascade));
-
-    // foam texture
-    m_oceanCascades[cascade].foamTexture = Application::Get().CreateTexture(foamDesc);
-    m_oceanCascades[cascade].foamTexture->SetName(L"Jacobian foam Texture" + std::to_wstring(cascade));
-
-
-
-    commandList->CopyTextureSubresource(m_oceanCascades[cascade].H0Texture, 0, 1, &subData);
-}
-
-float Ocean::GaussianRandom() {
-    static std::random_device rd;
-    static std::mt19937 gen(rd());
-    static std::normal_distribution<float> dist(0.0f, 1.0f); // mean=0, std=1
-
-    return dist(gen);
-}
-
-float TMACorrection(float omega)
-{
-    // Acerola uses 20 for depth
-    float omegaH = omega * sqrt(OCEAN_DEPTH / 9.81f);
-    if (omegaH <= 1.0f)
-        return 0.5f * omegaH * omegaH;
-    if (omegaH < 2.0f)
-        return 1.0f - 0.5f * (2.0f - omegaH) * (2.0f - omegaH);
-
-    return 1.0f;
-}
-
-float Ocean::JONSWAP(float omega)
-{
-    float sigma = (omega <= m_jonswapParams.peakOmega) ? 0.07f : 0.09f;
-    float r = exp(-(omega - m_jonswapParams.peakOmega) * (omega - m_jonswapParams.peakOmega) / 2.0f / sigma / sigma / m_jonswapParams.peakOmega / m_jonswapParams.peakOmega);
-    float g = 9.81f;
-
-    float oneOverOmega = 1.0f / (omega + 1e-6f);
-    float peakOmegaOverOmega = m_jonswapParams.peakOmega / omega;
-
-    return m_jonswapParams.scale * TMACorrection(omega) * m_jonswapParams.alpha * g * g * oneOverOmega * oneOverOmega * oneOverOmega * oneOverOmega * oneOverOmega 
-			* exp(-1.25f * peakOmegaOverOmega * peakOmegaOverOmega * peakOmegaOverOmega * peakOmegaOverOmega) * pow(abs(m_jonswapParams.gamma), r);
-}
-float Ocean::JonswapAlpha(float fetch, float windSpeed)
-{
-    return 0.076f * pow(9.81f * fetch / windSpeed / windSpeed, - 0.22f);
-}
-
-float Ocean::JonswapPeakFequency(float fetch, float windSpeed)
-{
-    return 22.0f * pow(windSpeed * fetch / 9.81f / 9.81f, -0.33f);
-}
-
-void Ocean::UpdateSpectrumParameters()
-{
-    // Parameter vvalues taken from: https://github.com/gasgiant/FFT-Ocean/tree/main
-    m_jonswapParams.scale = 1.0f; // Used to scale the Spectrum [1.0f, 5.0f] --> Value Range
-    m_jonswapParams.spreadBlend = 1.0f; // Used to blend between agitated water motion, and windDirection [0.0f, 1.0f]
-    m_jonswapParams.swell = 0.198f; // Influences wave choppines, the bigger the swell, the longer the wave length [0.0f, 1.0f]
-    m_jonswapParams.gamma = 3.3f; // Defines the Spectrum Peak [0.0f, 7.0f]
-    m_jonswapParams.shortWavesFade = 0.01f; // [0.0f, 1.0f]
-    
-    m_jonswapParams.windDirection = 0.0f; // [0.0f, 360.0f]
-    m_jonswapParams.fetch = 100000.0f; // Distance over which Wind impacts Wave Formation [0.0f, 10000.0f]
-    m_jonswapParams.windSpeed = 0.5f; // [0.0f, 100.0f]
-
-    m_jonswapParams.angle = m_jonswapParams.windDirection / 180.0f * XM_PI;
-    m_jonswapParams.alpha = JonswapAlpha(m_jonswapParams.fetch, m_jonswapParams.windSpeed);
-    m_jonswapParams.peakOmega = JonswapPeakFequency(m_jonswapParams.fetch, m_jonswapParams.windSpeed);
 }
 
 void Ocean::OnKeyPress(KeyEventArgs& e)
