@@ -40,6 +40,7 @@ void CameraController::Initialize()
 	m_pAlignedCameraData = (CameraData*)_aligned_malloc(sizeof(CameraData), 16);
 	m_pAlignedCameraData->m_initialPosition = m_camera.GetTranslation();
 	m_pAlignedCameraData->m_initialRotation = m_camera.GetRotation();
+	SyncFromCamera(); // the start pose may be turned: Update rebuilds the rotation from pitch / yaw
 }
 
 // ── Update ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -66,8 +67,7 @@ void CameraController::OnKeyPress(KeyEventArgs& e)
 		// Reset camera transform
 		m_camera.SetTranslation(m_pAlignedCameraData->m_initialPosition);
 		m_camera.SetRotation(m_pAlignedCameraData->m_initialRotation);
-		m_pitch = 0.0f;
-		m_yaw = 0.0f;
+		SyncFromCamera(); // pitch / yaw of the start pose (not 0: the start pose may be turned)
 		break;
 	case KeyCode::Up:
 	case KeyCode::W:

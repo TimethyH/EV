@@ -48,11 +48,8 @@ OceanApp::OceanApp(const std::wstring& name, uint32_t width, uint32_t height, bo
 	m_pWindow->Resize += ResizeEvent::slot(&OceanApp::OnResize, this);
 	m_pWindow->DPIScaleChanged += DPIScaleEvent::slot(&OceanApp::OnDPIScaleChanged, this);
 
-	XMVECTOR cameraPos = XMVectorSet(0, 5, -20, 1);
-	XMVECTOR cameraTarget = XMVectorSet(0, 5, 0, 1);
-	XMVECTOR cameraUp = XMVectorSet(0, 1, 0, 0);
-
-	m_camera.SetLookAt(cameraPos, cameraTarget, cameraUp);
+	m_camera.SetTranslation(XMVectorSet(0.046f, 1.649f, -19.945f, 1.0f));
+	m_camera.SetRotation(XMQuaternionRotationRollPitchYaw(XMConvertToRadians(-3.6f), XMConvertToRadians(29.5f), 0.0f));
 	m_cameraController.Initialize(); // remembers this pose for R
 
 	// Init();

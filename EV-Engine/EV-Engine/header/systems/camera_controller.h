@@ -31,7 +31,7 @@ namespace EV
 		CameraController(const CameraController&) = delete;
 		CameraController& operator=(const CameraController&) = delete;
 
-		// Remembers the camera's pose now as the one R goes back to.
+		// Remembers the camera's pose now as the one R goes back to, and takes pitch / yaw from it.
 		void Initialize();
 
 		// Moves the camera by the held keys and turns it to pitch / yaw.
