@@ -126,7 +126,7 @@ namespace
 	{
 		XMMATRIX inverseProjection; // clip to view space
 		float viewportSize[2];      // pixels
-		float distanceScale;        // Path Tracing panel "Distance scale"
+		float distanceScale;        // Sky panel "Distance scale"
 		float padding;
 	};
 }

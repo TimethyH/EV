@@ -59,7 +59,7 @@ namespace EV
 		// SKY-5: the haze on top of everything drawn so far (nothing while sky.aerialPerspective is invalid).
 		void AddAerialApplyPass(RenderGraph& rg, const FrameContext& frame, const SkyFrame& sky);
 
-		// Path Tracing panel: "Physical sky", its bake counter, "Aerial perspective", "Distance scale".
+		// Sky panel (since refactor step 10): "Physical sky", its bake counter, "Aerial perspective", "Distance scale".
 		void DrawPanel(const Environment& environment);
 
 		// "Physical sky" ticked: the raster background, the environment and the path tracer's sun use the atmosphere.
@@ -71,7 +71,7 @@ namespace EV
 		void CreateSkyRasterPipelineState();
 		void CreateSkyAerialApplyPipelineState();
 
-		// ── Settings (Path Tracing panel) ──
+		// ── Settings (Sky panel) ──
 		bool  m_physicalSky = true;                  // "Physical sky" (on at startup since SKY-6a: it fits the clock's sun)
 		bool  m_skyAerialPerspectiveEnabled = true;  // "Aerial perspective" (only with "Physical sky")
 		float m_skyAerialDistanceScale = 23.0f;      // the scene read as this many times bigger: 1 = real air

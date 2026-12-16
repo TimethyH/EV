@@ -151,7 +151,8 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   done (step 9 = the developer's `OceanApp` + `FrameContext`; step 10 = panels Path Tracing / Sky / Fog / Light);
   the start camera is the developer's pose (1.65 m, pitch −3.6°, yaw 29.5°, `OceanApp` constructor), so ocean
   frame times are compared through a scene file with the old camera (0, 5, −20). Today's hook points:
-  `knowledge.md` §2.0. **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
+  `knowledge.md` §2.0. Step 11 wrap-up done; step 12 = the Patroni course "EV systems · how the engine fits together"
+  (hub board `01a27e6b-0f3d-7477-a980-3eb10ab6c4fd` under the practice board, topic boards SYS-1 to SYS-4). **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
   a brute-force MC of EV's air (build log "SKY-6b"; Mitsuba venv deleted); GPU spot check passed (panorama texels =
   the port within 0.3 %). **SKY-6 done = SKY done.** FOG skipped again (ask when M3 ends). Next: back to M3, S0
   task 1.

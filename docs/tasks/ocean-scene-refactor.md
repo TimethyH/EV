@@ -3,9 +3,14 @@
 Status: **IN PROGRESS** (planned 2026-12-15 by Claude, laptop; v2 after the developer's review). Steps 0–11 done
 (table in §11; step 9 written by the developer, guided step by step). Step 11 decisions (developer, 2026-12-16): the
 §10 shared helpers and the §5 rule 3 `Settings` structs are skipped (they would rewrite bodies, against rule 2), the
-Tonemap pass stays in `OceanApp`. Left: step 12, the Patroni board. Claude
-does the refactor in the next sessions; the developer reviews each step's diff. FOG-1a is paused until this lands,
-so `VolumetricFog` is built in the new shape from the start.
+Tonemap pass stays in `OceanApp`. Step 12 (2026-12-16): the Patroni course "EV systems · how the engine fits
+together 📍 START HERE" under the practice board (hub board `01a27e6b-0f3d-7477-a980-3eb10ab6c4fd`; SYS-1 layers +
+contract, SYS-2 one frame, SYS-3 the systems, SYS-4 where did my code go + checklists). Open: decision 7 (Root enums
+nested in the class) was not applied in steps 5–7: the enums are `namespace XRoot` in each system's `.cpp`
+(file-local). Deferred to a later session (developer, 2026-12-16); the way to do it: a `struct XRoot { enum {…}; };`
+in each class's private part (a plain nested enum clashes: PhysicalSky has four `Output` and five `Count`), so the
+94 use sites stay unchanged. Claude does the refactor in the next sessions; the developer reviews each step's diff.
+FOG-1a is paused until this lands, so `VolumetricFog` is built in the new shape from the start.
 
 **The developer's three rules for this task (2026-12-15):**
 1. **Reusable:** a new project next to the ocean must be able to use the systems (sky, environment, path tracer,

@@ -55,7 +55,7 @@ namespace EV
 
 		// Light Parameters panel: the "Directional Light" and "Time of day" sections.
 		void DrawPanel();
-		// Path Tracing panel: "Sun disk", "Sun radius", "Sun irradiance".
+		// Light Parameters panel (since refactor step 10): "Sun disk", "Sun radius", "Sun irradiance".
 		void DrawSunDiskPanel();
 
 	private:
