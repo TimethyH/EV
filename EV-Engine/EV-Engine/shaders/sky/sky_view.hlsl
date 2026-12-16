@@ -10,7 +10,7 @@
 
 RWTexture2D<float4> SkyViewLut : register(u0);
 
-// Must match SkyViewConstants in ocean_scene.cpp (8 root constants).
+// Must match SkyViewConstants in systems/physical_sky.cpp (8 root constants).
 struct SkyViewConstants
 {
     float  cameraAltitude; // km above the ground

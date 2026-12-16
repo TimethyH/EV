@@ -2,7 +2,7 @@
 // per pixel the distance to the surface (from the depth buffer) picks a point in the aerial perspective volume
 // (sky_aerial_perspective.hlsl), and the blend puts the air on top: final = surface × (1 − a) + rgb = surface × T + haze.
 // Sky pixels (depth 1) are skipped: the sky view LUT already holds the air all the way out.
-// Vertex shader: sky_raster_vs.hlsl (one full-screen triangle). Blend state (ocean_scene.cpp
+// Vertex shader: sky_raster_vs.hlsl (one full-screen triangle). Blend state (systems/physical_sky.cpp
 // CreateSkyAerialApplyPipelineState): color = src × 1 + dst × (1 − src.a), the target's alpha kept.
 // Source: [H] the FASTAERIALPERSPECTIVE_ENABLED branch of RenderRayMarchingPS (RenderSkyRayMarching.hlsl in
 // https://github.com/sebh/UnrealEngineSkyAtmosphere, commit 183ead5).
@@ -13,7 +13,7 @@ Texture3D<float4> AerialPerspective : register(t0); // rgb = haze, a = 1 − mea
 Texture2D<float>  SceneDepth        : register(t1); // the raster depth buffer, 0 = near … 1 = far / nothing drawn
 SamplerState      LinearClamp       : register(s0);
 
-// Must match SkyAerialApplyConstants in ocean_scene.cpp (20 root constants).
+// Must match SkyAerialApplyConstants in systems/physical_sky.cpp (20 root constants).
 struct AerialApplyConstants
 {
     float4x4 inverseProjection; // clip space to view space (the camera's, as the path tracer's InverseProjection)

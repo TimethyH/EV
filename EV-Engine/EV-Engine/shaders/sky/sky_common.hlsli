@@ -33,19 +33,19 @@ static const float  OzoneHalfWidth  = 15.0; // km: the tent runs from 25 − 15 
 // The ground: a grey Lambert surface. [B17] demo.cc kGroundAlbedo = 0.1 ([H]'s Earth preset sets 0, a black planet).
 static const float3 GroundAlbedo = float3(0.1, 0.1, 0.1); // unitless, 0 … 1: the share of light the ground reflects
 
-// The transmittance LUT (SKY-1): x = the view direction, y = the height. Size as in [B17]; must match ocean_scene.cpp.
+// The transmittance LUT (SKY-1): x = the view direction, y = the height. Size as in [B17]; must match systems/physical_sky.cpp.
 static const uint2 TransmittanceLutSize = uint2(256, 64);
 
 // The multiple scattering LUT (SKY-2): x = cos of the sun's zenith angle, y = the height. 32 × 32 as in [H] §5.5;
-// must match ocean_scene.cpp.
+// must match systems/physical_sky.cpp.
 static const uint MultiScatLutSize = 32;
 
 // The sky view LUT (SKY-3): x = the view azimuth from the sun's, y = the view zenith angle (the horizon in the middle).
-// 192 × 108 as in [H] §5.3; must match ocean_scene.cpp.
+// 192 × 108 as in [H] §5.3; must match systems/physical_sky.cpp.
 static const uint2 SkyViewLutSize = uint2(192, 108);
 
 // The aerial perspective volume (SKY-5): x, y = the screen in 32 × 32 froxels, z = 32 distance slices from the camera.
-// Slice count as [H]'s code (RenderSkyRayMarching.hlsl AP_SLICE_COUNT = 32); must match ocean_scene.cpp.
+// Slice count as [H]'s code (RenderSkyRayMarching.hlsl AP_SLICE_COUNT = 32); must match systems/physical_sky.cpp.
 static const uint3 AerialPerspectiveSize = uint3(32, 32, 32);
 // km of (scaled) distance per slice unit: distance = slice × this. [H] AP_KM_PER_SLICE = 4 (a 128 km reach). EV: 1,
 // because EV's scene ends at ~1 km × the distance scale (the panel's slider, at most 32), so 32 km is enough.

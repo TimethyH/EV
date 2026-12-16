@@ -328,6 +328,12 @@ Format / venue: **open** (e.g. a BUAS report, an arXiv paper or a blog series). 
   to the teaching format v1.18 (formulas as text, a words card, links to where each piece is). Code slips: HLSL has
   no references (`&`), `RandomFloat(rng)` vs `rng`, multiplying by the pdf instead of dividing. (build log
   2026-12-11, "M3 step 6b DONE")
+- Measuring on a laptop (systems refactor, 2026-12-16): per-pass raster times scale with the viewport (reading the
+  pass list after dragging the panel up halves them), so per-pass comparisons need the same viewport; frame + GPU
+  totals at a fixed viewport are the gate. The RTX 3070 Laptop GPU idles at 64 °C and thermal-throttles within ~1 min
+  of load (1635 to 915–1365 MHz), so log `nvidia-smi` clocks + throttle reasons next to every number. The refactor
+  itself (12 steps, code moved with the same names and bodies) kept the atrium image bit for bit at every step.
+  (build log "Systems refactor", plan §11)
 - To add when each milestone ends: the Patroni "Where I struggled" cards.
 
 ## 6. Figures already captured

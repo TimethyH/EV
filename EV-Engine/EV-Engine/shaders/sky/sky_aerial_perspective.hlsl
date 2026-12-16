@@ -13,7 +13,7 @@
 
 RWTexture3D<float4> AerialPerspective : register(u0); // rgb = in-scattered radiance, a = 1 − mean T (see C)
 
-// Must match SkyAerialPerspectiveConstants in ocean_scene.cpp (24 root constants).
+// Must match SkyAerialPerspectiveConstants in systems/physical_sky.cpp (24 root constants).
 struct AerialPerspectiveConstants
 {
     float4x4 inverseViewProjection; // inverse(view without translation × projection): NDC to world directions

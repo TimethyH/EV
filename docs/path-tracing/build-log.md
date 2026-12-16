@@ -3602,3 +3602,30 @@ Newest entry at the bottom. Decisions and roadmap: `plan.md`. Tutor reference: `
 - Builds (developer, VS). Nothing is drawn yet: `AddPasses` is empty until P2.
 - **Next:** the `ocean_scene.cpp` split (`docs/tasks/ocean-scene-refactor.md`, on branch `refactor/systems`, one
   commit per step, performance measured per step), then FOG-1a P2 inside the new structure.
+
+## 2026-12-15/16 – Systems refactor: `ocean_scene.cpp` split into three layers, steps 0–11 (laptop)
+
+- **Why (developer, 2026-12-14):** `ocean_scene.cpp` had grown to 3631 lines; each object should own its work, the
+  systems should be reusable in a new project, and the code should stay close to where it came from (same names,
+  bodies, comments). Branch `refactor/systems` from `path-tracing` 08ade08, one commit per step, checks + a
+  performance row per step (plan §11), "where did it go" per step (plan Appendix A).
+- **What moved:** step 0 dead code (chess + boat loaded but never drawn, never-created members, the raster test
+  point light); 1 shaders to `EV-Engine/shaders/` + `LoadSource` (SM 6.6), `ComputePSO` + `ConvolutionCompute` into
+  the engine; 2 `OceanPresets` (app); 3 `CameraController`; 4 `Sun` + `SunState`; 5 `Environment`; 6 `PhysicalSky`;
+  7 `RaytracingScene` + `PathTracer`; 8 `OceanSimulation` (app); **9 the developer's: `OceanApp` + `FrameContext` +
+  the frame recipe** (guided one step per message); 10 panels Path Tracing / Sky / Fog / Light (+ the editor docks a
+  panel `imgui.ini` doesn't know into its slot's tab bar); 11 wrap-up: contract grep, the shader comments that still
+  named `ocean_scene.cpp`, `sun_position.*` to tabs, `knowledge.md` §2.0 (today's hook points), docs.
+- **Checked every step:** atrium image bit for bit against the previous step (max diff 0), pass lists identical,
+  Debug silent, the moved feature exercised (presets round trip, camera keys, time of day, environment hand-off,
+  sky passes, path tracer UseNee A/B + white furnace + PT Debug views, ocean presets), frame + GPU totals within the
+  run-to-run spread (plan §11).
+- **Same session, own commit:** the start camera is the developer's pose (1.65 m, pitch −3.6°, yaw 29.5°);
+  `CameraController::Initialize` and R now take pitch / yaw from the camera (R used to zero them).
+- **Measuring lessons (paper-worthy):** per-pass raster times depend on the viewport size (drag the panel = fewer
+  pixels), so per-pass rows need the same viewport; the laptop GPU idles at 64 °C and thermal-throttles within ~1 min
+  of load (1635 to 915–1365 MHz), so log `nvidia-smi` clocks next to a measurement; frame + GPU totals are the gate.
+- **Not moved:** the Tonemap pass + `m_sdrPSO` (in `OceanApp`), `VolumetricFog` (moves with FOG-1a P2); contract
+  rule 3 (a `Settings` struct per system) not applied, the systems kept their members (rule "close to the origin").
+- **Next:** step 12 = the Patroni board (layers, a card per system with "moved from", the frame recipe, where did my
+  code go, practice), then merge into `path-tracing` when the developer asks, then FOG-1a P2.

@@ -17,11 +17,11 @@
 // A place + a moment. Angles in degrees, like the panel shows them.
 struct TimeOfDay
 {
-    float latitudeDegrees = 52.0f;  // φ: north positive (52 = the middle of the Netherlands)
-    float longitudeDegrees = 5.0f;  // λ: east positive
-    int   dayOfYear = 171;          // N: 0 = January 1 (171 = June 21 in a normal year)
-    float clockHours = 12.0f;       // local clock time, 0..24 (13.5 = 13:30)
-    float utcOffsetHours = 2.0f;    // the clock's offset from UTC, summer time included (Netherlands: +1 winter, +2 summer)
+	float latitudeDegrees = 52.0f;  // φ: north positive (52 = the middle of the Netherlands)
+	float longitudeDegrees = 5.0f;  // λ: east positive
+	int   dayOfYear = 171;          // N: 0 = January 1 (171 = June 21 in a normal year)
+	float clockHours = 12.0f;       // local clock time, 0..24 (13.5 = 13:30)
+	float utcOffsetHours = 2.0f;    // the clock's offset from UTC, summer time included (Netherlands: +1 winter, +2 summer)
 };
 
 // The sun's declination δ in degrees for day N (−23.44 at the December solstice, +23.44 at the June one).

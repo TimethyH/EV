@@ -54,7 +54,7 @@ Pictures (2026-12-11, laptop, 1690 × 958 crop of the viewport): `Resources/Scre
 - The globe and the chess set's glass pieces are opaque until the glass step.
 - No normal maps until 6c.
 - The scene is 213 meshes (the watch alone is 134); the path tracer's per-instance tables hold 256
-  (`g_maxRtInstances` in `ocean_scene.cpp`, `MaxRtInstances` in `pt_common.hlsli`; the Path Tracing panel shows
+  (`g_maxRtInstances` in `systems/path_tracer.h`, `MaxRtInstances` in `pt_common.hlsli`; the Path Tracing panel shows
   "Instances: 213 / 256"). Meshes over the limit would be left out of the TLAS.
 
 The scene was composed by placing each model once in EV, saving, and setting the transforms in the file by hand.

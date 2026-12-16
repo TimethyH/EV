@@ -1,6 +1,6 @@
 // SKY-3c: the raster sky. Every pixel turns its view direction into the sky view LUT's uv (SKY-3a's mapping run
 // backwards) and reads the sky's radiance there; the sun disk goes on top, dimmed by the air between the camera and
-// space. Drawn at depth 1 by the "Physical Sky" pass (ocean_scene.cpp).
+// space. Drawn at depth 1 by the "Physical Sky" pass (systems/physical_sky.cpp).
 // Source: [H] §5.3 (https://sebh.github.io/publications/egsr2020.pdf#page=4); SkyViewLutParamsToUv (RenderSkyCommon.hlsl),
 // the sky view branch of RenderSkyRayMarchingPS and GetSunLuminance (RenderSkyRayMarching.hlsl) in
 // https://github.com/sebh/UnrealEngineSkyAtmosphere.
@@ -11,7 +11,7 @@ Texture2D<float4> SkyViewLut       : register(t0); // SKY-3b: radiance per view 
 Texture2D<float4> TransmittanceLut : register(t1); // SKY-1
 SamplerState      LinearClamp      : register(s0);
 
-// Must match SkyRasterConstants in ocean_scene.cpp (8 root constants).
+// Must match SkyRasterConstants in systems/physical_sky.cpp (8 root constants).
 struct SkyRasterConstants
 {
     float  cameraAltitude;  // km above the ground

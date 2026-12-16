@@ -499,7 +499,7 @@ bool IsVisibleDirection(float3 from, float3 direction)
     return rq.CommittedStatus() == COMMITTED_NOTHING;
 }
 
-// Must match g_envImportanceSize in ocean_scene.cpp. Mip 9 = the 1 × 1 average weight w̄.
+// Must match g_envImportanceSize in systems/environment.cpp. Mip 9 = the 1 × 1 average weight w̄.
 static const uint EnvImportanceSize = 512;
 static const uint EnvImportanceTopMip = 9;
 

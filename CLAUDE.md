@@ -147,7 +147,11 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   verification. Boards: FOG hub under the practice board, "🔧 P0 · Plumbing a pass in EV", FOG-1 (build log "FOG-r
   started"). **P1 done** (2026-12-15): the developer's `VolumetricFog` class (`fog.h/.cpp`, RcToy's shape) with its
   two 240 × 135 × 64 volumes, owned by `Ocean`; nothing drawn yet. Next: the `ocean_scene.cpp` split (queued task
-  below), then P2 in the new structure. **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
+  below), then P2 in the new structure. **Systems refactor** (2026-12-15/16, branch `refactor/systems`): steps 0–10
+  done (step 9 = the developer's `OceanApp` + `FrameContext`; step 10 = panels Path Tracing / Sky / Fog / Light);
+  the start camera is the developer's pose (1.65 m, pitch −3.6°, yaw 29.5°, `OceanApp` constructor), so ocean
+  frame times are compared through a scene file with the old camera (0, 5, −20). Today's hook points:
+  `knowledge.md` §2.0. **SKY-6b done** (2026-12-10, Claude, laptop): Mitsuba `sunsky` vs a numpy port of EV's sky +
   a brute-force MC of EV's air (build log "SKY-6b"; Mitsuba venv deleted); GPU spot check passed (panorama texels =
   the port within 0.3 %). **SKY-6 done = SKY done.** FOG skipped again (ask when M3 ends). Next: back to M3, S0
   task 1.
@@ -159,12 +163,12 @@ separate link chains mixes them up, so place the lanes by hand with `move_items`
   holds step 7; update its plan-order note (next after step 7: FOG-r).
 
 ## Queued Claude tasks (run only when the developer says they're NOT developing)
-- **Split `ocean_scene.cpp` into systems** (developer's request 2026-12-14, NEXT SESSION, before FOG-1a continues):
-  `docs/tasks/ocean-scene-refactor.md` (v2, 2026-12-15) = THREE LAYERS: engine core / reusable rendering systems
-  (EV-Engine `systems/`: CameraController, Sun, Environment, PhysicalSky, RaytracingScene, PathTracer, VolumetricFog,
-  Tonemap) / app (OceanRenderer: OceanRendererApp, OceanSimulation, OceanPresets, RcToy). Developer's rules: reusable
-  in a new project, code moved close to its origin (same names, bodies, comments), a Patroni board at the end. Map,
-  contract, dead code, formatting, steps 0–12 with checks, "where did it go" appendix. Ask its §13 questions first.
+- **Split `ocean_scene.cpp` into systems** (developer's request 2026-12-14; IN PROGRESS on branch
+  `refactor/systems`, steps 0–10 committed + pushed, step 11 = the wrap-up, step 12 = the Patroni board; merge into
+  `path-tracing` only when asked): `docs/tasks/ocean-scene-refactor.md` = THREE LAYERS: engine core / reusable
+  rendering systems (EV-Engine `systems/`) / app (OceanRenderer: `OceanApp`, `OceanSimulation`, `OceanPresets`, RcToy,
+  `VolumetricFog` until FOG-1a P2). Status line, per-step checks + performance (§11) and "where did it go"
+  (Appendix A) are in the plan.
 - **Persistent render-graph textures ("option C")**: `docs/tasks/persistent-render-graph-textures.md` – the graph
   owns textures that live across frames (`CreatePersistent`), flags derived from passes; migrate EV's own
   `CreateTexture` call sites. Handed to Claude by the developer 2026-11-23.

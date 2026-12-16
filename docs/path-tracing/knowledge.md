@@ -160,6 +160,30 @@ At 1440p screen-sized items grow 1.78×; SHaRC does not.
 
 ## 2. EV engine reference for this work
 
+### 2.0 Since the systems refactor (2026-12-16): read this first
+
+§2.1–2.6 are the **pre-M0 snapshot** (2026-11-22): line numbers point into the old `ocean_scene.cpp` and the class
+`Ocean`, which no longer exist. Branch `refactor/systems` (steps 0–12, `docs/tasks/ocean-scene-refactor.md`) split
+that file into three layers; Appendix A of that plan says where every old function and member went. Today's hook
+points:
+
+| To … | Go to |
+|---|---|
+| Add a pass to the frame | `OceanApp::RecordRenderGraph` (`OceanRenderer/source/ocean_app.cpp`) = the frame recipe, in pass order; a system adds its passes through its own `Add…Pass(es)(rg, frame, …)` |
+| Read the camera, sun, viewport size, HDR color or depth in a pass | `EV::FrameContext` (`EV-Engine/header/systems/frame_context.h`), one `const frameData` at the top of `RecordRenderGraph` |
+| Use another system's output | its frame struct: `EnvironmentFrame` (`Environment::AddPasses`), `SkyFrame` (`PhysicalSky::AddLutPasses`), the TLAS handle (`RaytracingScene::AddBuildPasses`), `PathTracerFrame` (`PathTracer::AddPasses`), `OceanSimulation::SimulationFrame` |
+| Add a panel | `m_editor->AddPanel(name, draw, DockSlot, m_show…)` in `OceanApp::LoadContent`; the system draws its own lines (`DrawPanel`). Panels today: Ocean Parameters, Light Parameters (sun, time of day, sun disk, PT point lights), Path Tracing, Sky, Fog (step 10) |
+| Change the path tracer | `EV::PathTracer` (`EV-Engine/{header,source}/systems/path_tracer.*`): root signature `PtDebugRoot`, instance data, accumulation, the two passes; inputs = `PathTracerInputs` |
+| Change the BLAS/TLAS | `EV::RaytracingScene` (`systems/raytracing_scene.*`): `Gather` (the editor's spawned scenes, called from `OceanApp::OnRender`), `AddBuildPasses` |
+| Change the sky or IBL | `EV::PhysicalSky` (`systems/physical_sky.*`, LUTs + raster sky + aerial perspective + panorama bake) and `EV::Environment` (`systems/environment.*`, skybox cube, IBL convolutions, importance map, async build) |
+| Change the sun / time of day | `EV::Sun` (`systems/sun.*`, `GetState()` = `SunState`) + `systems/sun_position.*` |
+| Change the camera controls | `EV::CameraController` (`systems/camera_controller.*`); the start pose is set in the `OceanApp` constructor |
+| Change the ocean | `EV::OceanSimulation` (app layer: `OceanRenderer/{include,source}/ocean_simulation.*`, spectrum maths in `ocean_spectrum.cpp`), presets in `ocean_presets.*` |
+| Add a system | Shape of the existing ones: `Initialize`, `Update` (only with per-frame CPU work), `Add…Pass(es)(rg, frame, …)`, `DrawPanel`, `Release`; no OceanRenderer or editor includes; shaders in `EV-Engine/shaders/` loaded with `LoadSource` |
+
+Not moved yet: the Tonemap pass + `m_sdrPSO` (still in `OceanApp`), `VolumetricFog` (`OceanRenderer/source/fog.cpp`,
+moves to `systems/` with FOG-1a P2).
+
 ### 2.1 Architecture summary (what matters for path tracing)
 
 EV started as Jeremiah van Oosten's LearningDirectX12 tutorial (3dgep); the editor, hot reload, render graph, crash

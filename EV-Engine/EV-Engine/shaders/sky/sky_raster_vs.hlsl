@@ -1,8 +1,8 @@
 // SKY-3c: the raster sky's vertex shader. One triangle that covers the whole screen, at the far plane, handing every
 // pixel its world-space view direction. No vertex buffer: the three corners come from SV_VertexID.
-// Drawn by the "Physical Sky" pass (ocean_scene.cpp) instead of the skybox cube when "Physical sky" is on.
+// Drawn by the "Physical Sky" pass (systems/physical_sky.cpp) instead of the skybox cube when "Physical sky" is on.
 
-// Must match SkyRasterVsConstants in ocean_scene.cpp (16 root constants).
+// Must match SkyRasterVsConstants in systems/physical_sky.cpp (16 root constants).
 struct SkyRasterVsConstants
 {
     // inverse(view without its translation × projection): screen to world DIRECTIONS (the camera sits at the origin).

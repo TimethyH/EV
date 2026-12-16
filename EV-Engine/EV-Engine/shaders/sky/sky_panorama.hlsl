@@ -1,8 +1,8 @@
 // SKY-4a: the physical sky baked into an equirectangular panorama (2048 × 1024), so it goes the same way as an HDR
 // file: BuildEnvironment turns it into the skybox cube (PanoToCubemap), the ocean's image based lighting and the path
-// tracer's environment + importance map. Baked by the "Physical Sky Panorama" pass (ocean_scene.cpp) when the sun or
-// the camera's height changed; compiled at runtime, saving this file bakes again. No sun disk: the path tracer has the
-// sun as its own light (NEE + MIS), so baking it in would count it twice.
+// tracer's environment + importance map. Baked by the "Physical Sky Panorama" pass (systems/physical_sky.cpp) when
+// the sun or the camera's height changed; compiled at runtime, saving this file bakes again. No sun disk: the path
+// tracer has the sun as its own light (NEE + MIS), so baking it in would count it twice.
 
 #include "sky_common.hlsli"
 
@@ -10,7 +10,7 @@ RWTexture2D<float4> Panorama    : register(u0);
 Texture2D<float4>   SkyViewLut  : register(t0); // SKY-3: radiance per view direction (rgb)
 SamplerState        LinearClamp : register(s0);
 
-// Must match SkyPanoramaConstants in ocean_scene.cpp (4 root constants).
+// Must match SkyPanoramaConstants in systems/physical_sky.cpp (4 root constants).
 struct SkyPanoramaConstants
 {
     float  cameraAltitude; // km above the ground
