@@ -117,6 +117,10 @@ bool OceanApp::LoadContent()
 	m_editor->AddPanel("Ocean Parameters", [this]() { DrawOceanParameters(); }, Editor::DockSlot::Right, m_showOceanParams);
 	m_editor->AddPanel("Light Parameters", [this]() { DrawLightParameters(); }, Editor::DockSlot::Right, m_showLightParams);
 	m_editor->AddPanel("Path Tracing", [this]() { DrawPathTracingPanel(); }, Editor::DockSlot::Right, m_showPathTracingPanel);
+	// SKY: "Physical sky", its bake counter, "Aerial perspective", "Distance scale" (systems/physical_sky.cpp).
+	m_editor->AddPanel("Sky", [this]() { m_physicalSky.DrawPanel(m_environment); }, Editor::DockSlot::Right, m_showSkyPanel);
+	// FOG-1a: local fog in front of the camera (raster only), the VolumetricFog's own lines (fog.cpp).
+	m_editor->AddPanel("Fog", [this]() { m_volumetricFog->DrawPanel(); }, Editor::DockSlot::Right, m_showFogPanel);
 
 	// RC-0 (2D radiance cascades toy): its canvas is a tab next to the Scene view.
 	m_rcToy = std::make_shared<RcToy>();
@@ -508,6 +512,8 @@ void OceanApp::DrawLightParameters()
 {
 	// "Directional Light" + "Time of day": the sun's own sections (systems/sun.cpp).
 	m_sun.DrawPanel();
+	// M3 5d: the sun disk lines (systems/sun.cpp).
+	m_sun.DrawSunDiskPanel();
 
 	// M3 5d-3: "Point Lights (path tracer only)" (systems/path_tracer.cpp).
 	m_pathTracer.DrawPointLightsPanel();
@@ -529,12 +535,6 @@ void OceanApp::DrawPathTracingPanel()
 	// "PT Debug" view, "Path tracer" samples / instances / emissive lights (systems/path_tracer.cpp).
 	m_pathTracer.DrawPanel(m_rtScene);
 	m_environment.DrawPanel(); // "Env importance map: … built N x"
-	// SKY: "Physical sky", its bake counter, "Aerial perspective", "Distance scale" (systems/physical_sky.cpp).
-	m_physicalSky.DrawPanel(m_environment);
-	// FOG-1a: local fog in front of the camera (raster only), the VolumetricFog's own lines.
-	m_volumetricFog->DrawPanel();
-	// M3 5d: the sun disk lines (systems/sun.cpp).
-	m_sun.DrawSunDiskPanel();
 	m_pathTracer.DrawResetButton(); // "Reset accumulation"
 
 	// "BLAS cache", "Instances", "TLAS" (systems/raytracing_scene.cpp).

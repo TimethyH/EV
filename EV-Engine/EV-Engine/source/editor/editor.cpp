@@ -431,11 +431,26 @@ void Editor::DrawEditorPanels()
         DeleteSelectedNode();
     }
 
+    // A panel that imgui.ini doesn't know yet (added after the layout was saved) would open floating. On its first use
+    // it joins the tab bar of the panel added before it in the same slot. FirstUseEver = only while the window has no
+    // saved settings, so a panel the developer moved stays where they put it.
+    const Panel* previousInSlot[4] = {};
     for (auto& panel : m_panels)
     {
+        const Panel*& previous = previousInSlot[static_cast<int>(panel.slot)];
+        const Panel* before = previous;
+        previous = &panel;
         if (!panel.open)
         {
             continue;
+        }
+        if (before)
+        {
+            const ImGuiWindow* beforeWindow = ImGui::FindWindowByName(before->name.c_str());
+            if (beforeWindow && beforeWindow->DockId != 0)
+            {
+                ImGui::SetNextWindowDockID(beforeWindow->DockId, ImGuiCond_FirstUseEver);
+            }
         }
         if (ImGui::Begin(panel.name.c_str(), &panel.open))
         {

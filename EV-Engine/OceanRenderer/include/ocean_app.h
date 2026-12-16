@@ -93,6 +93,8 @@ private:
 	bool m_showOceanParams = true;
 	bool m_showLightParams = true;
 	bool m_showPathTracingPanel = true;
+	bool m_showSkyPanel = true; // the physical sky's lines (systems/physical_sky.cpp)
+	bool m_showFogPanel = true; // the volumetric fog's lines (fog.cpp)
 	// RC-0, the 2D radiance cascades toy (GI track): its own "RC-0" panel and render-graph passes.
 	bool m_showRcToyPanel = true;
 	uint32_t m_guiFrameCount = 0; // first OnGUI calls (stops at 2): selects the "Path Tracing" tab once at startup
